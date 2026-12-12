@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>otimizador-mint</title>
+  <title>otimizador-mint · limpeza e ajustes pro Linux Mint XFCE</title>
   <meta name="description" content="Script e janela GTK para limpar e ajustar o Linux Mint XFCE. Com desfazer e modo simulação.">
   <meta property="og:title" content="otimizador-mint">
   <meta property="og:description" content="Limpeza e ajustes para o Linux Mint XFCE, com desfazer.">
@@ -12,89 +12,135 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-<main>
 
-<header>
-  <h1>otimizador-mint</h1>
-  <p class="meta">v{{ pacote.versao }} · Linux Mint 22.x XFCE · MIT ·
-    <a href="{{ repo }}">código no GitHub</a></p>
+<header class="topo">
+  <div class="largura topo-in">
+    <a class="marca" href="#">
+      <img src="{{ url_for('static', filename='icone.svg') }}" alt="" width="22" height="22">
+      otimizador-mint
+    </a>
+    <nav>
+      <a href="#instalar">instalar</a>
+      <a href="#abas">abas</a>
+      <a href="#perfis">perfis</a>
+      <a href="#duvidas">dúvidas</a>
+      <a href="{{ repo }}">github</a>
+    </nav>
+  </div>
 </header>
 
-<p>
-  Um script em bash com uma janela GTK em cima, que junta as coisas que a gente
-  acaba fazendo na mão depois de instalar o Mint: limpar o cache do apt, segurar o
-  journal, ligar zram, earlyoom, ajustar swappiness, tirar serviço que não usa…
-  Comecei pro meu notebook (HD mecânico, Mint XFCE) e fui deixando mais organizado.
-</p>
-<p>
-  Cada opção diz o que muda antes de mudar, tudo tem desfazer e dá pra rodar em
-  modo simulação pra ver os comandos sem aplicar nada.
-</p>
+<main>
 
-<figure>
+<section class="largura heroi">
+  <p class="rotulo">v{{ pacote.versao }} · Linux Mint 22.x XFCE · licença MIT</p>
+  <h1>Limpeza e ajustes pro <span class="verde">Linux Mint XFCE</span>, sem mistério.</h1>
+  <p class="lead">
+    Um script em bash com uma janela GTK em cima, que junta as coisas que a gente
+    acaba fazendo na mão depois de instalar o Mint: limpar o cache do apt, segurar o
+    journal, ligar zram e earlyoom, ajustar swappiness, tirar serviço que não usa…
+    Comecei pro meu notebook (HD mecânico, Mint XFCE) e fui deixando mais organizado.
+  </p>
+  <div class="acoes">
+    <a class="botao" href="{{ url_for('baixar_zip') }}">Baixar .zip <span>{{ pacote.tamanho }}</span></a>
+    <a class="botao botao-linha" href="{{ repo }}">Ver no GitHub</a>
+  </div>
+  <pre class="cmd" data-copiar="{{ comando }}"><code>{{ comando }}</code><button type="button">copiar</button></pre>
+</section>
+
+<figure class="largura tela">
   <img src="{{ url_for('static', filename='tela.png') }}" alt="Janela do otimizador-mint na aba Otimizar, com as listas de limpeza e desempenho" width="1040" height="764">
+  <figcaption>A aba Otimizar. Cada item diz o que muda antes de mudar.</figcaption>
 </figure>
 
-<h2 id="instalar">Instalar</h2>
-<pre class="cmd" data-copiar="{{ comando }}"><code>{{ comando }}</code><button type="button">copiar</button></pre>
-<p>
-  Instala só pro seu usuário (<code>~/.local</code>), sem sudo. Depois é procurar
-  “Otimizador Mint” no menu. A senha só é pedida quando alguma ação precisa de root.
-</p>
-<p>
-  Prefere ver antes de rodar? <a href="{{ url_for('script_instalacao') }}">Leia o instalador</a>,
-  ou baixe o <a href="{{ url_for('baixar_zip') }}">otimizador-mint.zip</a> ({{ pacote.tamanho }}),
-  extraia e rode <code>bash instalar.sh</code>.
-</p>
-<details>
-  <summary>sha256 e arquivos avulsos</summary>
-  <pre><code>{{ pacote.sha256 }}  otimizador-mint.zip</code></pre>
-  <ul>
-    {% for nome, desc in arquivos %}
-    <li><a href="{{ url_for('baixar_arquivo', nome=nome) }}">{{ nome }}</a> · {{ desc|lower }}</li>
-    {% endfor %}
+<section class="largura" id="seguro">
+  <ul class="pontos">
+    <li><strong>Tudo tem desfazer.</strong> Os arquivos originais ficam em <code>/var/backups/otimizador-mint</code>.</li>
+    <li><strong>Modo simulação.</strong> <code>--simular</code> mostra os comandos sem aplicar nada.</li>
+    <li><strong>Não mexe nos seus dados.</strong> Do cache só sai o velho; senha, histórico e cookie ficam.</li>
+    <li><strong>Sem sudo pra abrir.</strong> A senha só é pedida quando uma ação precisa de root.</li>
   </ul>
-</details>
+</section>
 
-<h2 id="abas">O que tem em cada aba</h2>
-<dl>
-  {% for aba, texto in recursos %}
-  <dt>{{ aba }}</dt>
-  <dd>{{ texto }}</dd>
+<section class="largura" id="instalar">
+  <h2><span class="num">01</span> Instalar</h2>
+  <ol class="passos">
+    <li>Abra o terminal com <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd>.</li>
+    <li>Cole o comando e dê Enter:
+      <pre class="cmd" data-copiar="{{ comando }}"><code>{{ comando }}</code><button type="button">copiar</button></pre>
+    </li>
+    <li>Procure <strong>Otimizador Mint</strong> no menu. Instala só pro seu usuário, em <code>~/.local</code>.</li>
+  </ol>
+  <p class="fraco">
+    Prefere ver antes de rodar? <a href="{{ url_for('script_instalacao') }}">Leia o instalador</a>,
+    ou baixe o <a href="{{ url_for('baixar_zip') }}">otimizador-mint.zip</a>, extraia e rode
+    <code>bash instalar.sh</code>.
+  </p>
+  <details class="caixa">
+    <summary>sha256 e arquivos avulsos</summary>
+    <pre><code>{{ pacote.sha256 }}  otimizador-mint.zip</code></pre>
+    <ul class="arquivos">
+      {% for nome, desc in arquivos %}
+      <li><a href="{{ url_for('baixar_arquivo', nome=nome) }}">{{ nome }}</a><span>{{ desc|lower }}</span></li>
+      {% endfor %}
+    </ul>
+  </details>
+</section>
+
+<section class="largura" id="abas">
+  <h2><span class="num">02</span> O que tem em cada aba</h2>
+  <div class="grade">
+    {% for aba, texto in recursos %}
+    <div class="aba">
+      <h3>{{ aba }}</h3>
+      <p>{{ texto }}</p>
+    </div>
+    {% endfor %}
+  </div>
+  <p class="fraco">Também tem a versão só de terminal, com whiptail: <code>otimizador-mint</code>.</p>
+</section>
+
+<section class="largura" id="perfis">
+  <h2><span class="num">03</span> Perfis de RAM</h2>
+  <p class="fraco">Ele lê o <code>/proc/meminfo</code> e escolhe sozinho. Dá pra trocar no canto da janela.</p>
+  <div class="tabela">
+    <table>
+      <thead><tr><th>ajuste</th><th>4 GB</th><th>8 GB ou mais</th></tr></thead>
+      <tbody>
+      {% for ajuste, p4, p8 in perfis %}
+        <tr><td>{{ ajuste }}</td><td>{{ p4 }}</td><td>{{ p8 }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="largura" id="duvidas">
+  <h2><span class="num">04</span> Dúvidas</h2>
+  {% for p, r in perguntas %}
+  <details class="faq">
+    <summary>{{ p }}</summary>
+    <p>{{ r }}</p>
+  </details>
   {% endfor %}
-</dl>
-<p>Tem também a versão só de terminal, com whiptail: <code>otimizador-mint</code>.</p>
+</section>
 
-<h2 id="perfis">Perfis de RAM</h2>
-<p>Ele lê o <code>/proc/meminfo</code> e escolhe sozinho. Dá pra trocar no canto da janela.</p>
-<table>
-  <thead><tr><th></th><th>4 GB</th><th>8 GB+</th></tr></thead>
-  <tbody>
-  {% for ajuste, p4, p8 in perfis %}
-    <tr><td>{{ ajuste }}</td><td>{{ p4 }}</td><td>{{ p8 }}</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
-
-<h2 id="duvidas">Dúvidas</h2>
-{% for p, r in perguntas %}
-<h3>{{ p }}</h3>
-<p>{{ r }}</p>
-{% endfor %}
-
-<h2 id="aviso">Aviso</h2>
-<p>
-  Mexe em configuração do sistema, então faça um snapshot no Timeshift antes.
-  Projeto pessoal, sem ligação com o time do Linux Mint. Achou bug ou tem ideia?
-  Abre uma <a href="{{ repo }}/issues">issue</a>.
-</p>
-
-<footer>
-  <a href="{{ repo }}">github.com/FelipeHerrmann/otimizador-mint</a>
-  {% if pacote.atualizado %} · atualizado em {{ pacote.atualizado.strftime('%d/%m/%Y') }}{% endif %}
-</footer>
+<section class="largura aviso">
+  <p>
+    Mexe em configuração do sistema, então faça um snapshot no Timeshift antes.
+    Projeto pessoal, sem ligação com o time do Linux Mint. Achou bug ou tem ideia?
+    Abre uma <a href="{{ repo }}/issues">issue</a>.
+  </p>
+</section>
 
 </main>
+
+<footer class="rodape">
+  <div class="largura">
+    <a href="{{ repo }}">github.com/FelipeHerrmann/otimizador-mint</a>
+    <span>v{{ pacote.versao }}{% if pacote.atualizado %} · atualizado em {{ pacote.atualizado.strftime('%d/%m/%Y') }}{% endif %}</span>
+  </div>
+</footer>
+
 <script src="{{ url_for('static', filename='script.js') }}"></script>
 </body>
 </html>

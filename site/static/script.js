@@ -13,7 +13,11 @@ document.querySelectorAll("pre.cmd").forEach((bloco) => {
       document.execCommand("copy");
       area.remove();
     }
-    botao.textContent = "copiado";
-    setTimeout(() => (botao.textContent = "copiar"), 1500);
+    botao.textContent = "copiado ✓";
+    botao.classList.add("ok");
+    setTimeout(() => {
+      botao.textContent = "copiar";
+      botao.classList.remove("ok");
+    }, 1500);
   });
 });
