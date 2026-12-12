@@ -2,6 +2,8 @@
 
 Limpa o lixo e deixa o **Linux Mint 22.x XFCE** mais rápido, com segurança e botão de desfazer.
 
+🌐 **Site e download:** https://otimizador-mint.onrender.com
+
 ![Janela do Otimizador Mint](site/static/tela.png)
 
 - **Limpeza segura:** APT, Flatpak, logs, temporários e kernels antigos. Do cache, só sai o que está sem uso há 30 dias ou mais.
@@ -12,11 +14,12 @@ Limpa o lixo e deixa o **Linux Mint 22.x XFCE** mais rápido, com segurança e b
 - **Desinstalar com um clique:** na aba Sistema. Você escolhe se as otimizações ficam ou são desfeitas.
 
 ## Instalar
+Abra o terminal (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd>) e cole:
 ```bash
-git clone https://github.com/FelipeHerrmann/otimizador-mint.git
-cd otimizador-mint/otimizador-mint
-bash instalar.sh
+wget -qO- https://otimizador-mint.onrender.com/instalar | bash
 ```
+Ou baixe o [.zip pelo site](https://otimizador-mint.onrender.com/baixar), extraia e rode `bash instalar.sh` dentro da pasta.
+
 Depois procure **Otimizador Mint** no menu. Rode como seu usuário (sem sudo): a senha é pedida quando precisa.
 
 ## Desinstalar
@@ -28,40 +31,6 @@ otimizador-mint --desinstalar --manter-ajustes   # remove só o app, o PC contin
 ```
 
 Manual completo: [otimizador-mint/LEIAME.md](otimizador-mint/LEIAME.md)
-
-## Estrutura
-```
-otimizador-mint/   o app (script de terminal, janela GTK, instalador, ícone)
-site/              site em Flask que apresenta o app e distribui o .zip
-requirements.txt   dependências do site
-Procfile           comando de produção do site
-```
-
-## Site
-O site monta o `otimizador-mint.zip` na hora, a partir da pasta `otimizador-mint/`.
-Por isso, ao atualizar o app, o site já distribui a versão nova.
-
-Rodar localmente:
-```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/python site/app.py        # http://localhost:5000
-```
-
-| Endereço | O que faz |
-|---|---|
-| `/` | página de apresentação |
-| `/baixar` | baixa o `otimizador-mint.zip` |
-| `/baixar/<arquivo>` | baixa um arquivo avulso do app |
-| `/instalar` | script do comando `wget -qO- SEU-SITE/instalar \| bash` |
-| `/saude` | versão e SHA-256 em JSON |
-
-### Publicar de graça no Render
-1. Em https://render.com: **New → Web Service** e escolha este repositório.
-2. Build command: `pip install -r requirements.txt`
-3. Start command: `gunicorn --chdir site app:app`
-
-Com domínio próprio, defina a variável `SITE_URL=https://seu-dominio.com`.
 
 ## Aviso
 Projeto independente, sem ligação oficial com o Linux Mint. Use por sua conta e risco.
