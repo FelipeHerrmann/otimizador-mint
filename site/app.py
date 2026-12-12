@@ -107,7 +107,7 @@ RECURSOS = [
     ("disk", "Espaço em disco",
      "Maiores pastas, arquivos grandes, cache de cada programa e kernels instalados."),
     ("shield", "Sistema",
-     "Limpeza automática semanal, diagnóstico do chaveiro e histórico de tudo o que foi feito."),
+     "Limpeza automática semanal, histórico de tudo o que foi feito e desinstalação com um clique."),
 ]
 
 PERFIS = [
@@ -130,6 +130,9 @@ PERGUNTAS = [
     ("Ele apaga meus arquivos?",
      "Não. Ele só mexe em cache, logs, temporários e pacotes sem uso. Senhas, histórico e cookies do navegador "
      "não são tocados, e o navegador aberto é pulado. A lixeira só é esvaziada se você marcar essa opção."),
+    ("Como desinstalar?",
+     "Na aba Sistema, no fim da página, clique em “Desinstalar”. Você escolhe se as otimizações são desfeitas "
+     "ou continuam aplicadas. Pelo terminal: otimizador-mint --desinstalar."),
     ("Posso testar sem mudar nada?",
      "Pode. Rode otimizador-mint-gui --simular: a janela mostra tudo o que faria, sem aplicar nada."),
     ("Por que pede senha?",

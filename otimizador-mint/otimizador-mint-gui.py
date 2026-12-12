@@ -493,7 +493,7 @@ ITENS = [
      "Instala o btop (monitor) e o BleachBit (limpeza)", lambda p, s: False, SEMPRE),
 ]
 NOMES = {i[0]: i[3] for i in ITENS}
-NOMES.update({"reverter": "Desfazendo as otimizações", "servicos": "Aplicando mudanças nos serviços",
+NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinstalando o Otimizador Mint", "servicos": "Aplicando mudanças nos serviços",
               "psd": "Levando o perfil do navegador para a RAM", "psdoff": "Devolvendo o perfil para o disco",
               "firefox": "Firefox: menos gravações no disco", "firefoxoff": "Firefox: voltando ao padrão",
               "wifioff": "Wi-Fi: economia de energia de volta", "dnsoff": "DNS de volta ao do roteador",
@@ -966,8 +966,8 @@ class Janela(Gtk.ApplicationWindow):
         self.p_passos.add(row)
         self.passos[iid] = pilha
 
-    def iniciar(self, itens, modo="executar", extra=None, purgar=False):
-        """modo: executar (itens) | reverter | servicos (extra = 'desligar:x ligar:y')"""
+    def iniciar(self, itens, modo="executar", extra=None, purgar=False, manter=False):
+        """modo: executar (itens) | reverter | desinstalar | servicos (extra = 'desligar:x ligar:y')"""
         if modo == "executar" and not itens:
             return
         if modo == "executar":
@@ -986,8 +986,9 @@ class Janela(Gtk.ApplicationWindow):
         self.p_passos.show_all()
         self.p_texto.get_buffer().set_text("")
         self.p_titulo.set_text({"executar": "Otimizando…", "reverter": "Desfazendo…",
-                                "servicos": "Aplicando…"}[modo])
-        sem_senha = modo == "executar" and all(i in SEM_SENHA for i in itens)
+                                "desinstalar": "Desinstalando…", "servicos": "Aplicando…"}[modo])
+        sem_senha = (modo == "executar" and all(i in SEM_SENHA for i in itens)) or (modo == "desinstalar" and manter)
+        self.manter_ajustes = manter
         self.p_atual.set_text("Simulando…" if SIMULAR else
                               "Trabalhando…" if sem_senha else "Aguardando a senha de administrador…")
         self.p_barra.set_fraction(0)
@@ -1009,6 +1010,8 @@ class Janela(Gtk.ApplicationWindow):
         argv = [SCRIPT, "--perfil", self.perfil]
         if modo == "reverter":
             argv += ["--reverter"] + (["--purgar"] if purgar else [])
+        elif modo == "desinstalar":
+            argv += ["--desinstalar"] + (["--purgar"] if purgar else []) + (["--manter-ajustes"] if manter else [])
         elif modo == "servicos":
             argv += ["--servicos", extra]
         else:
@@ -1090,15 +1093,22 @@ class Janela(Gtk.ApplicationWindow):
             self.p_titulo.set_text("Não foi possível concluir")
             if not self.p_atual.get_text() or self.p_atual.get_text().startswith(("Aguard", "Passo", "Simul")):
                 self.p_atual.set_text("Veja os detalhes abaixo.")
+        if self.modo == "desinstalar" and codigo in (0, 2) and not SIMULAR:
+            self.desinstalado = True
+            self.p_titulo.set_text("Otimizador Mint desinstalado" + ("" if ok else " (com avisos)"))
+            self.p_voltar.set_label("Fechar")
         if CAPTURA and getattr(self, "_cap_fim", None):
             GLib.timeout_add(600, self._cap_fim)
 
     def _precisa_reiniciar(self):
-        if self.modo == "reverter":
+        if self.modo == "reverter" or (self.modo == "desinstalar" and not self.manter_ajustes):
             return True
         return self.modo == "executar" and any(i in REINICIO for i in self.itens_rodando)
 
     def _aviso_reinicio(self):
+        if self.modo == "desinstalar":
+            fim = "Ele não aparece mais no menu."
+            return fim if self.manter_ajustes else fim + " Reinicie o PC para a memória e o boot voltarem ao padrão."
         if self.modo == "reverter":
             return "Reinicie o PC para a memória e o boot voltarem ao padrão."
         if self.modo == "servicos":
@@ -1109,6 +1119,9 @@ class Janela(Gtk.ApplicationWindow):
         return "Já está valendo: não precisa reiniciar."
 
     def _voltar(self, *_):
+        if getattr(self, "desinstalado", False):
+            self.get_application().quit()
+            return
         self.stack.set_visible_child_name("inicio")
         self.atualizar_cartoes()
         if self.voltar_aba == "servicos":
@@ -1140,6 +1153,27 @@ class Janela(Gtk.ApplicationWindow):
         d.destroy()
         if r == Gtk.ResponseType.OK:
             self.iniciar([], modo="reverter", purgar=p)
+
+    def _desinstalar(self, *_):
+        d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
+                              buttons=Gtk.ButtonsType.NONE, text="Desinstalar o Otimizador Mint?")
+        d.format_secondary_text("O programa sai do computador e do menu, junto com os logs e o histórico.")
+        area = d.get_message_area()
+        desfazer = Gtk.RadioButton.new_with_label(None, "Desfazer as otimizações (volta tudo ao padrão do Mint)")
+        manter = Gtk.RadioButton.new_with_label_from_widget(desfazer, "Manter as otimizações (o PC continua otimizado)")
+        purgar = Gtk.CheckButton(label="Remover também zram, earlyoom, preload e TLP")
+        purgar.set_margin_start(24)
+        manter.connect("toggled", lambda b: purgar.set_sensitive(not b.get_active()))
+        for w in (desfazer, purgar, manter):
+            area.pack_start(w, False, False, 0)
+            w.show()
+        d.add_button("Cancelar", Gtk.ResponseType.CANCEL)
+        classe(d.add_button("Desinstalar", Gtk.ResponseType.OK), "destructive-action")
+        r = d.run()
+        m, p = manter.get_active(), purgar.get_active()
+        d.destroy()
+        if r == Gtk.ResponseType.OK:
+            self.iniciar([], modo="desinstalar", purgar=p and not m, manter=m)
 
     def _reiniciar(self, *_):
         if self._confirmar("Reiniciar agora?", "Salve o que estiver aberto antes."):
@@ -1534,6 +1568,16 @@ class Janela(Gtk.ApplicationWindow):
         conteudo.pack_start(rotulo("Histórico de otimizações", "secao"), False, False, 0)
         self.hist_lista = nova_lista()
         conteudo.pack_start(self.hist_lista, False, False, 0)
+
+        conteudo.pack_start(rotulo("Desinstalar", "secao"), False, False, 0)
+        desin = nova_lista()
+        b_desin = classe(Gtk.Button(label="Desinstalar"), "destructive-action")
+        b_desin.connect("clicked", self._desinstalar)
+        row, _d = linha_lista("user-trash-symbolic", "Remover o Otimizador Mint",
+                              "Tira o programa do computador. Você escolhe se as otimizações ficam ou são desfeitas.",
+                              b_desin)
+        desin.add(row)
+        conteudo.pack_start(desin, False, False, 0)
         return pagina_rolavel(conteudo)
 
     def _mostrar_chaveiro(self):

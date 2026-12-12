@@ -28,6 +28,15 @@ Iguais nos dois: limpeza do APT/Flatpak/caches/temporários, TRIM (SSD) ou BFQ (
 ## Desfazer
 Menu → "Desfazer otimizações". Backups ficam em `/var/backups/otimizador-mint`, logs em `~/.local/share/otimizador-mint`.
 
+## Desinstalar
+Aba **Sistema → Desinstalar** (ou menu do terminal → "Desinstalar o Otimizador").
+Você escolhe entre desfazer as otimizações (padrão) ou mantê-las. Também pelo terminal:
+```
+otimizador-mint --desinstalar [--purgar] [--manter-ajustes]
+```
+Saem o programa, o atalho do menu, o ícone, os logs, o histórico e a limpeza semanal.
+Se o perfil do navegador estiver na RAM, feche o navegador antes.
+
 ## Abas da janela
 - **Otimizar**: limpeza e ajustes de desempenho (perfil 4 GB / 8 GB), incluindo lazytime (menos gravações no disco, com cópia e verificação do fstab), BBR (internet), Wi-Fi sem economia de energia (menos picos de latência), DNS rápido na conexão atual, processador em modo desempenho na tomada, apt mais rápido e compactação dos bancos dos navegadores.
 - **Navegador**: perfil do Chrome/Firefox na RAM (profile-sync-daemon), Firefox com menos gravações no disco, atalhos para a Economia de memória e lista das extensões.
@@ -35,7 +44,7 @@ Menu → "Desfazer otimizações". Backups ficam em `/var/backups/otimizador-min
 - **Inicialização**: liga/desliga programas que abrem com o sistema (sem senha, vale no próximo login).
 - **Serviços**: desliga serviços que você não usa (Bluetooth, impressora, modem...), mostrando quanto cada um atrasa o boot.
 - **Espaço**: maiores pastas, arquivos grandes, cache de cada programa e kernels instalados.
-- **Sistema**: limpeza automática semanal (sem senha), diagnóstico do chaveiro (senha pedida ao abrir o navegador), o que mais atrasa o boot, atalhos e histórico das otimizações.
+- **Sistema**: limpeza automática semanal (sem senha), diagnóstico do chaveiro (senha pedida ao abrir o navegador), o que mais atrasa o boot, atalhos, histórico das otimizações e o botão Desinstalar.
 
 ## Limpeza de cache seletiva
 O cache NUNCA é apagado inteiro. Só saem arquivos sem uso há mais de 30 dias

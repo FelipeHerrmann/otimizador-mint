@@ -9,6 +9,7 @@ Limpa o lixo e deixa o **Linux Mint 22.x XFCE** mais rápido, com segurança e b
 - **Perfis de RAM:** 4 GB (máquinas fracas) e 8 GB ou mais, detectados automaticamente.
 - **7 abas:** Otimizar, Navegador, Monitor, Inicialização, Serviços, Espaço e Sistema.
 - **Desfazer:** backups em `/var/backups/otimizador-mint` e modo `--simular`, que mostra o que seria feito sem mudar nada.
+- **Desinstalar com um clique:** na aba Sistema. Você escolhe se as otimizações ficam ou são desfeitas.
 
 ## Instalar
 ```bash
@@ -17,6 +18,14 @@ cd otimizador-mint/otimizador-mint
 bash instalar.sh
 ```
 Depois procure **Otimizador Mint** no menu. Rode como seu usuário (sem sudo): a senha é pedida quando precisa.
+
+## Desinstalar
+Na janela: aba **Sistema → Desinstalar**. Pelo terminal:
+```bash
+otimizador-mint --desinstalar                    # desfaz as otimizações e remove o app
+otimizador-mint --desinstalar --purgar           # ...e remove também zram, earlyoom, preload e TLP
+otimizador-mint --desinstalar --manter-ajustes   # remove só o app, o PC continua otimizado
+```
 
 Manual completo: [otimizador-mint/LEIAME.md](otimizador-mint/LEIAME.md)
 

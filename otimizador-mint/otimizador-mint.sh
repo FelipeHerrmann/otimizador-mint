@@ -10,10 +10,11 @@
 #    ./otimizador-mint.sh --simular        # só mostra o que faria
 #    ./otimizador-mint.sh --executar "apt cache zram"   # sem menu (usado pela janela gráfica)
 #    ./otimizador-mint.sh --reverter [--purgar]         # desfaz sem menu
+#    ./otimizador-mint.sh --desinstalar [--purgar] [--manter-ajustes]  # remove o app
 # =====================================================================
 set -u
 
-VERSAO="1.0"
+VERSAO="1.1"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
@@ -23,6 +24,9 @@ SERVICOS=""
 REVERTER=0
 PURGAR=0
 AUTOMATICO=0        # 1 = rodado pelo agendamento semanal (avisa com notificação)
+DESINSTALAR=0
+MANTER_AJUSTES=0    # 1 = desinstala o app mas deixa as otimizações aplicadas
+CONFIRMADO=0        # 1 = o usuário já confirmou (não pergunta de novo)
 
 # ---------- argumentos ----------
 while [ $# -gt 0 ]; do
@@ -34,8 +38,10 @@ while [ $# -gt 0 ]; do
         --reverter) REVERTER=1; SEM_MENU=1; shift ;;
         --servicos) SERVICOS="${2:-}"; SEM_MENU=1; shift 2 ;;
         --purgar) PURGAR=1; shift ;;
+        --desinstalar) DESINSTALAR=1; SEM_MENU=1; shift ;;
+        --manter-ajustes) MANTER_AJUSTES=1; shift ;;
         --automatico) AUTOMATICO=1; shift ;;
-        -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
         *) echo "Opção desconhecida: $1"; exit 1 ;;
     esac
 done
@@ -995,7 +1001,7 @@ Lixeira:        $(tamanho "$HOME/.local/share/Trash")
 }
 
 reverter() {
-    [ "$SEM_MENU" -eq 1 ] || whiptail --title "Reverter" --yesno "Isso desfaz os ajustes do otimizador:\n\n- remove as configs de memória, journal e disco\n- restaura o GRUB original (se foi alterado)\n- religa o compositor\n- desliga zram, earlyoom, preload e TLP\n\nOs arquivos apagados na limpeza NÃO voltam.\n\nContinuar?" 18 70 || return
+    [ "$SEM_MENU" -eq 1 ] || [ "$CONFIRMADO" -eq 1 ] || whiptail --title "Reverter" --yesno "Isso desfaz os ajustes do otimizador:\n\n- remove as configs de memória, journal e disco\n- restaura o GRUB original (se foi alterado)\n- religa o compositor\n- desliga zram, earlyoom, preload e TLP\n\nOs arquivos apagados na limpeza NÃO voltam.\n\nContinuar?" 18 70 || return
     titulo "Revertendo ajustes"
     root rm -f "$SYSCTL_FILE" "$SYSCTL_ANTIGO" "$UDEV_FILE" "$MODULO_FILE" "$REDE_FILE" "$REDE_MOD" "$APT_FILE" /etc/systemd/journald.conf.d/99-otimizador-mint.conf
     root sysctl --system
@@ -1028,9 +1034,76 @@ reverter() {
         systemctl list-unit-files "$svc.service" >/dev/null 2>&1 && root systemctl disable --now "$svc"
     done
     if [ "$PURGAR" -eq 1 ] || { [ "$SEM_MENU" -eq 0 ] && whiptail --yesno "Desinstalar também os pacotes zram-tools, earlyoom, preload e tlp?" 10 60; }; then
-        root apt-get purge -y zram-tools earlyoom preload tlp tlp-rdw profile-sync-daemon
+        local pacotes=(zram-tools earlyoom preload tlp tlp-rdw profile-sync-daemon)
+        if systemctl --user is-active psd.service >/dev/null 2>&1; then
+            pacotes=("${pacotes[@]:0:5}")
+            aviso "profile-sync-daemon mantido: o perfil do navegador ainda está na RAM."
+        fi
+        root apt-get purge -y "${pacotes[@]}"
     fi
     log "Pronto. Reinicie o computador para a memória e o boot voltarem ao padrão."
+}
+
+# ======================= DESINSTALAR =======================
+# Remove o app do computador. Por padrão também desfaz as otimizações;
+# com --manter-ajustes deixa o sistema como está e só tira o programa.
+desinstalar() {
+    titulo "Desinstalando o $APP"
+    if [ "$MANTER_AJUSTES" -eq 0 ] && systemctl --user is-enabled psd.service >/dev/null 2>&1 && navegador_aberto; then
+        echo "@@ERRO Feche o navegador antes de desinstalar (o perfil dele está na RAM)."
+        falhou "navegador aberto com o perfil na RAM: feche o navegador e tente de novo"
+        return 1
+    fi
+    if [ "$MANTER_AJUSTES" -eq 0 ]; then
+        CONFIRMADO=1 reverter
+        root rm -rf "$BACKUP_DIR"
+    else
+        log "  as otimizações continuam aplicadas (backups ficam em $BACKUP_DIR)"
+        # a limpeza semanal chama este programa, então ela sai junto
+        if [ -f "$HOME/.config/systemd/user/otimizador-mint-limpeza.timer" ]; then
+            run systemctl --user disable --now otimizador-mint-limpeza.timer
+            run rm -f "$HOME/.config/systemd/user/otimizador-mint-limpeza.timer" "$HOME/.config/systemd/user/otimizador-mint-limpeza.service"
+            run systemctl --user daemon-reload
+        fi
+    fi
+    titulo "Removendo os arquivos do programa"
+    local alvos=(
+        "$HOME/.local/bin/otimizador-mint"
+        "$HOME/.local/bin/otimizador-mint-gui"
+        "$HOME/.local/share/applications/otimizador-mint.desktop"
+        "$HOME/.local/share/applications/otimizador-mint-4gb.desktop"
+        "$HOME/.local/share/applications/otimizador-mint-8gb.desktop"
+        "$HOME/.local/share/icons/hicolor/scalable/apps/otimizador-mint.svg"
+    )
+    local a
+    for a in "${alvos[@]}"; do
+        if [ -e "$a" ] || [ -L "$a" ]; then log "  removendo $a"; run rm -f "$a"; fi
+    done
+    command -v update-desktop-database >/dev/null && run update-desktop-database "$HOME/.local/share/applications"
+    command -v gtk-update-icon-cache >/dev/null && [ -d "$HOME/.local/share/icons/hicolor" ] && run gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor"
+    # por último: a pasta do app (onde este script está) e os logs.
+    # O Linux mantém o script rodando mesmo depois de apagado.
+    log "  removendo $LOG_DIR (programa, logs e histórico)"
+    if [ "$SIMULAR" -eq 1 ]; then log "  [simulação] rm -rf $LOG_DIR"
+    else rm -rf "$LOG_DIR" || falhou "rm -rf $LOG_DIR"; fi
+    LOG=/dev/null
+    echo "Pronto: o $APP foi removido do computador."
+    [ "$MANTER_AJUSTES" -eq 0 ] && echo "Reinicie o PC para a memória e o boot voltarem ao padrão."
+}
+
+menu_desinstalar() {
+    whiptail --title "Desinstalar" --yesno "Remover o $APP do computador?\n\nSai do menu de aplicativos, junto com os logs e o histórico." 11 66 || return
+    if whiptail --title "Desinstalar" --yes-button "Desfazer" --no-button "Manter" --yesno \
+        "O que fazer com as otimizações já aplicadas?\n\nDesfazer (recomendado): volta memória, disco, boot e serviços ao padrão do Mint.\nManter: o PC continua otimizado, só o programa sai." 13 72; then
+        MANTER_AJUSTES=0
+    else
+        MANTER_AJUSTES=1
+    fi
+    clear
+    desinstalar
+    resumo_falhas
+    read -rp "Enter para sair..." _
+    exit 0
 }
 
 # ======================= EXECUÇÃO =======================
@@ -1170,9 +1243,13 @@ trocar_perfil() {
 
 # modo sem menu (interface gráfica)
 if [ "$SEM_MENU" -eq 1 ]; then
-    if [ "$REVERTER" -eq 1 ] || [ -n "$SERVICOS" ]; then
-        if [ "$SIMULAR" -eq 0 ]; then "${SUDO[@]}" -v || { echo "@@ERRO Senha não informada."; exit 1; }; fi
-        if [ "$REVERTER" -eq 1 ]; then reverter; else servicos "$SERVICOS"; fi
+    if [ "$REVERTER" -eq 1 ] || [ "$DESINSTALAR" -eq 1 ] || [ -n "$SERVICOS" ]; then
+        precisa_senha=1
+        [ "$DESINSTALAR" -eq 1 ] && [ "$MANTER_AJUSTES" -eq 1 ] && precisa_senha=0
+        if [ "$SIMULAR" -eq 0 ] && [ "$precisa_senha" -eq 1 ]; then "${SUDO[@]}" -v || { echo "@@ERRO Senha não informada."; exit 1; }; fi
+        if [ "$DESINSTALAR" -eq 1 ]; then desinstalar
+        elif [ "$REVERTER" -eq 1 ]; then reverter
+        else servicos "$SERVICOS"; fi
         resumo_falhas
     else
         executar "$EXECUTAR"
@@ -1184,19 +1261,21 @@ fi
 while true; do
     titulo_sim=""; [ "$SIMULAR" -eq 1 ] && titulo_sim=" [SIMULAÇÃO]"
     opcao=$(whiptail --title "$APP $VERSAO$titulo_sim" --menu \
-        "$DISTRO  |  RAM: ${MEM_GB} GB  |  Disco: $TIPO_DISCO\nPerfil atual: $PERFIL" 20 72 7 \
+        "$DISTRO  |  RAM: ${MEM_GB} GB  |  Disco: $TIPO_DISCO\nPerfil atual: $PERFIL" 20 72 8 \
         1 "Otimização completa (escolher itens)" \
         2 "Limpeza rápida (só lixo e cache)" \
         3 "Relatório do sistema" \
         4 "Trocar perfil (atual: $PERFIL)" \
         5 "Desfazer otimizações" \
-        6 "Sair" 3>&1 1>&2 2>&3) || exit 0
+        6 "Desinstalar o Otimizador" \
+        7 "Sair" 3>&1 1>&2 2>&3) || exit 0
     case "$opcao" in
         1) menu_otimizar ;;
         2) menu_limpeza ;;
         3) relatorio ;;
         4) trocar_perfil ;;
         5) clear; reverter; read -rp "Enter para voltar..." _ ;;
-        6) exit 0 ;;
+        6) menu_desinstalar ;;
+        7) exit 0 ;;
     esac
 done
