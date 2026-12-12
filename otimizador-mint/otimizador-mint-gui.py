@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 
 import gi
 
@@ -493,7 +494,12 @@ ITENS = [
      "Instala o btop (monitor) e o BleachBit (limpeza)", lambda p, s: False, SEMPRE),
 ]
 NOMES = {i[0]: i[3] for i in ITENS}
-NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinstalando o Otimizador Mint", "servicos": "Aplicando mudanças nos serviços",
+NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinstalando o Otimizador Mint", 
+              "fraganalise": "Analisando a fragmentação do HD", "desfrag": "Desfragmentando o HD",
+              "desfragsemanal": "Desfragmentação automática toda semana",
+              "desfragmensal": "Desfragmentação automática todo mês",
+              "desfragautooff": "Desligando a desfragmentação automática", "trim": "TRIM no SSD",
+              "trimauto": "Ligando o TRIM automático", "trimautooff": "Desligando o TRIM automático", "servicos": "Aplicando mudanças nos serviços",
               "psd": "Levando o perfil do navegador para a RAM", "psdoff": "Devolvendo o perfil para o disco",
               "firefox": "Firefox: menos gravações no disco", "firefoxoff": "Firefox: voltando ao padrão",
               "wifioff": "Wi-Fi: economia de energia de volta", "dnsoff": "DNS de volta ao do roteador",
@@ -685,7 +691,9 @@ def tag(texto):
     cls = {"Pode desligar": "tag-pode", "Importante": "tag-imp", "Opcional": "tag-opc",
            "protegido": "tag-imp", "só o velho é limpo": "tag-pode", "em uso": "tag-imp",
            "reserva": "tag-opc", "antigo": "tag-pode", "aberto": "tag-opc", "maior ganho no HD": "tag-pode",
-           "desativada": "tag-opc", "vale no próximo boot": "tag-opc"}.get(texto, "tag-lento")
+           "desativada": "tag-opc", "vale no próximo boot": "tag-opc", "HD": "tag-opc", "SSD": "tag-opc",
+           "ótimo": "tag-pode", "um pouco fragmentado": "tag-imp", "fragmentado": "tag-lento",
+           "recomendado": "tag-pode"}.get(texto, "tag-lento")
     t = rotulo(texto, "tag", cls)
     t.set_valign(Gtk.Align.CENTER)
     return t
@@ -727,6 +735,138 @@ def pagina_rolavel(conteudo):
     return rol
 
 
+# ================================================================ disco (desfragmentação / TRIM)
+FRAG_FILE = os.path.join(CASA, ".local/share/otimizador-mint/fragmentacao.txt")
+DESFRAG_TIMER = "/etc/systemd/system/otimizador-mint-desfrag.timer"
+DESFRAG_AUTO = "/var/lib/otimizador-mint/desfrag-auto.txt"
+FS_OTIMIZAVEIS = ("ext4", "xfs", "btrfs")
+FS_WINDOWS = ("ntfs", "ntfs3", "fuseblk", "exfat")
+
+
+def listar_discos():
+    """Sistemas de arquivos montados, com o disco físico de cada um (mesma regra do script)."""
+    try:
+        dados = json.loads(sh("findmnt", "-J", "-b", "-o", "TARGET,SOURCE,FSTYPE,SIZE,USE%",
+                              "-t", ",".join(FS_OTIMIZAVEIS + FS_WINDOWS)) or "{}")
+    except ValueError:
+        return []
+    vistos, lista = set(), []
+
+    def andar(nos):
+        for n in nos:
+            yield n
+            yield from andar(n.get("children", []))
+    for m in andar(dados.get("filesystems", [])):
+        origem = (m.get("source") or "").split("[")[0]
+        alvo = m.get("target") or ""
+        if not origem.startswith("/dev/") or origem in vistos or alvo in ("/boot", "/boot/efi", "/efi"):
+            continue
+        vistos.add(origem)
+        disco = ""
+        for linha in sh("lsblk", "-snro", "NAME,TYPE", origem).splitlines():
+            partes = linha.split()
+            if len(partes) == 2 and partes[1] == "disk":
+                disco = partes[0]
+        if not disco:
+            continue
+
+        def ler(arq, padrao="0"):
+            try:
+                with open(f"/sys/block/{disco}/{arq}") as f:
+                    return f.read().strip()
+            except OSError:
+                return padrao
+        try:
+            info = json.loads(sh("lsblk", "-dJo", "MODEL,TRAN", f"/dev/{disco}"))["blockdevices"][0]
+        except (ValueError, KeyError, IndexError):
+            info = {}
+        tran = (info.get("tran") or "").strip()
+        modelo = (info.get("model") or "").strip()
+        lista.append({
+            "alvo": alvo, "tipo": m.get("fstype", ""), "origem": origem, "disco": disco,
+            "modelo": modelo or f"disco {disco}", "tamanho": int(m.get("size") or 0),
+            "uso": (m.get("use%") or "").rstrip("%"), "hd": ler("queue/rotational") == "1",
+            "externo": tran == "usb" or ler("removable") == "1",
+        })
+    lista.sort(key=lambda d: (d["alvo"] != "/", d["alvo"]))
+    return lista
+
+
+def ler_fragmentacao():
+    """{ponto: (tipo, pontuação, data)} da última análise feita pela janela."""
+    res = {}
+    try:
+        with open(FRAG_FILE) as f:
+            for linha in f:
+                p = linha.strip().split("|")
+                if len(p) == 4:
+                    res[p[0]] = (p[1], int(p[2]), int(p[3]))
+    except (OSError, ValueError):
+        pass
+    return res
+
+
+def frag_nivel(tipo, pont):
+    lim1, lim2 = (10, 30) if tipo == "xfs" else (30, 55)
+    if pont <= lim1:
+        return "ótimo", "não precisa desfragmentar"
+    if pont <= lim2:
+        return "um pouco fragmentado", "desfragmentar ajuda pouco"
+    return "fragmentado", "vale desfragmentar"
+
+
+def estado_timer(unidade):
+    """(ligado, último, próximo) de um timer do systemd, com datas já formatadas."""
+    ligado = sh("systemctl", "is-enabled", unidade).strip() == "enabled"
+    props = dict(l.split("=", 1) for l in sh("systemctl", "show", unidade, "-p", "LastTriggerUSec",
+                                                "-p", "NextElapseUSecRealtime").splitlines() if "=" in l)
+
+    def data(v):
+        v = (v or "").strip()
+        if not v or v in ("n/a", "0"):
+            return ""
+        partes = v.split()
+        # "Mon 2026-12-14 01:27:48 -03" -> "14/12 às 01:27"
+        try:
+            a, mes, dia = partes[1].split("-")
+            return f"{dia}/{mes} às {partes[2][:5]}"
+        except (IndexError, ValueError):
+            return v
+    return ligado, data(props.get("LastTriggerUSec")), data(props.get("NextElapseUSecRealtime"))
+
+
+def desfrag_auto():
+    """None (desligado) | 'weekly' | 'monthly', mais o último resultado do automático."""
+    freq = None
+    try:
+        with open(DESFRAG_TIMER) as f:
+            for linha in f:
+                if linha.startswith("OnCalendar="):
+                    freq = linha.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    ultimo = ""
+    try:
+        with open(DESFRAG_AUTO) as f:
+            linhas = [l.strip().split("|") for l in f if l.count("|") >= 3]
+        if linhas:
+            quando = time.strftime("%d/%m", time.localtime(int(linhas[-1][0])))
+            ultimo = f"Última verificação em {quando}: " + "; ".join(f"{l[1]} {l[3]}" for l in linhas)
+    except (OSError, ValueError):
+        pass
+    return freq, ultimo
+
+
+def na_tomada():
+    for f in glob.glob("/sys/class/power_supply/*/online"):
+        try:
+            if open(f).read().strip() == "1":
+                return True
+        except OSError:
+            pass
+    return not glob.glob("/sys/class/power_supply/BAT*")   # desktop sem bateria: sempre na tomada
+
+
 # ================================================================ janela
 class Janela(Gtk.ApplicationWindow):
     def __init__(self, app):
@@ -762,6 +902,7 @@ class Janela(Gtk.ApplicationWindow):
         self.abas.add_titled(self._pagina_inicializacao(), "inicializacao", "Inicialização")
         self.abas.add_titled(self._pagina_servicos(), "servicos", "Serviços")
         self.abas.add_titled(self._pagina_espaco(), "espaco", "Espaço")
+        self.abas.add_titled(self._pagina_disco(), "disco", "Disco")
         self.abas.add_titled(self._pagina_sistema(), "sistema", "Sistema")
         self.abas.connect("notify::visible-child-name", self._trocou_aba)
         self.add(self.abas)
@@ -792,6 +933,8 @@ class Janela(Gtk.ApplicationWindow):
             self._mostrar_historico()
         if aba == "navegador":
             self._ler_navegadores()
+        if aba == "disco":
+            self._ler_discos()
 
     # ================================================ ABA OTIMIZAR
     def _cartao(self, titulo, icone, barra=True):
@@ -1128,6 +1271,8 @@ class Janela(Gtk.ApplicationWindow):
             self._ler_servicos()
         if self.voltar_aba == "navegador":
             self._ler_navegadores()
+        if self.voltar_aba == "disco":
+            self._ler_discos()
         self.abas.set_visible_child_name(self.voltar_aba)
 
     def _confirmar(self, titulo, texto):
@@ -1779,6 +1924,157 @@ class Janela(Gtk.ApplicationWindow):
         if self.nav_lendo:
             return
         self.iniciar(["firefox" if sw.get_active() else "firefoxoff"])
+
+    # ================================================ ABA DISCO
+    def _pagina_disco(self):
+        conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22)
+        conteudo.pack_start(rotulo("Seus discos", "secao"), False, False, 0)
+        self.dsk_lista = nova_lista()
+        conteudo.pack_start(self.dsk_lista, False, False, 0)
+
+        # ---- HD
+        self.dsk_hd = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.dsk_hd.pack_start(rotulo("Desfragmentação (HD)", "secao"), False, False, 0)
+        self.dsk_hd.pack_start(rotulo(
+            "Num HD (disco mecânico) um arquivo pode ficar gravado em vários pedaços espalhados, e a cabeça de "
+            "leitura precisa pular de um ponto a outro para juntar tudo. A desfragmentação reorganiza esses "
+            "pedaços lado a lado, então os arquivos e programas abrem mais rápido.\n"
+            "O ext4 já evita a fragmentação sozinho, por isso ela costuma ser baixa. Ela aumenta quando o disco "
+            "passa de 80% cheio ou depois de muitos downloads e arquivos grandes.", "intro", wrap=True),
+            False, False, 0)
+        lista = nova_lista()
+        b = classe(Gtk.Button(label="Analisar"), "flat")
+        b.connect("clicked", lambda *_: self.iniciar(["fraganalise"]))
+        lista.add(linha_lista("edit-find-symbolic", "Analisar a fragmentação",
+                              "Mede quanto os arquivos estão espalhados, numa escala onde 0 a 30 é ótimo, 31 a 55 "
+                              "é um pouco fragmentado e 56 ou mais vale desfragmentar. Só lê o disco, não muda "
+                              "nada. Leva alguns minutos.", b)[0])
+        b = classe(Gtk.Button(label="Desfragmentar"), "flat")
+        b.connect("clicked", self._desfragmentar)
+        lista.add(linha_lista("view-sort-ascending-symbolic", "Desfragmentar agora",
+                              "Junta os pedaços dos arquivos. Roda com prioridade mínima, então dá para continuar "
+                              "usando o PC. Pode levar de minutos a mais de uma hora. No fim, mostra a nova "
+                              "pontuação.", b)[0])
+        self.dsk_auto = Gtk.ComboBoxText()
+        for chave, texto in (("off", "Desligado"), ("weekly", "Toda semana"), ("monthly", "Todo mês")):
+            self.dsk_auto.append(chave, texto)
+        self.dsk_auto.connect("changed", self._mudou_desfrag_auto)
+        row, self.dsk_auto_desc = linha_lista("alarm-symbolic", "Desfragmentação automática", "", self.dsk_auto)
+        lista.add(row)
+        self.dsk_hd.pack_start(lista, False, False, 0)
+        conteudo.pack_start(self.dsk_hd, False, False, 0)
+
+        # ---- SSD
+        conteudo.pack_start(rotulo("TRIM (SSD)", "secao"), False, False, 0)
+        conteudo.pack_start(rotulo(
+            "Um SSD não tem peças móveis e lê qualquer ponto na mesma velocidade, por isso nunca deve ser "
+            "desfragmentado: não fica mais rápido e gasta a vida útil dele.\n"
+            "O problema do SSD é outro: antes de gravar num bloco usado, ele precisa apagá-lo, e isso é lento. "
+            "O TRIM avisa o SSD quais blocos ficaram livres (arquivos apagados), e ele os limpa com antecedência. "
+            "Assim a gravação continua rápida e o desgaste fica mais bem distribuído.", "intro", wrap=True),
+            False, False, 0)
+        self.dsk_ssd = nova_lista()
+        b = classe(Gtk.Button(label="Rodar o TRIM"), "flat")
+        b.connect("clicked", lambda *_: self.iniciar(["trim"]))
+        row, _d = linha_lista("media-flash-symbolic", "TRIM agora",
+                              "Leva poucos segundos. Útil depois de apagar muitos arquivos grandes.", b)
+        self.dsk_ssd.add(row)
+        self.dsk_trim_sw = Gtk.Switch()
+        self.dsk_trim_sw.connect("notify::active", self._mudou_trim_auto)
+        row, self.dsk_trim_desc = linha_lista("alarm-symbolic", "TRIM automático toda semana", "",
+                                              self.dsk_trim_sw, ("recomendado",))
+        self.dsk_ssd.add(row)
+        conteudo.pack_start(self.dsk_ssd, False, False, 0)
+        self.dsk_sem_ssd = rotulo("Este computador não tem SSD, então não precisa de TRIM.", "intro")
+        conteudo.pack_start(self.dsk_sem_ssd, False, False, 0)
+        self.dsk_lendo = False
+        return pagina_rolavel(conteudo)
+
+    def _ler_discos(self):
+        def trabalho():
+            GLib.idle_add(self._mostrar_discos, listar_discos(), ler_fragmentacao(), desfrag_auto(),
+                          estado_timer("fstrim.timer"))
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _mostrar_discos(self, discos, frag, auto, trim):
+        for row in self.dsk_lista.get_children():
+            self.dsk_lista.remove(row)
+        if not discos:
+            self.dsk_lista.add(linha_lista(None, "Nenhum disco encontrado", "")[0])
+        tema = Gtk.IconTheme.get_default()
+        for d in discos:
+            tipo = d["tipo"].replace("fuseblk", "ntfs").replace("ntfs3", "ntfs")
+            fisico = "HD (disco mecânico)" if d["hd"] else "SSD"
+            linha1 = f"{fisico}{' externo' if d['externo'] else ''} · {tipo} · {humano(d['tamanho'])}"
+            if d["uso"]:
+                linha1 += f" · {d['uso']}% usado"
+            tags = ["HD" if d["hd"] else "SSD"]
+            if tipo in ("ntfs", "exfat"):
+                linha2 = "Partição do Windows ou de pendrive: desfragmente pelo Windows, não pelo Linux."
+            elif d["externo"]:
+                linha2 = "Disco externo: não é desfragmentado aqui (poderia ser desconectado no meio)."
+            elif not d["hd"]:
+                linha2 = "Não precisa desfragmentar: o TRIM mantém a velocidade."
+            elif tipo == "btrfs":
+                linha2 = "O Btrfs não informa uma pontuação, mas dá para desfragmentar."
+            elif d["alvo"] in frag:
+                _t, pont, quando = frag[d["alvo"]]
+                nivel, conselho = frag_nivel(tipo, pont)
+                data = time.strftime("%d/%m às %H:%M", time.localtime(quando))
+                linha2 = f"Fragmentação {pont} ({nivel}): {conselho}. Analisado em {data}."
+                tags.append(nivel)
+            else:
+                linha2 = "Fragmentação ainda não analisada: clique em “Analisar” abaixo."
+            icone = "drive-harddisk-symbolic" if d["hd"] else "drive-harddisk-solidstate-symbolic"
+            if not tema.has_icon(icone):
+                icone = "drive-harddisk-symbolic"
+            self.dsk_lista.add(linha_lista(icone, f"{d['modelo']} · {d['alvo']}", linha1 + "\n" + linha2,
+                                           None, tags)[0])
+        self.dsk_lista.show_all()
+
+        tem_hd = any(d["hd"] and not d["externo"] and d["tipo"] in FS_OTIMIZAVEIS for d in discos)
+        tem_ssd = any(not d["hd"] and d["tipo"] in FS_OTIMIZAVEIS for d in discos)
+        self.dsk_hd.set_visible(tem_hd)
+        self.dsk_ssd.set_visible(tem_ssd)
+        self.dsk_sem_ssd.set_visible(not tem_ssd)
+
+        freq, ultimo = auto
+        self.dsk_lendo = True
+        self.dsk_auto.set_active_id(freq if freq in ("weekly", "monthly") else "off")
+        ligado, ult, prox = trim
+        self.dsk_trim_sw.set_active(ligado)
+        self.dsk_lendo = False
+        texto = ("Verifica a fragmentação sozinho e só desfragmenta quando a pontuação passa de 30. "
+                 "Roda em segundo plano, com prioridade mínima e só com o PC na tomada.")
+        if freq:
+            texto += " " + (ultimo or "Ainda não rodou.")
+        self.dsk_auto_desc.set_text(texto)
+        t = "O Mint já vem com ele ligado. Roda sozinho uma vez por semana, em segundos."
+        if ligado:
+            t += (f" Última vez: {ult}." if ult else "") + (f" Próxima: {prox}." if prox else "")
+        else:
+            t += " Desligado: o SSD vai ficando mais lento para gravar com o tempo."
+        self.dsk_trim_desc.set_text(t)
+        return False
+
+    def _desfragmentar(self, *_):
+        texto = ("Pode levar de alguns minutos a mais de uma hora, dependendo do tamanho do HD. "
+                 "Dá para continuar usando o PC, mas não desligue no meio.")
+        if not na_tomada():
+            texto += "\n\nO notebook está na bateria: ligue na tomada antes."
+        if self._confirmar("Desfragmentar o HD agora?", texto):
+            self.iniciar(["desfrag"])
+
+    def _mudou_desfrag_auto(self, combo):
+        if self.dsk_lendo:
+            return
+        self.iniciar([{"weekly": "desfragsemanal", "monthly": "desfragmensal"}.get(combo.get_active_id(),
+                                                                                   "desfragautooff")])
+
+    def _mudou_trim_auto(self, sw, _p):
+        if self.dsk_lendo:
+            return
+        self.iniciar(["trimauto" if sw.get_active() else "trimautooff"])
 
     # ================================================ ABA MONITOR
     def _pagina_monitor(self):

@@ -104,6 +104,9 @@ RECURSOS = [
      "Liga e desliga os programas que abrem com o sistema. Não pede senha."),
     ("gear", "Serviços",
      "Desliga Bluetooth, impressora e modem se você não usa, e mostra quanto cada um atrasa o boot."),
+    ("disk", "Desfragmentação e TRIM",
+     "Detecta se o disco é HD ou SSD. No HD mede e desfragmenta (ext4, XFS, Btrfs); no SSD roda o TRIM. "
+     "Os dois podem ser automáticos."),
     ("disk", "Espaço em disco",
      "Maiores pastas, arquivos grandes, cache de cada programa e kernels instalados."),
     ("shield", "Sistema",
@@ -133,6 +136,9 @@ PERGUNTAS = [
     ("Como desinstalar?",
      "Na aba Sistema, no fim da página, clique em “Desinstalar”. Você escolhe se as otimizações são desfeitas "
      "ou continuam aplicadas. Pelo terminal: otimizador-mint --desinstalar."),
+    ("Preciso desfragmentar o Linux?",
+     "Num HD, às vezes: o ext4 evita a fragmentação, mas ela cresce com o disco cheio. A aba Disco mede e diz "
+     "se vale a pena. Num SSD, nunca: ele usa o TRIM, que o app também mostra e deixa automático."),
     ("Posso testar sem mudar nada?",
      "Pode. Rode otimizador-mint-gui --simular: a janela mostra tudo o que faria, sem aplicar nada."),
     ("Por que pede senha?",

@@ -23,7 +23,7 @@ Rode como seu usuário (sem sudo): a senha de administrador é pedida numa janel
 | earlyoom age quando a RAM livre cai a | 8% | 5% |
 | Limite dos logs (journal) | 100 MB | 200 MB |
 
-Iguais nos dois: limpeza do APT/Flatpak/caches/temporários, TRIM (SSD) ou BFQ (HD), GRUB 2s, TLP em notebook.
+Iguais nos dois (inclusive a aba Disco): limpeza do APT/Flatpak/caches/temporários, TRIM (SSD) ou BFQ (HD), GRUB 2s, TLP em notebook.
 
 ## Desfazer
 Menu → "Desfazer otimizações". Backups ficam em `/var/backups/otimizador-mint`, logs em `~/.local/share/otimizador-mint`.
@@ -44,6 +44,12 @@ Se o perfil do navegador estiver na RAM, feche o navegador antes.
 - **Inicialização**: liga/desliga programas que abrem com o sistema (sem senha, vale no próximo login).
 - **Serviços**: desliga serviços que você não usa (Bluetooth, impressora, modem...), mostrando quanto cada um atrasa o boot.
 - **Espaço**: maiores pastas, arquivos grandes, cache de cada programa e kernels instalados.
+- **Disco**: mostra cada disco (modelo, HD ou SSD, sistema de arquivos, uso).
+  - HD: analisa a fragmentação (ext4: 0-30 ótimo, 31-55 pouco, 56+ vale desfragmentar), desfragmenta
+    com prioridade mínima (e4defrag, xfs_fsr ou btrfs defragment) e tem desfragmentação automática
+    semanal ou mensal, que só age se a pontuação passar de 30 e só com o PC na tomada.
+  - SSD: nunca desfragmenta; roda o TRIM na hora e liga/desliga o TRIM automático semanal (fstrim.timer).
+  - Discos externos (USB) e partições do Windows (NTFS) não são desfragmentados.
 - **Sistema**: limpeza automática semanal (sem senha), diagnóstico do chaveiro (senha pedida ao abrir o navegador), o que mais atrasa o boot, atalhos, histórico das otimizações e o botão Desinstalar.
 
 ## Limpeza de cache seletiva

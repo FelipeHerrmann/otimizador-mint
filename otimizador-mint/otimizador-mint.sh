@@ -14,7 +14,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.1"
+VERSAO="1.2"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
@@ -670,6 +670,221 @@ EOF
     fi
 }
 
+# ======================= DESFRAGMENTAÇÃO (HD) E TRIM (SSD) =======================
+FRAG_FILE="$LOG_DIR/fragmentacao.txt"           # última análise manual: alvo|tipo|pontuação|data
+DESFRAG_BIN="/usr/local/sbin/otimizador-mint-desfrag"
+DESFRAG_UNIT="/etc/systemd/system/otimizador-mint-desfrag"
+DESFRAG_ESTADO="/var/lib/otimizador-mint"
+
+# Lista os sistemas de arquivos montados que dá para otimizar, um por linha:
+#   ponto|tipo|dispositivo|disco|modelo|rotacional(1=HD)|conexão|removível
+# (subvolumes do mesmo Btrfs aparecem uma vez só)
+lista_fs() {
+    local vistos=" " alvo origem tipo disco modelo rota tran rm
+    while read -r alvo origem tipo; do
+        alvo=$(printf '%b' "$alvo"); origem=${origem%%\[*}
+        case "$origem" in /dev/*) ;; *) continue ;; esac
+        case "$alvo" in /boot|/boot/efi|/efi) continue ;; esac
+        case "$vistos" in *" $origem "*) continue ;; esac
+        vistos+="$origem "
+        disco=$(lsblk -snro NAME,TYPE "$origem" 2>/dev/null | awk '$2=="disk"{d=$1} END{print d}')
+        [ -n "$disco" ] || continue
+        rota=$(cat "/sys/block/$disco/queue/rotational" 2>/dev/null || echo 0)
+        rm=$(cat "/sys/block/$disco/removable" 2>/dev/null || echo 0)
+        tran=$(lsblk -dno TRAN "/dev/$disco" 2>/dev/null | tr -d ' ')
+        modelo=$(lsblk -dno MODEL "/dev/$disco" 2>/dev/null | sed 's/[[:space:]]*$//')
+        echo "$alvo|$tipo|$origem|$disco|${modelo:-disco $disco}|$rota|${tran:-?}|$rm"
+    done < <(findmnt -rn -o TARGET,SOURCE,FSTYPE -t ext4,xfs,btrfs)
+}
+# só HDs internos (externo USB pode ser desconectado no meio)
+fs_hd() { lista_fs | awk -F'|' '$6=="1" && $7!="usb" && $8=="0"'; }
+tem_ssd() { lista_fs | awk -F'|' '$6=="0"{a=1} END{exit !a}'; }
+
+frag_texto() {   # frag_texto TIPO PONTUAÇÃO
+    local lim1=30 lim2=55
+    [ "$1" = "xfs" ] && { lim1=10; lim2=30; }
+    if [ "$2" -le $lim1 ]; then echo "ótimo, não precisa desfragmentar"
+    elif [ "$2" -le $lim2 ]; then echo "um pouco fragmentado"
+    else echo "fragmentado: vale desfragmentar"; fi
+}
+
+# mede a fragmentação (ext4: 0-30 ok, 31-55 pouco, 56+ precisa; XFS: % de fragmentação)
+disco_analisar() {
+    titulo "Analisando a fragmentação do HD"
+    local achou=0 alvo tipo origem disco modelo resto saida_c pont
+    while IFS='|' read -r alvo tipo origem disco modelo resto; do
+        achou=1
+        case "$tipo" in
+            ext4|xfs) ;;
+            btrfs) log "  $alvo ($modelo, Btrfs): o Btrfs não informa uma pontuação de fragmentação."; continue ;;
+        esac
+        log "  $alvo ($modelo, $tipo): verificando a posição dos arquivos no disco..."
+        if [ "$SIMULAR" -eq 1 ]; then log "  [simulação] sudo e4defrag -c $alvo"; continue; fi
+        if [ "$tipo" = "ext4" ]; then
+            saida_c=$("${SUDO[@]}" ionice -c3 nice -n19 e4defrag -c "$alvo" 2>&1)
+            pont=$(sed -n 's/.*Fragmentation score[[:space:]]*\([0-9][0-9]*\).*/\1/p' <<<"$saida_c" | tail -1)
+        else
+            saida_c=$("${SUDO[@]}" xfs_db -r -c frag "$origem" 2>&1)
+            pont=$(grep -o 'factor [0-9.]*' <<<"$saida_c" | awk '{printf "%d", $2}')
+        fi
+        echo "$saida_c" >>"$LOG"
+        if [ -z "$pont" ]; then falhou "não consegui medir a fragmentação de $alvo"; continue; fi
+        log "  Pontuação de $alvo: $pont ($(frag_texto "$tipo" "$pont"))"
+        echo "@@FRAG $alvo $pont"
+        { grep -v "^$alvo|" "$FRAG_FILE" 2>/dev/null; echo "$alvo|$tipo|$pont|$(date +%s)"; } >"$FRAG_FILE.tmp" \
+            && mv "$FRAG_FILE.tmp" "$FRAG_FILE"
+    done < <(fs_hd)
+    [ "$achou" -eq 1 ] || log "  Nenhum HD interno com ext4, XFS ou Btrfs: nada para analisar."
+}
+
+# o e4defrag escreve uma linha por arquivo; aqui vira um "progresso: 35%"
+progresso_e4defrag() {
+    awk '{ gsub(/\033\[[0-9;]*[A-Za-z]/, "") }
+         match($0, /\[[0-9]+\/[0-9]+\]/) {
+             split(substr($0, RSTART + 1, RLENGTH - 2), p, "/")
+             pc = int(p[1] * 100 / p[2])
+             if (pc >= ult + 5) { ult = pc - pc % 5; printf "  progresso: %d%% (%d de %d arquivos)\n", ult, p[1], p[2]; fflush() }
+             next }
+         /Success|Failure/ { gsub(/\t+/, " "); print "  " $0; fflush() }'
+}
+
+disco_desfrag() {
+    titulo "Desfragmentando o HD"
+    log "  Roda com prioridade mínima: dá para continuar usando o PC (fica só um pouco mais lento)."
+    log "  Num HD grande pode levar de alguns minutos a mais de uma hora. Não desligue o PC no meio."
+    local achou=0 alvo tipo origem disco modelo resto
+    while IFS='|' read -r alvo tipo origem disco modelo resto; do
+        achou=1
+        log "  $alvo ($modelo, $tipo)"
+        if [ "$SIMULAR" -eq 1 ]; then log "  [simulação] desfragmentaria $alvo"; continue; fi
+        case "$tipo" in
+            ext4)
+                "${SUDO[@]}" ionice -c3 nice -n19 stdbuf -oL e4defrag "$alvo" 2>&1 | progresso_e4defrag | tee -a "$LOG"
+                log "  (\"Failure\" são arquivos em uso ou que não podem ser movidos agora: é normal)" ;;
+            xfs)
+                root ionice -c3 nice -n19 xfs_fsr -t 3600 "$alvo" ;;
+            btrfs)
+                aviso "Btrfs: desfragmentar separa arquivos compartilhados com snapshots (ex.: Timeshift em modo BTRFS) e pode ocupar mais espaço."
+                root ionice -c3 nice -n19 btrfs filesystem defragment -r "$alvo" ;;
+        esac
+    done < <(fs_hd)
+    if [ "$achou" -eq 0 ]; then log "  Nenhum HD interno com ext4, XFS ou Btrfs: nada para desfragmentar."; return; fi
+    disco_analisar
+}
+
+# desfragmentação automática: um serviço do sistema verifica toda semana (ou mês)
+# e só desfragmenta quando a pontuação passa de 30. Não roda na bateria.
+disco_desfrag_auto() {   # disco_desfrag_auto weekly|monthly
+    local quando="$1" texto="toda semana"
+    [ "$quando" = "monthly" ] && texto="todo mês"
+    titulo "Ligando a desfragmentação automática ($texto)"
+    grava_root "$DESFRAG_BIN" <<EOF
+#!/bin/bash
+# Gerado pelo Otimizador Mint: desfragmentação automática dos HDs internos.
+# Mede a fragmentação e só desfragmenta o que passou do limite. Funciona sozinho,
+# mesmo sem o Otimizador Mint instalado.
+LIMITE=30
+ESTADO=$DESFRAG_ESTADO/desfrag-auto.txt
+mkdir -p $DESFRAG_ESTADO
+$(declare -f lista_fs)
+$(declare -f fs_hd)
+: >"\$ESTADO.tmp"
+while IFS='|' read -r alvo tipo origem disco modelo resto; do
+    case "\$tipo" in
+        ext4)
+            antes=\$(e4defrag -c "\$alvo" 2>/dev/null | sed -n 's/.*Fragmentation score[[:space:]]*\([0-9][0-9]*\).*/\1/p' | tail -1)
+            if [ "\${antes:-0}" -gt "\$LIMITE" ]; then
+                e4defrag "\$alvo" >/dev/null 2>&1
+                depois=\$(e4defrag -c "\$alvo" 2>/dev/null | sed -n 's/.*Fragmentation score[[:space:]]*\([0-9][0-9]*\).*/\1/p' | tail -1)
+                acao="desfragmentado: pontuação \$antes → \${depois:-?}"
+            else
+                acao="não precisava: pontuação \${antes:-?}"
+            fi ;;
+        xfs) xfs_fsr -t 3600 "\$alvo" >/dev/null 2>&1; acao="reorganizado com xfs_fsr" ;;
+        *) continue ;;
+    esac
+    echo "\$alvo: \$acao"
+    echo "\$(date +%s)|\$alvo|\$tipo|\$acao" >>"\$ESTADO.tmp"
+done < <(fs_hd)
+mv "\$ESTADO.tmp" "\$ESTADO"
+chmod 644 "\$ESTADO"
+EOF
+    root chmod 755 "$DESFRAG_BIN"
+    grava_root "$DESFRAG_UNIT.service" <<EOF
+[Unit]
+Description=Otimizador Mint - desfragmentação automática do HD
+# só na tomada: num notebook na bateria fica para a próxima vez
+ConditionACPower=true
+
+[Service]
+Type=oneshot
+ExecStart=$DESFRAG_BIN
+Nice=19
+IOSchedulingClass=idle
+CPUSchedulingPolicy=idle
+EOF
+    grava_root "$DESFRAG_UNIT.timer" <<EOF
+[Unit]
+Description=Desfragmentação automática do HD ($texto) - Otimizador Mint
+
+[Timer]
+OnCalendar=$quando
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+    root systemctl daemon-reload
+    root systemctl enable --now otimizador-mint-desfrag.timer
+    log "  Verifica $texto, só desfragmenta se a pontuação passar de 30 e só com o PC na tomada."
+}
+
+disco_desfrag_auto_off() {
+    titulo "Desligando a desfragmentação automática"
+    if [ -f "$DESFRAG_UNIT.timer" ]; then
+        root systemctl disable --now otimizador-mint-desfrag.timer
+    fi
+    root rm -f "$DESFRAG_UNIT.timer" "$DESFRAG_UNIT.service" "$DESFRAG_BIN"
+    root rm -rf "$DESFRAG_ESTADO"
+    root systemctl daemon-reload
+}
+
+disco_trim() {
+    titulo "Rodando o TRIM no SSD"
+    if ! tem_ssd; then log "  Nenhum SSD neste computador: o TRIM só vale para SSD."; return; fi
+    log "  Avisa o SSD quais blocos estão livres, para ele apagar com antecedência e gravar mais rápido."
+    root fstrim -av
+}
+disco_trim_auto() {
+    titulo "Ligando o TRIM automático toda semana (fstrim.timer)"
+    root systemctl enable --now fstrim.timer
+}
+disco_trim_auto_off() {
+    titulo "Desligando o TRIM automático"
+    aviso "Sem TRIM o SSD vai ficando mais lento para gravar com o tempo."
+    root systemctl disable --now fstrim.timer
+}
+
+menu_disco() {
+    local ssd=0 hd=0 op
+    tem_ssd && ssd=1
+    [ -n "$(fs_hd)" ] && hd=1
+    local itens=()
+    [ "$hd" -eq 1 ] && itens+=(fraganalise "HD: analisar a fragmentação" desfrag "HD: desfragmentar agora" \
+        desfragsemanal "HD: desfragmentação automática toda semana" desfragmensal "HD: desfragmentação automática todo mês" \
+        desfragautooff "HD: desligar a desfragmentação automática")
+    [ "$ssd" -eq 1 ] && itens+=(trim "SSD: rodar o TRIM agora" trimauto "SSD: TRIM automático toda semana" \
+        trimautooff "SSD: desligar o TRIM automático")
+    [ ${#itens[@]} -eq 0 ] && { whiptail --msgbox "Nenhum HD ou SSD interno com ext4, XFS ou Btrfs encontrado." 8 60; return; }
+    op=$(whiptail --title "Disco" --menu "HD (disco mecânico): a desfragmentação junta os pedaços dos arquivos e deixa a leitura mais rápida.\nSSD: não desfragmente; o TRIM mantém a velocidade de gravação." 20 78 8 "${itens[@]}" 3>&1 1>&2 2>&3) || return
+    clear
+    SEM_MENU_ANTES=$SEM_MENU; SEM_MENU=1
+    executar "$op"
+    SEM_MENU=$SEM_MENU_ANTES
+    read -rp "Enter para voltar ao menu..." _
+}
+
 otim_tlp() {
     titulo "Notebook detectado: instalando TLP (bateria dura mais e esquenta menos)"
     apt_update
@@ -1030,6 +1245,7 @@ reverter() {
         run systemctl --user disable --now otimizador-mint-limpeza.timer
         run rm -f "$HOME/.config/systemd/user/otimizador-mint-limpeza.timer" "$HOME/.config/systemd/user/otimizador-mint-limpeza.service"
     fi
+    [ -f "$DESFRAG_UNIT.timer" ] && disco_desfrag_auto_off
     for svc in zramswap earlyoom preload tlp; do
         systemctl list-unit-files "$svc.service" >/dev/null 2>&1 && root systemctl disable --now "$svc"
     done
@@ -1169,6 +1385,14 @@ executar() {
             psdoff) otim_psdoff ;;
             firefox) otim_firefox ;;
             firefoxoff) otim_firefoxoff ;;
+            fraganalise) disco_analisar ;;
+            desfrag) disco_desfrag ;;
+            desfragsemanal) disco_desfrag_auto weekly ;;
+            desfragmensal) disco_desfrag_auto monthly ;;
+            desfragautooff) disco_desfrag_auto_off ;;
+            trim) disco_trim ;;
+            trimauto) disco_trim_auto ;;
+            trimautooff) disco_trim_auto_off ;;
         esac
     done
     depois=$(espaco_livre_mb)
@@ -1261,21 +1485,23 @@ fi
 while true; do
     titulo_sim=""; [ "$SIMULAR" -eq 1 ] && titulo_sim=" [SIMULAÇÃO]"
     opcao=$(whiptail --title "$APP $VERSAO$titulo_sim" --menu \
-        "$DISTRO  |  RAM: ${MEM_GB} GB  |  Disco: $TIPO_DISCO\nPerfil atual: $PERFIL" 20 72 8 \
+        "$DISTRO  |  RAM: ${MEM_GB} GB  |  Disco: $TIPO_DISCO\nPerfil atual: $PERFIL" 20 72 9 \
         1 "Otimização completa (escolher itens)" \
         2 "Limpeza rápida (só lixo e cache)" \
         3 "Relatório do sistema" \
         4 "Trocar perfil (atual: $PERFIL)" \
-        5 "Desfazer otimizações" \
-        6 "Desinstalar o Otimizador" \
-        7 "Sair" 3>&1 1>&2 2>&3) || exit 0
+        5 "Disco: desfragmentar HD / TRIM no SSD" \
+        6 "Desfazer otimizações" \
+        7 "Desinstalar o Otimizador" \
+        8 "Sair" 3>&1 1>&2 2>&3) || exit 0
     case "$opcao" in
         1) menu_otimizar ;;
         2) menu_limpeza ;;
         3) relatorio ;;
         4) trocar_perfil ;;
-        5) clear; reverter; read -rp "Enter para voltar..." _ ;;
-        6) menu_desinstalar ;;
-        7) exit 0 ;;
+        5) menu_disco ;;
+        6) clear; reverter; read -rp "Enter para voltar..." _ ;;
+        7) menu_desinstalar ;;
+        8) exit 0 ;;
     esac
 done
