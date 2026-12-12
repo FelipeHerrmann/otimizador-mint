@@ -12,7 +12,6 @@ from datetime import datetime
 from pathlib import Path
 
 from flask import Flask, Response, abort, render_template, request, send_file
-from markupsafe import Markup
 
 AQUI = Path(__file__).resolve().parent
 # Pasta com os arquivos do app que o site distribui (no repositório: ../otimizador-mint)
@@ -92,55 +91,61 @@ def url_base():
 
 
 # ------------------------------------------------------------------ conteúdo
-REPO = "https://github.com/FelipeHerrmann/otimizador-mint"
-
-# (aba, o que faz) - texto curto, do jeito que eu explicaria pra alguém no fórum
 RECURSOS = [
-    ("Otimizar",
-     "limpeza do APT, Flatpak, logs e temporários; zram, swappiness, earlyoom, preload, TLP no notebook. "
-     "Do cache só sai o que não é usado há mais de 30 dias."),
-    ("Monitor", "CPU, temperatura, RAM, zram, SMART do disco e quem está comendo memória."),
-    ("Navegador", Markup("perfil do Chrome/Firefox na RAM (<code>profile-sync-daemon</code>) e menos escrita no disco.")),
-    ("Inicialização", "liga e desliga o que abre junto com a sessão."),
-    ("Serviços", "desliga Bluetooth, CUPS, ModemManager e afins, mostrando quanto cada um atrasa o boot."),
-    ("Espaço", "maiores pastas, arquivos grandes, cache por programa e kernels instalados."),
-    ("Disco", Markup("HD: mede e desfragmenta (<code>e4defrag</code>, <code>xfs_fsr</code>, <code>btrfs</code>). "
-                     "SSD: <code>fstrim</code>. Os dois podem ficar automáticos.")),
-    ("Sistema", "limpeza semanal via systemd timer, histórico com os logs e o desinstalar."),
+    ("broom", "Limpeza segura",
+     "APT, Flatpak, logs, temporários, lixeira e kernels antigos. Do cache, só sai o que não é usado há 30 dias ou mais."),
+    ("bolt", "Desempenho",
+     "zram, ajuste de memória virtual, earlyoom contra travamentos, preload e o agendador de disco certo para HD ou SSD."),
+    ("globe", "Navegador",
+     "Perfil do Chrome/Firefox na RAM, menos gravações no disco e atalhos para economizar memória."),
+    ("pulse", "Monitor ao vivo",
+     "CPU, temperatura, RAM, zram, saúde do disco (SMART) e os programas que mais usam memória."),
+    ("rocket", "Inicialização",
+     "Liga e desliga os programas que abrem com o sistema. Não pede senha."),
+    ("gear", "Serviços",
+     "Desliga Bluetooth, impressora e modem se você não usa, e mostra quanto cada um atrasa o boot."),
+    ("disk", "Desfragmentação e TRIM",
+     "Detecta se o disco é HD ou SSD. No HD mede e desfragmenta (ext4, XFS, Btrfs); no SSD roda o TRIM. "
+     "Os dois podem ser automáticos."),
+    ("disk", "Espaço em disco",
+     "Maiores pastas, arquivos grandes, cache de cada programa e kernels instalados."),
+    ("shield", "Sistema",
+     "Limpeza automática semanal, histórico de tudo o que foi feito e desinstalação com um clique."),
 ]
 
 PERFIS = [
-    ("zram", "100% da RAM", "50% da RAM"),
+    ("zram (memória comprimida)", "100% da RAM", "50% da RAM"),
     ("vm.swappiness", "180", "100"),
     ("vm.vfs_cache_pressure", "100", "50"),
-    ("preload", "não", "sim"),
-    ("compositor do xfwm4", "desligado", "ligado"),
+    ("preload", "desligado", "ligado"),
+    ("Efeitos do XFCE", "desligados", "mantidos"),
     ("earlyoom age com RAM livre em", "8%", "5%"),
-    ("journal", "100 MB", "200 MB"),
+    ("Limite dos logs", "100 MB", "200 MB"),
 ]
 
 PERGUNTAS = [
-    ("Funciona fora do Mint XFCE?",
-     "Testei no Mint 22.x XFCE. No Cinnamon, no MATE ou no Ubuntu 24.04 a limpeza e quase todos os ajustes "
-     "funcionam; só o que é do XFCE (compositor) não."),
-    ("Dá pra voltar atrás?",
-     Markup("Dá. “Desfazer otimizações” remove os arquivos que ele criou e restaura os originais, que ficam em "
-            "<code>/var/backups/otimizador-mint</code>. O que foi apagado na limpeza não volta, claro.")),
-    ("Mexe nos meus arquivos?",
-     "Não. Só cache velho, logs, temporários e pacotes órfãos. Senha, histórico e cookie do navegador ficam "
-     "como estão, e se o navegador estiver aberto ele é pulado. A lixeira só se você marcar."),
-    ("Precisa desfragmentar ext4?",
-     Markup("Quase nunca, mas num HD quase cheio ajuda. A aba Disco roda o <code>e4defrag -c</code> e mostra "
-            "a pontuação antes. SSD não se desfragmenta: lá o que importa é o TRIM.")),
+    ("Funciona em qual sistema?",
+     "Foi feito e testado no Linux Mint 22.x XFCE. Em outras edições do Mint (Cinnamon, MATE) ou no Ubuntu 24.04, "
+     "a limpeza e a maior parte dos ajustes funcionam, mas as opções visuais do XFCE não."),
+    ("Dá para desfazer?",
+     "Sim. O botão “Desfazer otimizações” remove os ajustes e restaura os arquivos originais, "
+     "que ficam guardados em /var/backups/otimizador-mint."),
+    ("Ele apaga meus arquivos?",
+     "Não. Ele só mexe em cache, logs, temporários e pacotes sem uso. Senhas, histórico e cookies do navegador "
+     "não são tocados, e o navegador aberto é pulado. A lixeira só é esvaziada se você marcar essa opção."),
+    ("Como desinstalar?",
+     "Na aba Sistema, no fim da página, clique em “Desinstalar”. Você escolhe se as otimizações são desfeitas "
+     "ou continuam aplicadas. Pelo terminal: otimizador-mint --desinstalar."),
+    ("Preciso desfragmentar o Linux?",
+     "Num HD, às vezes: o ext4 evita a fragmentação, mas ela cresce com o disco cheio. A aba Disco mede e diz "
+     "se vale a pena. Num SSD, nunca: ele usa o TRIM, que o app também mostra e deixa automático."),
+    ("Posso testar sem mudar nada?",
+     "Pode. Rode otimizador-mint-gui --simular: a janela mostra tudo o que faria, sem aplicar nada."),
     ("Por que pede senha?",
-     "APT, sysctl e systemd precisam de root. Ele usa sudo com o askpass do zenity, só quando precisa. "
-     "Rode como usuário normal, sem sudo."),
-    ("Quero só ver o que ele faria.",
-     Markup("<code>otimizador-mint-gui --simular</code> (ou <code>otimizador-mint --simular</code> no terminal). "
-            "Mostra tudo e não aplica nada.")),
-    ("Como tiro?",
-     Markup("Aba Sistema → Desinstalar, ou <code>otimizador-mint --desinstalar</code>. "
-            "Dá pra escolher manter os ajustes.")),
+     "Limpar o APT e ajustar o kernel exigem administrador. A senha é pedida pela janela do próprio sistema "
+     "e nunca é salva. Rode o programa como seu usuário, sem sudo."),
+    ("Qual perfil escolher?",
+     "O app detecta a sua RAM e já marca o perfil recomendado: 4 GB para máquinas mais fracas e 8 GB ou mais para uso normal."),
 ]
 
 
@@ -158,7 +163,6 @@ def inicio():
         perguntas=PERGUNTAS,
         arquivos=[(n, d) for n, d in PERMITIDOS.items() if (ARQUIVOS / n).is_file()],
         ano=datetime.now().year,
-        repo=REPO,
     )
 
 
