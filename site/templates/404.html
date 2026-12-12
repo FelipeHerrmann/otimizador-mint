@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Página não encontrada · Otimizador Mint</title>
+  <title>404 · otimizador-mint</title>
   <link rel="icon" href="{{ url_for('static', filename='icone.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-  <main class="secao" style="text-align:center;min-height:70vh;display:grid;place-content:center">
-    <h1>404</h1>
-    <p class="secao-sub">Essa página não existe.</p>
-    <p><a class="btn" href="{{ url_for('inicio') }}">Voltar ao início</a></p>
-  </main>
+<main>
+  <h1>404</h1>
+  <p class="meta">Essa página não existe.</p>
+  <p><a href="{{ url_for('inicio') }}">← voltar</a></p>
+</main>
 </body>
 </html>
