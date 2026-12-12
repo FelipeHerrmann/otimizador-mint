@@ -1,0 +1,45 @@
+# Otimizador Mint XFCE
+
+Limpa lixo/cache e otimiza o Linux Mint 22.x XFCE, com perfis para **4 GB** e **8 GB** de RAM.
+
+## Como usar
+```
+bash instalar.sh                         # coloca "Otimizador Mint" no menu
+./otimizador-mint-gui.py                 # janela gráfica
+./otimizador-mint-gui.py --simular       # janela gráfica sem mudar nada
+./otimizador-mint.sh --perfil 8gb        # versão de terminal (ou 4gb)
+```
+Na janela, o perfil (4 GB / 8 GB) fica no canto superior direito e já vem no recomendado.
+Rode como seu usuário (sem sudo): a senha de administrador é pedida numa janelinha.
+
+## O que muda entre os perfis
+| Ajuste | 4 GB | 8 GB |
+|---|---|---|
+| zram (swap comprimido na RAM) | 100% da RAM | 50% da RAM |
+| vm.swappiness | 180 | 100 |
+| vm.vfs_cache_pressure | 100 | 50 |
+| preload | desligado (gasta RAM) | ligado |
+| Compositor XFCE (efeitos) | desligado | mantido |
+| earlyoom age quando a RAM livre cai a | 8% | 5% |
+| Limite dos logs (journal) | 100 MB | 200 MB |
+
+Iguais nos dois: limpeza do APT/Flatpak/caches/temporários, TRIM (SSD) ou BFQ (HD), GRUB 2s, TLP em notebook.
+
+## Desfazer
+Menu → "Desfazer otimizações". Backups ficam em `/var/backups/otimizador-mint`, logs em `~/.local/share/otimizador-mint`.
+
+## Abas da janela
+- **Otimizar**: limpeza e ajustes de desempenho (perfil 4 GB / 8 GB), incluindo lazytime (menos gravações no disco, com cópia e verificação do fstab), BBR (internet), Wi-Fi sem economia de energia (menos picos de latência), DNS rápido na conexão atual, processador em modo desempenho na tomada, apt mais rápido e compactação dos bancos dos navegadores.
+- **Navegador**: perfil do Chrome/Firefox na RAM (profile-sync-daemon), Firefox com menos gravações no disco, atalhos para a Economia de memória e lista das extensões.
+- **Monitor**: CPU, temperatura, RAM, zram, saúde do disco (SMART) e programas que mais usam memória, ao vivo.
+- **Inicialização**: liga/desliga programas que abrem com o sistema (sem senha, vale no próximo login).
+- **Serviços**: desliga serviços que você não usa (Bluetooth, impressora, modem...), mostrando quanto cada um atrasa o boot.
+- **Espaço**: maiores pastas, arquivos grandes, cache de cada programa e kernels instalados.
+- **Sistema**: limpeza automática semanal (sem senha), diagnóstico do chaveiro (senha pedida ao abrir o navegador), o que mais atrasa o boot, atalhos e histórico das otimizações.
+
+## Limpeza de cache seletiva
+O cache NUNCA é apagado inteiro. Só saem arquivos sem uso há mais de 30 dias
+(npm: 60 dias; miniaturas: 90 dias ou de fotos que não existem mais).
+Nunca são tocados: shaders da placa de vídeo, cache de fontes, GTK/XFCE, sessões,
+índices e GPUCache dos navegadores. Navegador aberto é pulado.
+O cache de memória do kernel (page cache) também nunca é esvaziado.

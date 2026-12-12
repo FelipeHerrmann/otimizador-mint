@@ -1,0 +1,221 @@
+{% macro icone(nome) -%}
+<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+{%- if nome == "broom" -%}<path d="M14 4l6 6M4 20l7-7M9 11l4 4-3 5H4v-6z"/>
+{%- elif nome == "bolt" -%}<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>
+{%- elif nome == "globe" -%}<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>
+{%- elif nome == "pulse" -%}<path d="M3 12h4l3-7 4 14 3-7h4"/>
+{%- elif nome == "rocket" -%}<path d="M5 15c-1 2-1 4-1 4s2 0 4-1M9 15l-3-3c2-6 7-9 13-9 0 6-3 11-9 13z"/><circle cx="15" cy="9" r="1.5"/>
+{%- elif nome == "gear" -%}<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>
+{%- elif nome == "disk" -%}<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="11" r="4"/><path d="M8 18h.01"/>
+{%- elif nome == "shield" -%}<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>
+{%- elif nome == "undo" -%}<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>
+{%- elif nome == "eye" -%}<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>
+{%- elif nome == "lock" -%}<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/>
+{%- elif nome == "download" -%}<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>
+{%- elif nome == "copy" -%}<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/>
+{%- endif -%}
+</svg>
+{%- endmacro %}
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Otimizador Mint: limpe e acelere o Linux Mint XFCE</title>
+  <meta name="description" content="App gratuito que limpa o lixo e deixa o Linux Mint XFCE mais rápido: zram, earlyoom, limpeza segura de cache, monitor e mais.">
+  <meta property="og:title" content="Otimizador Mint">
+  <meta property="og:description" content="Limpe o lixo e deixe o Linux Mint XFCE mais rápido, com segurança.">
+  <meta property="og:image" content="{{ url_for('static', filename='tela.png', _external=True) }}">
+  <link rel="icon" href="{{ url_for('static', filename='icone.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+<header class="topo">
+  <div class="container topo-in">
+    <a class="marca" href="#">
+      <img src="{{ url_for('static', filename='icone.svg') }}" alt="" width="28" height="28">
+      Otimizador Mint
+    </a>
+    <nav>
+      <a href="#recursos">Recursos</a>
+      <a href="#perfis">Perfis</a>
+      <a href="#instalar">Instalar</a>
+      <a href="#perguntas">Dúvidas</a>
+    </nav>
+    <a class="btn btn-peq" href="{{ url_for('baixar_zip') }}">Baixar</a>
+  </div>
+</header>
+
+<main>
+  <!-- ======================= HERÓI ======================= -->
+  <section class="heroi">
+    <div class="container heroi-in">
+      <span class="selo">Grátis · Código aberto · Versão {{ pacote.versao }}</span>
+      <h1>Seu Linux Mint <em>mais leve</em>,<br>em um clique.</h1>
+      <p class="sub">
+        Limpa o lixo, ajusta a memória e evita travamentos no Linux Mint XFCE.
+        Tudo com segurança e com botão de desfazer.
+      </p>
+      <div class="acoes">
+        <a class="btn" href="{{ url_for('baixar_zip') }}">{{ icone("download") }} Baixar .zip <small>{{ pacote.tamanho }}</small></a>
+        <a class="btn btn-sec" href="#instalar">Como instalar</a>
+      </div>
+      <div class="comando" data-copiar="{{ comando }}">
+        <code><span class="prompt">$</span> {{ comando }}</code>
+        <button type="button" aria-label="Copiar comando">{{ icone("copy") }}<span>Copiar</span></button>
+      </div>
+      <p class="mini">Instala para o seu usuário, sem sudo. Funciona no Linux Mint 22.x XFCE.</p>
+    </div>
+
+    <div class="container">
+      <figure class="janela">
+        <div class="janela-barra"><i></i><i></i><i></i><span>Otimizador Mint</span></div>
+        <img src="{{ url_for('static', filename='tela.png') }}" alt="Janela do Otimizador Mint: cartões de memória, disco, lixo encontrado e tempo de boot, com as listas de Limpeza e Desempenho" width="1040" height="764">
+      </figure>
+    </div>
+  </section>
+
+  <!-- ======================= RECURSOS ======================= -->
+  <section id="recursos" class="secao">
+    <div class="container">
+      <h2>Tudo o que ele faz</h2>
+      <p class="secao-sub">São 7 abas. Cada ajuste explica o que muda e pode ser ligado ou desligado.</p>
+      <div class="grade">
+        {% for ic, titulo, texto in recursos %}
+        <article class="cartao">
+          <div class="cartao-ic">{{ icone(ic) }}</div>
+          <h3>{{ titulo }}</h3>
+          <p>{{ texto }}</p>
+        </article>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= PERFIS ======================= -->
+  <section id="perfis" class="secao secao-alt">
+    <div class="container duas-col">
+      <div>
+        <h2>Ajustado para a sua RAM</h2>
+        <p class="secao-sub">
+          O app detecta quanta memória o PC tem e escolhe o perfil certo. Dá para trocar no canto da janela.
+        </p>
+        <ul class="lista-ok">
+          <li><strong>4 GB</strong>: mais memória comprimida e menos efeitos visuais, para máquinas fracas.</li>
+          <li><strong>8 GB ou mais</strong>: equilíbrio entre velocidade e visual.</li>
+          <li>Nos dois: TRIM no SSD ou BFQ no HD, TLP no notebook e GRUB em 2 segundos.</li>
+        </ul>
+      </div>
+      <div class="tabela-box">
+        <table>
+          <thead><tr><th>Ajuste</th><th>4 GB</th><th>8 GB</th></tr></thead>
+          <tbody>
+          {% for ajuste, p4, p8 in perfis %}
+            <tr><td>{{ ajuste }}</td><td>{{ p4 }}</td><td>{{ p8 }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= SEGURANÇA ======================= -->
+  <section class="secao">
+    <div class="container">
+      <h2>Feito para não estragar nada</h2>
+      <div class="grade grade-3">
+        <article class="cartao cartao-plano">
+          <div class="cartao-ic">{{ icone("undo") }}</div>
+          <h3>Desfazer com um botão</h3>
+          <p>Antes de mudar qualquer arquivo, ele faz uma cópia. “Desfazer otimizações” volta tudo ao normal.</p>
+        </article>
+        <article class="cartao cartao-plano">
+          <div class="cartao-ic">{{ icone("eye") }}</div>
+          <h3>Modo simulação</h3>
+          <p>Use <code>--simular</code> para ver o que seria feito sem aplicar nada.</p>
+        </article>
+        <article class="cartao cartao-plano">
+          <div class="cartao-ic">{{ icone("lock") }}</div>
+          <h3>Seus dados ficam</h3>
+          <p>Senhas, histórico e cookies não são tocados. O cache nunca é apagado inteiro, e o navegador aberto é pulado.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= INSTALAR ======================= -->
+  <section id="instalar" class="secao secao-alt">
+    <div class="container">
+      <h2>Como instalar</h2>
+      <div class="passos">
+        <div class="passo">
+          <span class="num">1</span>
+          <h3>Abra o terminal</h3>
+          <p>Aperte <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd>.</p>
+        </div>
+        <div class="passo">
+          <span class="num">2</span>
+          <h3>Cole o comando</h3>
+          <div class="comando comando-peq" data-copiar="{{ comando }}">
+            <code>{{ comando }}</code>
+            <button type="button" aria-label="Copiar comando">{{ icone("copy") }}</button>
+          </div>
+        </div>
+        <div class="passo">
+          <span class="num">3</span>
+          <h3>Abra pelo menu</h3>
+          <p>Procure por <strong>Otimizador Mint</strong> no menu de aplicativos.</p>
+        </div>
+      </div>
+
+      <details class="manual">
+        <summary>Prefere instalar manualmente?</summary>
+        <ol>
+          <li>Baixe o <a href="{{ url_for('baixar_zip') }}">otimizador-mint.zip</a> e extraia.</li>
+          <li>No terminal, dentro da pasta: <code>bash instalar.sh</code></li>
+        </ol>
+        <p class="mini">SHA-256 do .zip:</p>
+        <code class="hash">{{ pacote.sha256 }}</code>
+        <p class="mini">Arquivos avulsos:</p>
+        <ul class="arquivos">
+          {% for nome, desc in arquivos %}
+          <li><a href="{{ url_for('baixar_arquivo', nome=nome) }}">{{ nome }}</a> <span>{{ desc }}</span></li>
+          {% endfor %}
+        </ul>
+      </details>
+    </div>
+  </section>
+
+  <!-- ======================= PERGUNTAS ======================= -->
+  <section id="perguntas" class="secao">
+    <div class="container estreito">
+      <h2>Dúvidas frequentes</h2>
+      {% for p, r in perguntas %}
+      <details class="faq">
+        <summary>{{ p }}</summary>
+        <p>{{ r }}</p>
+      </details>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="cta">
+    <div class="container">
+      <h2>Pronto para deixar o Mint mais rápido?</h2>
+      <a class="btn" href="{{ url_for('baixar_zip') }}">{{ icone("download") }} Baixar agora</a>
+    </div>
+  </section>
+</main>
+
+<footer class="rodape">
+  <div class="container">
+    <p>Otimizador Mint v{{ pacote.versao }}{% if pacote.atualizado %} · atualizado em {{ pacote.atualizado.strftime('%d/%m/%Y') }}{% endif %}</p>
+    <p class="mini">Projeto independente, sem ligação oficial com o Linux Mint. Use por sua conta e risco. Recomendamos criar um ponto de restauração no Timeshift antes.</p>
+  </div>
+</footer>
+
+<div class="aviso" role="status" aria-live="polite"></div>
+<script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>

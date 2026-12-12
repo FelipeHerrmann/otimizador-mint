@@ -1,0 +1,1202 @@
+#!/usr/bin/env bash
+# =====================================================================
+#  Otimizador Mint XFCE - limpeza e otimização para Linux Mint 22.x XFCE
+#  Perfis: 4gb (máquinas fracas) e 8gb (uso normal). Detecta sozinho.
+#
+#  Uso:
+#    ./otimizador-mint.sh                  # detecta a RAM e escolhe o perfil
+#    ./otimizador-mint.sh --perfil 4gb     # força o perfil de 4 GB
+#    ./otimizador-mint.sh --perfil 8gb     # força o perfil de 8 GB
+#    ./otimizador-mint.sh --simular        # só mostra o que faria
+#    ./otimizador-mint.sh --executar "apt cache zram"   # sem menu (usado pela janela gráfica)
+#    ./otimizador-mint.sh --reverter [--purgar]         # desfaz sem menu
+# =====================================================================
+set -u
+
+VERSAO="1.0"
+APP="Otimizador Mint XFCE"
+SIMULAR=0
+PERFIL=""
+SEM_MENU=0          # 1 = chamado pela interface gráfica / linha de comando
+EXECUTAR=""
+SERVICOS=""
+REVERTER=0
+PURGAR=0
+AUTOMATICO=0        # 1 = rodado pelo agendamento semanal (avisa com notificação)
+
+# ---------- argumentos ----------
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --perfil) PERFIL="${2:-}"; shift 2 ;;
+        --perfil=*) PERFIL="${1#*=}"; shift ;;
+        --simular|-n) SIMULAR=1; shift ;;
+        --executar) EXECUTAR="${2:-}"; SEM_MENU=1; shift 2 ;;
+        --reverter) REVERTER=1; SEM_MENU=1; shift ;;
+        --servicos) SERVICOS="${2:-}"; SEM_MENU=1; shift 2 ;;
+        --purgar) PURGAR=1; shift ;;
+        --automatico) AUTOMATICO=1; shift ;;
+        -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+        *) echo "Opção desconhecida: $1"; exit 1 ;;
+    esac
+done
+
+if [ "$(id -u)" -eq 0 ]; then
+    echo "Não rode com sudo. Rode como seu usuário: a senha será pedida quando precisar."
+    exit 1
+fi
+
+DEPS="sudo"; [ "$SEM_MENU" -eq 0 ] && DEPS="whiptail sudo"
+for dep in $DEPS; do
+    command -v "$dep" >/dev/null || { echo "Falta o programa: $dep"; exit 1; }
+done
+
+# ---------- detecção do sistema ----------
+MEM_KB=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
+MEM_GB=$(( (MEM_KB + 524288) / 1048576 ))
+if [ -z "$PERFIL" ]; then
+    if [ "$MEM_KB" -le 6000000 ]; then PERFIL="4gb"; else PERFIL="8gb"; fi
+fi
+case "$PERFIL" in 4gb|8gb) ;; *) echo "Perfil inválido: $PERFIL (use 4gb ou 8gb)"; exit 1 ;; esac
+
+TEM_BATERIA=0
+ls /sys/class/power_supply/BAT* >/dev/null 2>&1 && TEM_BATERIA=1
+
+DISCO_RAIZ=$(lsblk -no PKNAME "$(findmnt -no SOURCE /)" 2>/dev/null | head -1)
+TIPO_DISCO="SSD"
+if [ -n "$DISCO_RAIZ" ] && [ "$(cat "/sys/block/$DISCO_RAIZ/queue/rotational" 2>/dev/null)" = "1" ]; then
+    TIPO_DISCO="HD"
+fi
+
+DISTRO=$(. /etc/os-release && echo "$PRETTY_NAME")
+LOG_DIR="$HOME/.local/share/otimizador-mint"
+LOG="$LOG_DIR/otimizador-$(date +%Y%m%d-%H%M%S).log"
+BACKUP_DIR="/var/backups/otimizador-mint"
+# "zz" no nome: o arquivo é lido por último e ganha de outros ajustes (ex.: 99-swappiness.conf)
+SYSCTL_FILE="/etc/sysctl.d/99-zz-otimizador-mint.conf"
+SYSCTL_ANTIGO="/etc/sysctl.d/99-otimizador-mint.conf"
+UDEV_FILE="/etc/udev/rules.d/60-otimizador-iosched.rules"
+MODULO_FILE="/etc/modules-load.d/otimizador-bfq.conf"
+mkdir -p "$LOG_DIR"
+
+# ---------- utilidades ----------
+log()   { echo -e "$*" | tee -a "$LOG"; }
+titulo(){ log "\n\e[1;32m==> $*\e[0m"; }
+aviso() { log "\e[1;33m[aviso]\e[0m $*"; }
+
+# sem terminal (janela gráfica) a senha é pedida numa janelinha do zenity
+SUDO=(sudo)
+if [ "$SEM_MENU" -eq 1 ] && ! [ -t 0 ]; then
+    ASKPASS="$LOG_DIR/askpass.sh"
+    printf '#!/bin/sh\nexec zenity --password --title="Otimizador Mint - senha de administrador"\n' >"$ASKPASS"
+    chmod 700 "$ASKPASS"
+    export SUDO_ASKPASS="$ASKPASS"
+    SUDO=(sudo -A)
+fi
+
+# saída dos comandos: no menu vai só para o log; na janela gráfica aparece ao vivo
+saida() {
+    if [ "$SEM_MENU" -eq 1 ]; then "$@" 2>&1 | tee -a "$LOG"; return "${PIPESTATUS[0]}"
+    else "$@" >>"$LOG" 2>&1; fi
+}
+# roda comando como usuário
+# falhas são anotadas para o resumo final (a janela mostra "concluído com problemas")
+ITEM_ATUAL="geral"
+FALHAS=()
+falhou() { FALHAS+=("$ITEM_ATUAL|$*"); log "\e[1;31m[falhou]\e[0m $*"; return 1; }
+run() {
+    if [ "$SIMULAR" -eq 1 ]; then log "  [simulação] $*"; return 0; fi
+    saida "$@" || falhou "$*"
+}
+# roda comando como root
+root() {
+    if [ "$SIMULAR" -eq 1 ]; then log "  [simulação] sudo $*"; return 0; fi
+    local cmd=("$@")
+    if [ "$1" = "apt-get" ]; then
+        # sem terminal ninguém responde "manter ou trocar o arquivo de configuração?":
+        # mantém sempre a versão que já existe (a do otimizador)
+        cmd=(apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "${@:2}")
+    fi
+    saida "${SUDO[@]}" env DEBIAN_FRONTEND=noninteractive "${cmd[@]}" || falhou "$*"
+}
+# atualização do sistema interrompida no meio trava qualquer instalação
+dpkg_interrompido() {
+    [ -n "$(ls -A /var/lib/dpkg/updates 2>/dev/null)" ] && return 0
+    # algum pacote em estado intermediário (desempacotado, meio instalado, meio configurado...)
+    dpkg-query -W -f='${Status}\n' 2>/dev/null | grep -qvE ' (installed|config-files|not-installed)$'
+}
+consertar_dpkg() {
+    dpkg_interrompido || return 0
+    titulo "Consertando uma atualização do sistema que foi interrompida"
+    log "  (sem isso nenhum programa consegue ser instalado)"
+    root dpkg --force-confdef --force-confold --configure -a
+    root apt-get -f install -y
+}
+# grava um arquivo do sistema (conteúdo vem do stdin)
+grava_root() {
+    local destino="$1" conteudo
+    conteudo=$(cat)
+    if [ "$SIMULAR" -eq 1 ]; then
+        log "  [simulação] gravaria $destino:"; log "$(sed 's/^/      /' <<<"$conteudo")"; return 0
+    fi
+    printf '%s\n' "$conteudo" | "${SUDO[@]}" tee "$destino" >/dev/null || falhou "gravar $destino"
+}
+backup() {
+    [ -f "$1" ] || return 0
+    root mkdir -p "$BACKUP_DIR"
+    [ -f "$BACKUP_DIR/$(basename "$1").orig" ] || root cp -a "$1" "$BACKUP_DIR/$(basename "$1").orig"
+}
+instalar() {
+    local faltando=()
+    for p in "$@"; do
+        dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q ' installed$' || faltando+=("$p")
+    done
+    [ ${#faltando[@]} -eq 0 ] && { log "  já instalado: $*"; return 0; }
+    log "  instalando: ${faltando[*]}"
+    root apt-get install -y "${faltando[@]}"
+}
+fmt_bytes() { numfmt --to=iec --suffix=B "${1:-0}"; }
+espaco_livre_mb() { df -Pm / | awk 'NR==2 {print $4}'; }
+tamanho() { du -sh "$1" 2>/dev/null | cut -f1; }
+apt_atualizado=0
+apt_update() { [ $apt_atualizado -eq 1 ] && return; root apt-get update; apt_atualizado=1; }
+
+# ======================= LIMPEZA =======================
+limpa_apt() {
+    titulo "Limpando pacotes do APT (cache, órfãos, configs residuais)"
+    root apt-get autoremove --purge -y
+    root apt-get autoclean -y
+    root apt-get clean
+    local residuos
+    residuos=$(dpkg -l | awk '/^rc/ {print $2}')
+    if [ -n "$residuos" ]; then
+        log "  removendo configs residuais: $(echo $residuos)"
+        # shellcheck disable=SC2086
+        root apt-get purge -y $residuos
+    fi
+}
+
+limpa_journal() {
+    local limite="200M"; [ "$PERFIL" = "4gb" ] && limite="100M"
+    titulo "Reduzindo logs do sistema (journal) para no máximo $limite / 2 semanas"
+    root journalctl --vacuum-time=2weeks --vacuum-size="$limite"
+    # deixa o limite permanente
+    root mkdir -p /etc/systemd/journald.conf.d
+    grava_root /etc/systemd/journald.conf.d/99-otimizador-mint.conf <<EOF
+[Journal]
+SystemMaxUse=$limite
+EOF
+    root systemctl restart systemd-journald
+}
+
+# ---- cache SELETIVO: nunca apaga tudo, só o que não é usado há muito tempo ----
+DIAS_CACHE=30
+# caches que NUNCA são apagados: o sistema demora para recriar (shaders da placa de
+# vídeo, fontes, ícones, sessões). Navegadores e miniaturas têm tratamento próprio.
+PROTEGIDOS="mesa_shader_cache mesa_shader_cache_db nvidia radv_builtin_shaders fontconfig
+ gstreamer-1.0 gtk-3.0 gtk-4.0 xfce4 sessions ibus thumbnails mozilla google-chrome
+ chromium BraveSoftware microsoft-edge vscode-cpptools"
+LIBERADO_CACHE=0
+
+# apaga_antigos DIAS PASTA [filtros do find]: apaga só arquivos sem uso há DIAS dias
+apaga_antigos() {
+    local dias="$1" dir="$2"; shift 2
+    [ -d "$dir" ] || return 0
+    local lista qtd bytes
+    lista=$(find "$dir" -xdev "$@" -type f -atime +"$dias" -printf '%s\n' 2>/dev/null)
+    qtd=$(grep -c . <<<"$lista"); bytes=$(awk '{s+=$1} END {print s+0}' <<<"$lista")
+    [ "$qtd" -eq 0 ] && return 0
+    log "  ${dir/#$HOME/\~}: $qtd arquivos sem uso há mais de $dias dias ($(fmt_bytes "$bytes"))"
+    LIBERADO_CACHE=$(( LIBERADO_CACHE + bytes ))
+    [ "$SIMULAR" -eq 1 ] && return 0
+    # -print0 | rm em vez de -delete: o -delete desliga o -prune (que protege pastas)
+    find "$dir" -xdev "$@" -type f -atime +"$dias" -print0 2>/dev/null | xargs -0 -r rm -f --
+}
+
+# miniaturas: só as de arquivos que não existem mais, ou sem uso há 90 dias
+limpa_miniaturas() {
+    local d="$HOME/.cache/thumbnails" res qtd bytes
+    [ -d "$d" ] || return 0
+    res=$(python3 - "$d" "$SIMULAR" <<'PY'
+import os, struct, sys, time, urllib.parse
+base, simular = sys.argv[1], sys.argv[2] == "1"
+limite = time.time() - 90 * 86400
+qtd = tam = 0
+def uri_de(caminho):
+    try:
+        with open(caminho, "rb") as f:
+            if f.read(8) != b"\x89PNG\r\n\x1a\n":
+                return None
+            while True:
+                cab = f.read(8)
+                if len(cab) < 8:
+                    return None
+                n, tipo = struct.unpack(">I4s", cab)
+                if tipo in (b"IDAT", b"IEND"):
+                    return None
+                dados = f.read(n); f.read(4)
+                if tipo == b"tEXt":
+                    k, _, v = dados.partition(b"\0")
+                    if k == b"Thumb::URI":
+                        return v.decode("utf-8", "replace")
+    except OSError:
+        return None
+for raiz, _, arqs in os.walk(base):
+    for a in arqs:
+        c = os.path.join(raiz, a)
+        try:
+            st = os.stat(c)
+        except OSError:
+            continue
+        apagar = st.st_atime < limite
+        if not apagar:
+            uri = uri_de(c)
+            if uri and uri.startswith("file://"):
+                alvo = urllib.parse.unquote(uri[7:])
+                # arquivos de pendrive/HD externo podem só estar desconectados
+                if not alvo.startswith(("/media/", "/mnt/", "/run/media/")) and not os.path.exists(alvo):
+                    apagar = True
+        if apagar:
+            qtd += 1; tam += st.st_size
+            if not simular:
+                try: os.remove(c)
+                except OSError: pass
+print(qtd, tam)
+PY
+)
+    qtd=${res% *}; bytes=${res#* }
+    [ "${qtd:-0}" -gt 0 ] 2>/dev/null || { log "  miniaturas: nada para apagar"; return 0; }
+    log "  miniaturas: $qtd de fotos/arquivos que não existem mais ou sem uso há 90+ dias ($(fmt_bytes "$bytes"))"
+    LIBERADO_CACHE=$(( LIBERADO_CACHE + bytes ))
+}
+
+limpa_cache_usuario() {
+    titulo "Limpando só o cache VELHO (sem uso há $DIAS_CACHE+ dias) - o cache em uso fica"
+    LIBERADO_CACHE=0
+    limpa_miniaturas
+
+    # Firefox: só entradas velhas do cache de páginas (nunca o perfil nem shaders)
+    if pgrep -x firefox >/dev/null || pgrep -f firefox-bin >/dev/null; then
+        aviso "Firefox aberto: cache dele foi pulado (feche e rode de novo)."
+    else
+        local d
+        for d in "$HOME"/.cache/mozilla/firefox/*/cache2/entries; do apaga_antigos "$DIAS_CACHE" "$d"; done
+    fi
+
+    # Chrome e parecidos: só entradas velhas de Cache e Code Cache.
+    # GPUCache/ShaderCache e os arquivos de índice nunca são tocados.
+    local par nav proc perfil
+    for par in google-chrome:chrome chromium:chromium BraveSoftware/Brave-Browser:brave microsoft-edge:msedge; do
+        nav=${par%%:*}; proc=${par##*:}
+        [ -d "$HOME/.cache/$nav" ] || continue
+        if pgrep -x "$proc" >/dev/null; then
+            aviso "$nav aberto: cache dele foi pulado (feche e rode de novo)."; continue
+        fi
+        for perfil in "$HOME/.cache/$nav"/*/; do
+            apaga_antigos "$DIAS_CACHE" "${perfil}Cache" -regextype posix-extended -regex '.*/[0-9a-f]{16}_([0-9]+|s)'
+            apaga_antigos "$DIAS_CACHE" "${perfil}Code Cache" -regextype posix-extended -regex '.*/[0-9a-f]{16}_([0-9]+|s)'
+        done
+    done
+
+    # demais apps em ~/.cache (pip, yarn, etc.), exceto os protegidos
+    local prune=() p
+    for p in $PROTEGIDOS; do prune+=(-path "$HOME/.cache/$p" -o); done
+    unset 'prune[${#prune[@]}-1]'
+    apaga_antigos "$DIAS_CACHE" "$HOME/.cache" \( "${prune[@]}" \) -prune -o -path "$HOME/.cache/*/*"
+    apaga_antigos 60 "$HOME/.npm/_cacache"
+
+    log "  Total do cache velho: $(fmt_bytes "$LIBERADO_CACHE") (protegidos: shaders, fontes, ícones, sessões)"
+}
+
+# ---- navegadores: compacta os bancos de dados (histórico, favoritos...) ----
+limpa_navegadores() {
+    titulo "Compactando os bancos de dados dos navegadores (histórico, favoritos, cookies)"
+    local res
+    res=$(python3 - "$HOME" "$SIMULAR" <<'PY'
+import glob, os, sqlite3, subprocess, sys
+casa, simular = sys.argv[1], sys.argv[2] == "1"
+def aberto(*nomes):
+    for n in nomes:
+        if subprocess.run(["pgrep", "-x", n], capture_output=True).returncode == 0:
+            return True
+    return False
+alvos = []
+if aberto("firefox", "firefox-bin"):
+    print("AVISO Firefox aberto: pulado (feche e rode de novo).")
+else:
+    for base in (".mozilla/firefox", ".config/mozilla/firefox", "snap/firefox/common/.mozilla/firefox"):
+        alvos += glob.glob(os.path.join(casa, base, "*", "*.sqlite"))
+for pasta, proc in ((".config/google-chrome", "chrome"), (".config/chromium", "chromium"),
+                    (".config/BraveSoftware/Brave-Browser", "brave"), (".config/microsoft-edge", "msedge")):
+    if not os.path.isdir(os.path.join(casa, pasta)):
+        continue
+    if aberto(proc):
+        print(f"AVISO {pasta.split('/')[-1]} aberto: pulado (feche e rode de novo).")
+        continue
+    for perfil in glob.glob(os.path.join(casa, pasta, "*")):
+        for nome in ("History", "Favicons", "Web Data", "Top Sites", "Shortcuts"):
+            c = os.path.join(perfil, nome)
+            if os.path.isfile(c):
+                alvos.append(c)
+antes = depois = n = 0
+for c in alvos:
+    try:
+        t = os.path.getsize(c)
+        if simular:
+            antes += t; depois += t; n += 1
+            continue
+        con = sqlite3.connect(c, timeout=2)
+        con.execute("VACUUM")
+        con.close()
+        antes += t; depois += os.path.getsize(c); n += 1
+    except Exception:
+        pass
+print(f"RES {n} {antes} {depois}")
+PY
+)
+    local linha n antes depois
+    while read -r linha; do
+        case "$linha" in
+            AVISO*) aviso "${linha#AVISO }" ;;
+            RES*) read -r _ n antes depois <<<"$linha" ;;
+        esac
+    done <<<"$res"
+    if [ "$SIMULAR" -eq 1 ]; then log "  [simulação] compactaria $n bancos ($(fmt_bytes "${antes:-0}"))"; return 0; fi
+    log "  $n bancos compactados: $(fmt_bytes "${antes:-0}") -> $(fmt_bytes "${depois:-0}") (navegador abre e busca mais rápido)"
+}
+
+limpa_lixeira() {
+    titulo "Esvaziando a lixeira ($(tamanho "$HOME/.local/share/Trash") ) - não dá para desfazer"
+    run rm -rf "$HOME/.local/share/Trash/files" "$HOME/.local/share/Trash/info"
+    run mkdir -p "$HOME/.local/share/Trash/files" "$HOME/.local/share/Trash/info"
+}
+
+limpa_flatpak() {
+    command -v flatpak >/dev/null || return 0
+    titulo "Removendo runtimes Flatpak que não são mais usados"
+    run flatpak uninstall --unused -y
+    root flatpak uninstall --system --unused -y
+}
+
+limpa_temporarios() {
+    titulo "Apagando relatórios de crash e temporários com mais de 7 dias"
+    [ -d /var/crash ] && root find /var/crash -type f -delete
+    root find /var/tmp -mindepth 1 -type f -atime +7 -delete
+}
+
+limpa_kernels() {
+    titulo "Removendo kernels antigos (mantém o atual e o anterior, por segurança)"
+    local atual versoes anterior="" v remover=() base pacotes
+    atual=$(uname -r)
+    versoes=$(dpkg-query -W -f='${Package} ${db:Status-Abbrev}\n' 'linux-image-[0-9]*' 2>/dev/null \
+              | awk '$2 ~ /^ii/ {sub("linux-image-", "", $1); print $1}' | sort -V)
+    for v in $versoes; do
+        dpkg --compare-versions "$v" lt "$atual" && anterior="$v"
+    done
+    for v in $versoes; do
+        [ "$v" = "$atual" ] && continue
+        [ "$v" = "$anterior" ] && continue
+        dpkg --compare-versions "$v" gt "$atual" && continue   # kernel novo esperando reinício
+        base=${v%-generic}; base=${base%-lowlatency}
+        pacotes=$(dpkg-query -W -f='${Package} ${db:Status-Abbrev}\n' "linux-*-$base" "linux-*-$base-*" 2>/dev/null \
+                  | awk '$2 ~ /^ii/ {print $1}')
+        remover+=($pacotes)
+    done
+    log "  em uso: $atual   |   reserva: ${anterior:-nenhum}"
+    if [ ${#remover[@]} -eq 0 ]; then log "  nenhum kernel antigo para remover"; return 0; fi
+    log "  removendo: ${remover[*]}"
+    root apt-get purge -y "${remover[@]}"
+}
+
+otim_timeshift() {
+    titulo "Criando ponto de restauração no Timeshift (para voltar atrás se algo der errado)"
+    command -v timeshift >/dev/null || { aviso "Timeshift não está instalado: pulando."; return 0; }
+    if [ ! -f /etc/timeshift/timeshift.json ]; then
+        aviso "Timeshift ainda não foi configurado. Abra o Timeshift pelo menu uma vez, escolha o disco e rode de novo. Pulando."
+        return 0
+    fi
+    root timeshift --create --comments "Antes do Otimizador Mint" --scripted
+}
+
+# serviços que podem ser desligados com segurança (chave -> unidades do systemd)
+unidades_servico() {
+    case "$1" in
+        bluetooth)   echo "bluetooth.service blueman-mechanism.service" ;;
+        ananicy)     echo "ananicy.service" ;;
+        impressao)   echo "cups.service cups.socket cups.path cups-browsed.service" ;;
+        modem)       echo "ModemManager.service" ;;
+        avahi)       echo "avahi-daemon.service avahi-daemon.socket" ;;
+        kerneloops)  echo "kerneloops.service" ;;
+        espera-rede) echo "NetworkManager-wait-online.service" ;;
+        mongodb)     echo "mongod.service" ;;
+        apache)      echo "apache2.service" ;;
+        nginx)       echo "nginx.service" ;;
+        mysql)       echo "mysql.service mariadb.service" ;;
+        postgresql)  echo "postgresql.service" ;;
+        redis)       echo "redis-server.service" ;;
+        docker)      echo "docker.service docker.socket containerd.service" ;;
+        *) return 1 ;;
+    esac
+}
+ESTADO_SERVICOS="$LOG_DIR/servicos-desligados.txt"
+
+# o ícone do Bluetooth (blueman) acorda o serviço no login: desliga/religa junto
+blueman_autostart() {
+    local oculto="$1" sis=/etc/xdg/autostart/blueman.desktop usr="$HOME/.config/autostart/blueman.desktop"
+    [ -f "$sis" ] || return 0
+    log "  ícone do Bluetooth no login (blueman): $([ "$oculto" = true ] && echo desligado || echo ligado)"
+    [ "$SIMULAR" -eq 1 ] && return 0
+    mkdir -p "$HOME/.config/autostart"
+    [ -f "$usr" ] || cp "$sis" "$usr"
+    if grep -q '^Hidden=' "$usr"; then sed -i "s/^Hidden=.*/Hidden=$oculto/" "$usr"
+    else sed -i "/^\[Desktop Entry\]/a Hidden=$oculto" "$usr"; fi
+}
+
+# servicos "desligar:bluetooth ligar:impressao ..."
+servicos() {
+    titulo "Aplicando mudanças nos serviços"
+    local par acao chave unidades u existentes
+    for par in $1; do
+        acao=${par%%:*}; chave=${par##*:}
+        unidades=$(unidades_servico "$chave") || { aviso "serviço desconhecido: $chave"; continue; }
+        existentes=()
+        for u in $unidades; do
+            systemctl list-unit-files "$u" --no-legend 2>/dev/null | grep -q . && existentes+=("$u")
+        done
+        [ ${#existentes[@]} -eq 0 ] && continue
+        if [ "$acao" = "desligar" ]; then
+            log "  desligando $chave: ${existentes[*]}"
+            root systemctl disable --now "${existentes[@]}"
+            grep -qx "$chave" "$ESTADO_SERVICOS" 2>/dev/null || { [ "$SIMULAR" -eq 1 ] || echo "$chave" >>"$ESTADO_SERVICOS"; }
+            [ "$chave" = "bluetooth" ] && blueman_autostart true
+        else
+            log "  ligando $chave: ${existentes[*]}"
+            root systemctl enable --now "${existentes[@]}"
+            [ -f "$ESTADO_SERVICOS" ] && [ "$SIMULAR" -eq 0 ] && sed -i "/^$chave\$/d" "$ESTADO_SERVICOS"
+            [ "$chave" = "bluetooth" ] && blueman_autostart false
+        fi
+    done
+}
+
+# ======================= NAVEGADOR =======================
+navegador_aberto() { pgrep -x chrome >/dev/null || pgrep -x chromium >/dev/null || pgrep -x firefox >/dev/null || pgrep -x brave >/dev/null; }
+
+# navegadores que o profile-sync-daemon sabe levar para a RAM
+psd_navegadores() {
+    local l=()
+    [ -d "$HOME/.config/google-chrome" ] && l+=(google-chrome)
+    [ -d "$HOME/.config/chromium" ] && l+=(chromium)
+    [ -f "$HOME/.mozilla/firefox/profiles.ini" ] && l+=(firefox)
+    echo "${l[*]}"
+}
+
+otim_psd() {
+    titulo "Levando o perfil do navegador para a RAM (profile-sync-daemon)"
+    local navs tam limite d
+    navs=$(psd_navegadores)
+    [ -z "$navs" ] && { aviso "Nenhum navegador compatível encontrado (Chrome, Chromium ou Firefox em ~/.mozilla)."; return 0; }
+    tam=0
+    for d in "$HOME/.config/google-chrome" "$HOME/.config/chromium" "$HOME/.mozilla/firefox"; do
+        [ -d "$d" ] && tam=$(( tam + $(du -sm "$d" 2>/dev/null | cut -f1) ))
+    done
+    limite=2000; [ "$PERFIL" = "4gb" ] && limite=500
+    # o psd guarda o perfil em /run/user (RAM): deixa 30% dele livre
+    local livre; livre=$(df -m --output=avail "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" 2>/dev/null | tail -1)
+    [ -n "$livre" ] && [ $(( livre * 7 / 10 )) -lt "$limite" ] && limite=$(( livre * 7 / 10 ))
+    log "  navegadores: $navs (perfis somam $tam MB; limite do perfil $PERFIL: $limite MB)"
+    if [ "$tam" -gt "$limite" ]; then
+        aviso "Perfis grandes demais para a RAM deste PC: pulando."; falhou "perfil de $tam MB passa do limite"; return 1
+    fi
+    if navegador_aberto && [ "$SIMULAR" -eq 0 ]; then
+        falhou "feche o navegador antes de ativar (ele não pode estar aberto na troca)"; return 1
+    fi
+    apt_update
+    instalar profile-sync-daemon rsync
+    if [ "$SIMULAR" -eq 1 ]; then log "  [simulação] gravaria ~/.config/psd/psd.conf com BROWSERS=($navs)"; else
+        mkdir -p "$HOME/.config/psd"
+        cat >"$HOME/.config/psd/psd.conf" <<EOF
+# Gerado pelo $APP
+BROWSERS=($navs)
+USE_OVERLAYFS="no"
+USE_BACKUPS="yes"
+BACKUP_LIMIT=3
+EOF
+    fi
+    run systemctl --user daemon-reload
+    run systemctl --user enable --now psd.service
+    [ "$SIMULAR" -eq 0 ] && log "  $(systemctl --user is-active psd.service 2>/dev/null): o perfil agora roda da RAM e é salvo no disco a cada hora e ao desligar"
+}
+
+otim_psdoff() {
+    titulo "Devolvendo o perfil do navegador para o disco"
+    if navegador_aberto && [ "$SIMULAR" -eq 0 ]; then
+        falhou "feche o navegador antes de desativar"; return 1
+    fi
+    run systemctl --user disable --now psd.service
+    log "  perfil sincronizado de volta para o disco"
+}
+
+# Firefox: espaça o salvamento da sessão e põe o cache na RAM (via user.js, reversível)
+firefox_perfis() {
+    local base ini linha
+    for base in "$HOME/.mozilla/firefox" "$HOME/.config/mozilla/firefox" "$HOME/snap/firefox/common/.mozilla/firefox"; do
+        ini="$base/profiles.ini"; [ -f "$ini" ] || continue
+        while IFS= read -r linha; do
+            linha=${linha#Path=}
+            case "$linha" in /*) [ -d "$linha" ] && echo "$linha" ;; *) [ -d "$base/$linha" ] && echo "$base/$linha" ;; esac
+        done < <(grep '^Path=' "$ini")
+    done
+}
+firefox_bloco() {   # firefox_bloco ARQUIVO conteúdo-do-bloco
+    local uj="$1/user.js"
+    [ "$SIMULAR" -eq 1 ] && { log "  [simulação] ajustaria ${uj/#$HOME/\~}"; return 0; }
+    [ -f "$uj" ] && sed -i '/^\/\/ >>> Otimizador Mint/,/^\/\/ <<< Otimizador Mint/d' "$uj"
+    printf '%s\n' "// >>> Otimizador Mint" "$2" "// <<< Otimizador Mint" >>"$uj"
+    log "  ${uj/#$HOME/\~} atualizado"
+}
+otim_firefox() {
+    titulo "Firefox: menos gravações no disco (sessão a cada 1 min, cache na RAM)"
+    local mem=524288; [ "$PERFIL" = "4gb" ] && mem=131072
+    local p achou=0
+    while read -r p; do
+        [ -n "$p" ] || continue; achou=1
+        firefox_bloco "$p" "user_pref(\"browser.sessionstore.interval\", 60000);
+user_pref(\"browser.cache.disk.enable\", false);
+user_pref(\"browser.cache.memory.enable\", true);
+user_pref(\"browser.cache.memory.capacity\", $mem);"
+    done < <(firefox_perfis)
+    [ $achou -eq 0 ] && { aviso "Nenhum perfil do Firefox encontrado."; return 0; }
+    log "  vale a partir da próxima vez que o Firefox abrir"
+}
+otim_firefoxoff() {
+    titulo "Firefox: voltando ao padrão"
+    local p
+    while read -r p; do
+        [ -n "$p" ] || continue
+        # o Firefox guarda as preferências: o bloco volta os valores padrão em vez de só sumir
+        grep -q '^// >>> Otimizador Mint' "$p/user.js" 2>/dev/null || continue
+        firefox_bloco "$p" "user_pref(\"browser.sessionstore.interval\", 15000);
+user_pref(\"browser.cache.disk.enable\", true);
+user_pref(\"browser.cache.memory.capacity\", -1);"
+    done < <(firefox_perfis)
+}
+
+# ======================= OTIMIZAÇÃO =======================
+otim_memoria() {
+    # Com zram, swappiness alto é o recomendado: o kernel comprime páginas
+    # na RAM em vez de travar. No perfil 4gb isso é ainda mais agressivo.
+    local swappiness page_cluster pressure
+    if [ "$PERFIL" = "4gb" ]; then swappiness=180; pressure=100
+    else swappiness=100; pressure=50; fi
+    page_cluster=0
+    titulo "Ajustando memória virtual (perfil $PERFIL: swappiness=$swappiness)"
+    [ -f "$SYSCTL_ANTIGO" ] && root rm -f "$SYSCTL_ANTIGO"
+    local outro
+    for outro in $(grep -l '^ *vm.swappiness' /etc/sysctl.conf /etc/sysctl.d/*.conf 2>/dev/null); do
+        [ "$outro" = "$SYSCTL_FILE" ] || [ "$outro" = "$SYSCTL_ANTIGO" ] || \
+            log "  (havia outro ajuste em $outro; o do otimizador passa a valer, e volta ao desfazer)"
+    done
+    grava_root "$SYSCTL_FILE" <<EOF
+# Gerado pelo $APP - perfil $PERFIL
+# Valores pensados para uso junto com zram (swap comprimido na RAM).
+vm.swappiness=$swappiness
+vm.page-cluster=$page_cluster
+vm.vfs_cache_pressure=$pressure
+vm.dirty_background_ratio=5
+vm.dirty_ratio=10
+EOF
+    root sysctl --system
+}
+
+otim_zram() {
+    local pct=50; [ "$PERFIL" = "4gb" ] && pct=100
+    titulo "Ativando zram (swap comprimido na RAM, ${pct}% da memória, zstd)"
+    apt_update
+    instalar zram-tools
+    backup /etc/default/zramswap
+    grava_root /etc/default/zramswap <<EOF
+# Gerado pelo $APP - perfil $PERFIL
+ALGO=zstd
+PERCENT=$pct
+PRIORITY=100
+EOF
+    root systemctl enable zramswap
+    root systemctl restart zramswap
+}
+
+otim_earlyoom() {
+    titulo "Instalando earlyoom (evita que o PC congele quando a RAM acaba)"
+    apt_update
+    instalar earlyoom
+    # sem espaços/aspas: o systemd divide EARLYOOM_ARGS por espaços
+    local args='-m 5 -s 10 -r 3600 --avoid (Xorg|xfwm4|xfce4-session|xfce4-panel|lightdm) --prefer (Web.Content|Isolated|chrome|chromium|electron)'
+    [ "$PERFIL" = "4gb" ] && args="${args/-m 5/-m 8}"
+    backup /etc/default/earlyoom
+    grava_root /etc/default/earlyoom <<EOF
+# Gerado pelo $APP - perfil $PERFIL
+EARLYOOM_ARGS="$args"
+EOF
+    root systemctl enable earlyoom
+    root systemctl restart earlyoom
+}
+
+otim_preload() {
+    titulo "Instalando preload (deixa os programas que você mais usa abrindo mais rápido)"
+    apt_update
+    instalar preload
+    root systemctl enable --now preload
+}
+
+otim_disco() {
+    if [ "$TIPO_DISCO" = "SSD" ]; then
+        titulo "SSD detectado: ativando TRIM semanal (fstrim.timer)"
+        root systemctl enable --now fstrim.timer
+    else
+        titulo "HD detectado: usando o agendador BFQ (sistema responde melhor com o disco ocupado)"
+        grava_root "$UDEV_FILE" <<'EOF'
+# Gerado pelo Otimizador Mint XFCE
+ACTION=="add|change", KERNEL=="sd[a-z]*", ATTR{queue/rotational}=="1", ATTR{queue/scheduler}="bfq"
+EOF
+        # o BFQ vem como módulo desligado no Mint: carrega agora e em todo boot
+        echo bfq | grava_root "$MODULO_FILE"
+        root modprobe bfq
+        root udevadm control --reload-rules
+        root udevadm trigger --subsystem-match=block
+    fi
+}
+
+otim_tlp() {
+    titulo "Notebook detectado: instalando TLP (bateria dura mais e esquenta menos)"
+    apt_update
+    if dpkg -s power-profiles-daemon >/dev/null 2>&1; then
+        log "  removendo power-profiles-daemon (conflita com o TLP)"
+        root apt-get remove -y power-profiles-daemon
+    fi
+    instalar tlp tlp-rdw
+    root systemctl enable --now tlp
+}
+
+otim_compositor() {
+    titulo "Desligando o compositor do XFCE (sem sombras/transparência, menos RAM e GPU)"
+    command -v xfconf-query >/dev/null || { aviso "xfconf-query não encontrado"; return; }
+    run xfconf-query -c xfwm4 -p /general/use_compositing -s false
+}
+
+# ---- internet: BBR (controle de tráfego do Google, mais rápido em Wi-Fi e conexões ruins) ----
+REDE_FILE="/etc/sysctl.d/99-zz-otimizador-rede.conf"
+REDE_MOD="/etc/modules-load.d/otimizador-bbr.conf"
+otim_rede() {
+    titulo "Ativando o BBR (internet mais estável e rápida em Wi-Fi e conexões ruins)"
+    echo tcp_bbr | grava_root "$REDE_MOD"
+    root modprobe tcp_bbr
+    grava_root "$REDE_FILE" <<EOF
+# Gerado pelo $APP
+net.core.default_qdisc=fq
+net.ipv4.tcp_congestion_control=bbr
+EOF
+    root sysctl -p "$REDE_FILE"
+}
+
+# ---- apt mais rápido: não baixa traduções das descrições dos pacotes ----
+APT_FILE="/etc/apt/apt.conf.d/99-otimizador-mint"
+# ---- disco: lazytime (as datas de acesso ficam na RAM e vão ao disco em lote) ----
+FSTAB="${OTIM_FSTAB:-/etc/fstab}"
+LAZY_ESTADO="$BACKUP_DIR/lazytime-pontos"
+fstab_lazytime() {   # fstab_lazytime ENTRADA SAÍDA add|del "pontos"  -> imprime os pontos alterados
+    python3 - "$@" <<'PY'
+import re, sys
+entrada, saida, modo, pontos = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4].split()
+mudou, linhas = [], []
+for linha in open(entrada):
+    recuo = linha[:len(linha) - len(linha.lstrip())]
+    partes = re.split(r"(\s+)", linha.strip())
+    campos = partes[0::2]
+    if linha.lstrip().startswith("#") or len(campos) < 4:
+        linhas.append(linha.rstrip("\n")); continue
+    ponto, tipo, opcoes = campos[1], campos[2], campos[3].split(",")
+    if ponto in pontos and tipo in ("ext4", "xfs", "btrfs"):
+        if modo == "add" and "lazytime" not in opcoes:
+            opcoes = opcoes + ["lazytime"]
+            mudou.append(ponto)
+        elif modo == "del" and "lazytime" in opcoes:
+            opcoes = [o for o in opcoes if o != "lazytime"] or ["defaults"]
+            mudou.append(ponto)
+        partes[6] = ",".join(opcoes)
+    linhas.append(recuo + "".join(partes))
+open(saida, "w").write("\n".join(linhas) + "\n")
+print(" ".join(mudou))
+PY
+}
+fstab_erros() {   # quantos erros o findmnt acha no arquivo (parse + verificação)
+    LC_ALL=C findmnt --verify --tab-file "$1" 2>&1 | sed -n 's/^\([0-9]*\) parse errors*, \([0-9]*\) errors*.*/\1 \2/p' |
+        awk '{print $1+$2} END{if(!NR) print 999}'
+}
+otim_lazytime() {
+    titulo "Disco: datas de acesso gravadas em lote (lazytime)"
+    local tmp mudou p
+    tmp=$(mktemp)
+    mudou=$(fstab_lazytime "$FSTAB" "$tmp" add "/ /home") || { rm -f "$tmp"; falhou "não consegui ler o $FSTAB"; return 1; }
+    if [ -z "$mudou" ]; then
+        log "  já está ligado (ou o disco não é ext4/xfs/btrfs): nada a mudar"; rm -f "$tmp"; return 0
+    fi
+    local l
+    while IFS= read -r l; do log "  $l"; done < <(diff "$FSTAB" "$tmp" | grep '^[<>]' | sed 's/^</antes:/; s/^>/depois:/')
+    # a única diferença permitida é o ",lazytime" acrescentado: qualquer outra mudança cancela tudo
+    if [ "$(wc -l <"$tmp")" -ne "$(wc -l <"$FSTAB")" ] || [ "$(sed 's/,lazytime//g' "$tmp")" != "$(sed 's/,lazytime//g' "$FSTAB")" ]; then
+        rm -f "$tmp"; falhou "o fstab novo ficou diferente do esperado: nada foi alterado"; return 1
+    fi
+    # confere o arquivo novo antes de gravar: um fstab errado pode impedir o boot.
+    # O novo não pode ter nenhum erro a mais que o atual (um pendrive desconectado já conta como erro).
+    if [ "$(fstab_erros "$tmp")" -gt "$(fstab_erros "$FSTAB")" ]; then
+        while IFS= read -r l; do log "  $l"; done < <(LC_ALL=C findmnt --verify --tab-file "$tmp" 2>&1 | grep '\[E\]')
+        rm -f "$tmp"; falhou "o fstab novo não passou na verificação: nada foi alterado"; return 1
+    fi
+    log "  verificação do fstab novo: ok"
+    if [ "$SIMULAR" -eq 1 ]; then log "  [simulação] gravaria $FSTAB (cópia em $BACKUP_DIR) e remontaria: $mudou"; rm -f "$tmp"; return 0; fi
+    if [ "$FSTAB" = /etc/fstab ]; then
+        backup /etc/fstab
+        root cp -a /etc/fstab "$BACKUP_DIR/fstab.antes-lazytime"
+        root install -m 644 "$tmp" /etc/fstab
+        printf '%s\n' $mudou | grava_root "$LAZY_ESTADO"
+        root systemctl daemon-reload
+        for p in $mudou; do root mount -o remount,lazytime "$p"; done
+        findmnt -no OPTIONS / | grep -q lazytime && log "  ativo agora (sem precisar reiniciar)"
+    else
+        cp "$tmp" "$FSTAB"; printf '%s\n' $mudou > "${OTIM_FSTAB}.pontos"
+    fi
+    rm -f "$tmp"
+}
+otim_lazytimeoff() {
+    local pontos tmp mudou p
+    if [ "$FSTAB" = /etc/fstab ]; then pontos=$(cat "$LAZY_ESTADO" 2>/dev/null); else pontos=$(cat "${OTIM_FSTAB}.pontos" 2>/dev/null); fi
+    [ -z "$pontos" ] && return 0
+    titulo "Disco: tirando o lazytime"
+    tmp=$(mktemp)
+    mudou=$(fstab_lazytime "$FSTAB" "$tmp" del "$pontos")
+    if [ -n "$mudou" ] && [ "$(fstab_erros "$tmp")" -le "$(fstab_erros "$FSTAB")" ]; then
+        if [ "$SIMULAR" -eq 1 ]; then log "  [simulação] tiraria o lazytime de: $mudou"
+        elif [ "$FSTAB" = /etc/fstab ]; then
+            root install -m 644 "$tmp" /etc/fstab; root systemctl daemon-reload
+            for p in $mudou; do root mount -o remount,nolazytime "$p"; done
+        else cp "$tmp" "$FSTAB"; fi
+    fi
+    [ "$SIMULAR" -eq 0 ] && { [ "$FSTAB" = /etc/fstab ] && root rm -f "$LAZY_ESTADO" || rm -f "${OTIM_FSTAB}.pontos"; }
+    rm -f "$tmp"
+}
+
+# ---- Wi-Fi: sem economia de energia (o modo econômico causa picos de latência) ----
+WIFI_NM="/etc/NetworkManager/conf.d/99-otimizador-wifi.conf"
+WIFI_TLP="/etc/tlp.d/99-otimizador-wifi.conf"
+DNS_ESTADO="$BACKUP_DIR/dns-conexoes"
+DNS4="1.1.1.1 9.9.9.9"
+DNS6="2606:4700:4700::1111 2620:fe::fe"
+interfaces_wifi() { local d; for d in /sys/class/net/*/wireless; do [ -d "$d" ] && basename "$(dirname "$d")"; done; }
+otim_wifi() {
+    titulo "Wi-Fi: desligando a economia de energia do adaptador (menos picos de latência)"
+    local ifs i
+    ifs=$(interfaces_wifi)
+    [ -z "$ifs" ] && { log "  nenhum adaptador Wi-Fi: nada a fazer"; return 0; }
+    # o iw (que desliga a economia na hora) não vem em toda instalação do Mint
+    if ! command -v iw >/dev/null; then apt_update; instalar iw; fi
+    grava_root "$WIFI_NM" <<EOF
+# Gerado pelo $APP: 2 = economia de energia do Wi-Fi desligada
+[connection]
+wifi.powersave = 2
+EOF
+    if [ -d /etc/tlp.d ]; then
+        grava_root "$WIFI_TLP" <<EOF
+# Gerado pelo $APP: o TLP também não liga a economia do Wi-Fi na bateria
+WIFI_PWR_ON_AC="off"
+WIFI_PWR_ON_BAT="off"
+EOF
+    fi
+    root nmcli general reload conf
+    for i in $ifs; do
+        root iw dev "$i" set power_save off
+        [ "$SIMULAR" -eq 0 ] && log "  $i: $(iw dev "$i" get power_save 2>/dev/null)"
+    done
+    log "  (gasta um pouco mais de bateria; a conexão fica mais estável e responde mais rápido)"
+}
+otim_wifioff() {
+    [ -f "$WIFI_NM" ] || [ -f "$WIFI_TLP" ] || return 0
+    titulo "Wi-Fi: economia de energia de volta ao padrão"
+    root rm -f "$WIFI_NM" "$WIFI_TLP"
+    root nmcli general reload conf
+    command -v iw >/dev/null || return 0
+    local i; for i in $(interfaces_wifi); do root iw dev "$i" set power_save on; done
+}
+
+# ---- DNS rápido (só nas conexões em uso agora; as outras redes continuam com o DNS delas) ----
+otim_dns() {
+    titulo "DNS rápido (Cloudflare 1.1.1.1 e Quad9 9.9.9.9) na conexão atual"
+    local linha uuid tipo dev nome feitas=""
+    while IFS=: read -r uuid tipo dev; do
+        case "$tipo" in 802-11-wireless|802-3-ethernet) ;; *) continue ;; esac
+        nome=$(nmcli -g connection.id con show "$uuid" 2>/dev/null)
+        log "  conexão: $nome ($dev)"
+        root nmcli con mod "$uuid" ipv4.dns "$DNS4" ipv4.ignore-auto-dns yes ipv6.dns "$DNS6" ipv6.ignore-auto-dns yes
+        root nmcli dev reapply "$dev"
+        feitas="$feitas $uuid"
+    done < <(nmcli -t -f UUID,TYPE,DEVICE con show --active 2>/dev/null)
+    [ -z "$feitas" ] && { log "  nenhuma conexão Wi-Fi ou cabo ativa"; return 0; }
+    if [ "$SIMULAR" -eq 0 ]; then
+        { cat "$DNS_ESTADO" 2>/dev/null; printf '%s\n' $feitas; } | sort -u | grava_root "$DNS_ESTADO"
+        sleep 2
+        log "  DNS em uso agora: $(resolvectl dns 2>/dev/null | grep -oE '1\.1\.1\.1|9\.9\.9\.9' | sort -u | tr '\n' ' ')"
+    fi
+}
+otim_dnsoff() {
+    local uuid dev
+    [ -s "$DNS_ESTADO" ] || return 0
+    titulo "DNS de volta ao do roteador"
+    while read -r uuid; do
+        [ -n "$uuid" ] || continue
+        nmcli con show "$uuid" >/dev/null 2>&1 || continue
+        root nmcli con mod "$uuid" ipv4.dns "" ipv4.ignore-auto-dns no ipv6.dns "" ipv6.ignore-auto-dns no
+        dev=$(nmcli -g GENERAL.DEVICES con show "$uuid" 2>/dev/null)
+        [ -n "$dev" ] && root nmcli dev reapply "$dev"
+    done < "$DNS_ESTADO"
+    [ "$SIMULAR" -eq 0 ] && root rm -f "$DNS_ESTADO"
+}
+
+# ---- processador: modo desempenho (na tomada, em notebook; sempre, em PC de mesa) ----
+CPU_TLP="/etc/tlp.d/99-otimizador-cpu.conf"
+CPU_SERV="/etc/systemd/system/otimizador-cpu.service"
+otim_cpu() {
+    if command -v tlp >/dev/null; then
+        titulo "Processador: modo desempenho quando estiver na tomada (TLP)"
+        grava_root "$CPU_TLP" <<EOF
+# Gerado pelo $APP: na tomada, o processador sobe a frequência mais rápido
+CPU_ENERGY_PERF_POLICY_ON_AC=performance
+PLATFORM_PROFILE_ON_AC=performance
+CPU_BOOST_ON_AC=1
+EOF
+        root tlp start
+    else
+        titulo "Processador: modo desempenho"
+        grava_root "$CPU_SERV" <<'EOF'
+[Unit]
+Description=Otimizador Mint - processador em modo desempenho
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'for c in /sys/devices/system/cpu/cpu[0-9]*/cpufreq; do if [ -w $$c/energy_performance_preference ]; then echo performance > $$c/energy_performance_preference; else echo performance > $$c/scaling_governor; fi; done 2>/dev/null; true'
+
+[Install]
+WantedBy=multi-user.target
+EOF
+        root systemctl daemon-reload
+        root systemctl enable --now otimizador-cpu.service
+    fi
+    if [ "$SIMULAR" -eq 0 ]; then
+        local e g
+        e=$(cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference 2>/dev/null)
+        g=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null)
+        log "  agora: ${e:+preferência $e, }governador $g$( [ -n "$(ls /sys/class/power_supply/*/online 2>/dev/null)" ] && grep -q 0 /sys/class/power_supply/A*/online 2>/dev/null && echo ' (na bateria: continua econômico até ligar na tomada)')"
+    fi
+}
+otim_cpuoff() {
+    [ -f "$CPU_TLP" ] || [ -f "$CPU_SERV" ] || return 0
+    titulo "Processador: modo padrão"
+    if [ -f "$CPU_TLP" ]; then root rm -f "$CPU_TLP"; command -v tlp >/dev/null && root tlp start; fi
+    if [ -f "$CPU_SERV" ]; then
+        root systemctl disable otimizador-cpu.service
+        root rm -f "$CPU_SERV"
+        root systemctl daemon-reload
+    fi
+}
+
+# ---- desempenho máximo também na bateria (só faz sentido em notebook com TLP) ----
+CPU_BAT="/etc/tlp.d/99-otimizador-bateria-desempenho.conf"
+otim_cpubat() {
+    titulo "Desempenho máximo também na bateria"
+    if ! command -v tlp >/dev/null; then
+        log "  sem TLP: o processador já não economiza na bateria (ou este PC não tem bateria)"; return 0
+    fi
+    grava_root "$CPU_BAT" <<EOF
+# Gerado pelo $APP: na bateria o notebook trabalha como na tomada (a bateria dura menos)
+CPU_ENERGY_PERF_POLICY_ON_BAT=performance
+PLATFORM_PROFILE_ON_BAT=performance
+CPU_BOOST_ON_BAT=1
+# HD: não desliga o motor para economizar (cada religada trava o PC por 1-2 s)
+DISK_APM_LEVEL_ON_BAT="254 254"
+SATA_LINKPWR_ON_BAT=max_performance
+# som: sem o atraso de "acordar" a placa de som
+SOUND_POWER_SAVE_ON_BAT=0
+EOF
+    root tlp start
+    log "  a bateria vai durar menos e o notebook pode esquentar mais"
+}
+otim_cpubatoff() {
+    [ -f "$CPU_BAT" ] || return 0
+    titulo "Bateria: economia de energia de volta"
+    root rm -f "$CPU_BAT"
+    command -v tlp >/dev/null && root tlp start
+}
+
+otim_aptrapido() {
+    titulo "Deixando o apt update mais rápido (sem baixar traduções das descrições)"
+    grava_root "$APT_FILE" <<EOF
+// Gerado pelo $APP: não baixa traduções das descrições dos pacotes
+Acquire::Languages "none";
+EOF
+}
+
+otim_grub() {
+    local atual
+    atual=$(awk -F= '/^GRUB_TIMEOUT=/ {gsub(/"/,"",$2); print $2}' /etc/default/grub)
+    if [ -n "$atual" ] && [ "$atual" -le 2 ] 2>/dev/null; then
+        titulo "Menu do GRUB já espera ${atual}s: nada a mudar"; return
+    fi
+    titulo "Reduzindo a espera do menu de boot (GRUB) de ${atual:-?}s para 2s"
+    backup /etc/default/grub
+    root sed -i 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=2/' /etc/default/grub
+    root update-grub
+}
+
+otim_atualizar() {
+    titulo "Atualizando o sistema (APT e Flatpak)"
+    apt_update
+    root apt-get full-upgrade -y
+    command -v flatpak >/dev/null && run flatpak update -y
+}
+
+apps_extras() {
+    titulo "Instalando ferramentas úteis: btop (monitor), BleachBit (limpeza gráfica)"
+    apt_update
+    instalar btop bleachbit
+}
+
+# ======================= RELATÓRIO / REVERTER =======================
+s() { systemctl is-active "$1" 2>/dev/null || true; }
+relatorio() {
+    local zram="desligado"; zramctl --noheadings 2>/dev/null | grep -q zram && zram="ligado"
+    local comp; comp=$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null || echo "?")
+    whiptail --title "$APP - Relatório" --scrolltext --msgbox "\
+Sistema:        $DISTRO
+RAM:            ${MEM_GB} GB  (perfil em uso: $PERFIL)
+Disco do /:     $TIPO_DISCO ($DISCO_RAIZ)  -  livre: $(df -h / | awk 'NR==2{print $4}')
+Notebook:       $([ $TEM_BATERIA -eq 1 ] && echo sim || echo não)
+
+Memória agora:
+$(free -h)
+
+swappiness:     $(cat /proc/sys/vm/swappiness)
+zram:           $zram
+earlyoom:       $(s earlyoom)
+preload:        $(s preload)
+tlp:            $(s tlp)
+compositor:     $comp
+
+Cache APT:      $(du -sh /var/cache/apt 2>/dev/null | cut -f1)
+Logs (journal): $(journalctl --disk-usage 2>/dev/null | grep -oE '[0-9.]+[KMGT]?B?' | head -1)
+Cache usuário:  $(tamanho "$HOME/.cache")
+Lixeira:        $(tamanho "$HOME/.local/share/Trash")
+" 30 78
+}
+
+reverter() {
+    [ "$SEM_MENU" -eq 1 ] || whiptail --title "Reverter" --yesno "Isso desfaz os ajustes do otimizador:\n\n- remove as configs de memória, journal e disco\n- restaura o GRUB original (se foi alterado)\n- religa o compositor\n- desliga zram, earlyoom, preload e TLP\n\nOs arquivos apagados na limpeza NÃO voltam.\n\nContinuar?" 18 70 || return
+    titulo "Revertendo ajustes"
+    root rm -f "$SYSCTL_FILE" "$SYSCTL_ANTIGO" "$UDEV_FILE" "$MODULO_FILE" "$REDE_FILE" "$REDE_MOD" "$APT_FILE" /etc/systemd/journald.conf.d/99-otimizador-mint.conf
+    root sysctl --system
+    root systemctl restart systemd-journald
+    if [ -f "$BACKUP_DIR/grub.orig" ]; then
+        root cp -a "$BACKUP_DIR/grub.orig" /etc/default/grub
+        root update-grub
+    fi
+    command -v xfconf-query >/dev/null && run xfconf-query -c xfwm4 -p /general/use_compositing -s true
+    if [ -s "$ESTADO_SERVICOS" ]; then
+        local religar=""; while read -r k; do religar+=" ligar:$k"; done <"$ESTADO_SERVICOS"
+        servicos "$religar"
+    fi
+    otim_firefoxoff
+    otim_lazytimeoff
+    otim_cpuoff
+    otim_cpubatoff
+    otim_wifioff
+    otim_dnsoff
+    if systemctl --user is-enabled psd.service >/dev/null 2>&1; then
+        if navegador_aberto; then aviso "Perfil na RAM continua ligado: feche o navegador e desligue na aba Navegador."
+        else otim_psdoff; fi
+    fi
+    if [ -f "$HOME/.config/systemd/user/otimizador-mint-limpeza.timer" ]; then
+        log "  desligando a limpeza automática semanal"
+        run systemctl --user disable --now otimizador-mint-limpeza.timer
+        run rm -f "$HOME/.config/systemd/user/otimizador-mint-limpeza.timer" "$HOME/.config/systemd/user/otimizador-mint-limpeza.service"
+    fi
+    for svc in zramswap earlyoom preload tlp; do
+        systemctl list-unit-files "$svc.service" >/dev/null 2>&1 && root systemctl disable --now "$svc"
+    done
+    if [ "$PURGAR" -eq 1 ] || { [ "$SEM_MENU" -eq 0 ] && whiptail --yesno "Desinstalar também os pacotes zram-tools, earlyoom, preload e tlp?" 10 60; }; then
+        root apt-get purge -y zram-tools earlyoom preload tlp tlp-rdw profile-sync-daemon
+    fi
+    log "Pronto. Reinicie o computador para a memória e o boot voltarem ao padrão."
+}
+
+# ======================= EXECUÇÃO =======================
+resumo_falhas() {
+    [ ${#FALHAS[@]} -eq 0 ] && return 0
+    titulo "Atenção: ${#FALHAS[@]} comando(s) falharam"
+    local f
+    for f in "${FALHAS[@]}"; do log "  - [${f%%|*}] ${f#*|}"; echo "@@FALHA $f"; done
+    dpkg_interrompido && log "  O sistema tem uma atualização interrompida. Rode no terminal: sudo dpkg --configure -a"
+}
+executar() {
+    local escolhas="$1" antes depois
+    antes=$(espaco_livre_mb)
+    log "$APP $VERSAO - $(date) - perfil $PERFIL - simulação=$SIMULAR"
+    local precisa_root=0 i
+    for i in $escolhas; do case "$i" in cache|lixeira|navegadores|compositor|psdoff|firefox|firefoxoff) ;; lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;; psd) dpkg-query -W -f='${Status}' profile-sync-daemon 2>/dev/null | grep -q " installed$" || precisa_root=1 ;; *) precisa_root=1 ;; esac; done
+    if [ "$SIMULAR" -eq 0 ] && [ "$precisa_root" -eq 1 ] && [ -z "${SUDO_VIVO:-}" ]; then
+        SUDO_VIVO=1
+        [ "${SUDO[*]}" = "sudo" ] && echo "Digite sua senha (necessária para mexer no sistema):"
+        "${SUDO[@]}" -v || { echo "@@ERRO Senha não informada ou sem permissão de administrador."; exit 1; }
+        # mantém o sudo vivo enquanto o script roda
+        ( while kill -0 $$ 2>/dev/null; do sudo -n true; sleep 50; done ) 2>/dev/null &
+    fi
+    if [ "$precisa_root" -eq 1 ] && dpkg_interrompido; then consertar_dpkg; fi
+    local item n=0 total
+    total=$(wc -w <<<"$escolhas")
+    for item in $escolhas; do
+        item=${item//\"/}
+        n=$((n + 1)); echo "@@PROGRESSO $n $total $item"; ITEM_ATUAL="$item"
+        case "$item" in
+            atualizar) otim_atualizar ;;
+            apt) limpa_apt ;;
+            journal) limpa_journal ;;
+            cache) limpa_cache_usuario ;;
+            lixeira) limpa_lixeira ;;
+            flatpak) limpa_flatpak ;;
+            temp) limpa_temporarios ;;
+            kernels) limpa_kernels ;;
+            timeshift) otim_timeshift ;;
+            memoria) otim_memoria ;;
+            zram) otim_zram ;;
+            earlyoom) otim_earlyoom ;;
+            preload) otim_preload ;;
+            disco) otim_disco ;;
+            tlp) otim_tlp ;;
+            compositor) otim_compositor ;;
+            grub) otim_grub ;;
+            apps) apps_extras ;;
+            navegadores) limpa_navegadores ;;
+            rede) otim_rede ;;
+            aptrapido) otim_aptrapido ;;
+            cpu) otim_cpu ;;
+            cpubat) otim_cpubat ;;
+            cpubatoff) otim_cpubatoff ;;
+            cpuoff) otim_cpuoff ;;
+            wifi) otim_wifi ;;
+            wifioff) otim_wifioff ;;
+            dns) otim_dns ;;
+            dnsoff) otim_dnsoff ;;
+            lazytime) otim_lazytime ;;
+            lazytimeoff) otim_lazytimeoff ;;
+            psd) otim_psd ;;
+            psdoff) otim_psdoff ;;
+            firefox) otim_firefox ;;
+            firefoxoff) otim_firefoxoff ;;
+        esac
+    done
+    depois=$(espaco_livre_mb)
+    resumo_falhas
+    titulo "Concluído"
+    if [ $(( depois - antes )) -ge 0 ]; then log "  Espaço liberado no disco: $(( depois - antes )) MB"
+    else log "  Os programas instalados ocuparam $(( antes - depois )) MB (a limpeza compensou parte disso)"; fi
+    log "  Log completo: $LOG"
+    echo "@@LIBERADO $(( depois - antes ))"
+    if [ "$AUTOMATICO" -eq 1 ] && command -v notify-send >/dev/null; then
+        notify-send -i otimizador-mint "Otimizador Mint" \
+            "Limpeza automática feita: $(( depois - antes > 0 ? depois - antes : 0 )) MB liberados."
+    fi
+    [ "$SEM_MENU" -eq 1 ] && return
+    echo
+    read -rp "Pressione Enter para voltar ao menu..." _
+}
+
+menu_otimizar() {
+    # padrões ON/OFF conforme o perfil e o hardware
+    local p4=$([ "$PERFIL" = "4gb" ] && echo ON || echo OFF)
+    local p8=$([ "$PERFIL" = "8gb" ] && echo ON || echo OFF)
+    local opcoes=(
+        timeshift  "Criar ponto de restauração (Timeshift) antes"         OFF
+        apt        "Limpar cache do APT, pacotes órfãos e resíduos"        ON
+        journal    "Reduzir e limitar os logs do sistema"                  ON
+        cache      "Limpar só cache velho (30+ dias sem uso)"              ON
+        lixeira    "Esvaziar a lixeira (permanente)"                       OFF
+        flatpak    "Remover runtimes Flatpak sem uso"                      ON
+        temp       "Apagar crash reports e temporários antigos"            ON
+        kernels    "Remover kernels antigos (mantém atual + anterior)"     OFF
+        navegadores "Compactar bancos dos navegadores (fechados)"          ON
+        memoria    "Ajustar memória virtual (swappiness etc.)"             ON
+        zram       "Ativar zram - swap comprimido na RAM"                  ON
+        earlyoom   "earlyoom - evita travamento com RAM cheia"             ON
+        preload    "preload - pré-carrega apps mais usados"                "$p8"
+        disco      "Otimizar o disco ($TIPO_DISCO detectado)"              ON
+        lazytime   "Menos gravações no disco (lazytime, confere o fstab)"  ON
+        compositor "Desligar compositor do XFCE (sem efeitos visuais)"     "$p4"
+        grub       "Boot mais rápido (espera do GRUB = 2s)"                ON
+        rede       "Internet: ativar BBR (mais estável no Wi-Fi)"          ON
+        wifi       "Wi-Fi sem economia de energia (menos latência)"       ON
+        cpu        "Processador em modo desempenho (na tomada)"           ON
+        cpubat     "Desempenho máximo também na bateria (dura menos)"     OFF
+        dns        "DNS rápido (1.1.1.1 / 9.9.9.9) na conexão atual"      ON
+        aptrapido  "apt update mais rápido (sem traduções)"                OFF
+        apps       "Instalar btop e BleachBit"                             OFF
+    )
+    [ $TEM_BATERIA -eq 1 ] && opcoes+=(tlp "TLP - economia de bateria (notebook)" ON)
+
+    local escolhas
+    escolhas=$(whiptail --title "$APP - perfil $PERFIL" --separate-output --checklist \
+        "Espaço = marcar/desmarcar, Enter = confirmar.\nJá vem marcado o recomendado para ${PERFIL^^} de RAM." \
+        37 78 26 "${opcoes[@]}" 3>&1 1>&2 2>&3) || return
+    [ -z "$escolhas" ] && return
+    clear
+    executar "$(echo "$escolhas" | tr '\n' ' ')"
+}
+
+menu_limpeza() {
+    clear
+    executar "apt journal cache flatpak temp"
+}
+
+trocar_perfil() {
+    local novo
+    novo=$(whiptail --title "Perfil" --default-item "$PERFIL" --menu \
+        "Seu PC tem ${MEM_GB} GB de RAM. O perfil muda:\n\n 4gb: zram 100%, swappiness 180, sem preload, compositor desligado, earlyoom mais cedo\n 8gb: zram 50%, swappiness 100, com preload, mantém os efeitos visuais" \
+        18 78 2 4gb "PC com 4 GB (ou menos)" 8gb "PC com 8 GB (ou mais)" 3>&1 1>&2 2>&3) || return
+    PERFIL="$novo"
+}
+
+# modo sem menu (interface gráfica)
+if [ "$SEM_MENU" -eq 1 ]; then
+    if [ "$REVERTER" -eq 1 ] || [ -n "$SERVICOS" ]; then
+        if [ "$SIMULAR" -eq 0 ]; then "${SUDO[@]}" -v || { echo "@@ERRO Senha não informada."; exit 1; }; fi
+        if [ "$REVERTER" -eq 1 ]; then reverter; else servicos "$SERVICOS"; fi
+        resumo_falhas
+    else
+        executar "$EXECUTAR"
+    fi
+    echo "@@FIM"
+    [ ${#FALHAS[@]} -eq 0 ] && exit 0 || exit 2
+fi
+
+while true; do
+    titulo_sim=""; [ "$SIMULAR" -eq 1 ] && titulo_sim=" [SIMULAÇÃO]"
+    opcao=$(whiptail --title "$APP $VERSAO$titulo_sim" --menu \
+        "$DISTRO  |  RAM: ${MEM_GB} GB  |  Disco: $TIPO_DISCO\nPerfil atual: $PERFIL" 20 72 7 \
+        1 "Otimização completa (escolher itens)" \
+        2 "Limpeza rápida (só lixo e cache)" \
+        3 "Relatório do sistema" \
+        4 "Trocar perfil (atual: $PERFIL)" \
+        5 "Desfazer otimizações" \
+        6 "Sair" 3>&1 1>&2 2>&3) || exit 0
+    case "$opcao" in
+        1) menu_otimizar ;;
+        2) menu_limpeza ;;
+        3) relatorio ;;
+        4) trocar_perfil ;;
+        5) clear; reverter; read -rp "Enter para voltar..." _ ;;
+        6) exit 0 ;;
+    esac
+done

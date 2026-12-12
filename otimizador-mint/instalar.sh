@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Instala o Otimizador Mint no menu de aplicativos (só para o seu usuário)
+set -e
+cd "$(dirname "$0")"
+DEST=~/.local/share/otimizador-mint/app
+mkdir -p "$DEST" ~/.local/bin ~/.local/share/applications
+install -m 755 otimizador-mint.sh otimizador-mint-gui.py "$DEST/"
+install -m 644 otimizador-mint.svg "$DEST/"
+mkdir -p ~/.local/share/icons/hicolor/scalable/apps
+install -m 644 otimizador-mint.svg ~/.local/share/icons/hicolor/scalable/apps/otimizador-mint.svg
+ln -sf "$DEST/otimizador-mint.sh" ~/.local/bin/otimizador-mint
+ln -sf "$DEST/otimizador-mint-gui.py" ~/.local/bin/otimizador-mint-gui
+rm -f ~/.local/share/applications/otimizador-mint-{4gb,8gb}.desktop   # atalhos da versão antiga
+
+cat > ~/.local/share/applications/otimizador-mint.desktop <<DESK
+[Desktop Entry]
+Type=Application
+Name=Otimizador Mint
+Comment=Limpa o lixo e deixa o Linux Mint mais rápido
+Exec=$DEST/otimizador-mint-gui.py
+Icon=otimizador-mint
+Terminal=false
+Categories=System;Settings;
+Keywords=limpeza;otimizar;cache;zram;desempenho;
+Actions=Terminal;
+
+[Desktop Action Terminal]
+Name=Abrir versão de terminal
+Exec=xfce4-terminal -e "$DEST/otimizador-mint.sh"
+DESK
+update-desktop-database ~/.local/share/applications 2>/dev/null || true
+gtk-update-icon-cache -f -t ~/.local/share/icons/hicolor 2>/dev/null || true
+touch ~/.local/share/icons/hicolor ~/.local/share/applications
+echo "Instalado! Procure por 'Otimizador Mint' no menu."

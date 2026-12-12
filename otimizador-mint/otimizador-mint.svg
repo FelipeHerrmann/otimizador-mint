@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="fundo" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5bbd3c"/>
+      <stop offset="1" stop-color="#3b9628"/>
+    </linearGradient>
+    <clipPath id="direita"><rect x="128" y="0" width="128" height="256"/></clipPath>
+  </defs>
+
+  <!-- base: quadrado arredondado no padrão Mint-Y -->
+  <rect x="18" y="18" width="220" height="220" rx="50" fill="url(#fundo)"/>
+  <rect x="18.5" y="18.5" width="219" height="219" rx="49.5" fill="none" stroke="#000" stroke-opacity="0.18"/>
+
+  <!-- velocímetro -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M 58 160 A 72 72 0 0 1 198 160" stroke="#fff" stroke-width="24"/>
+    <path d="M 58 160 A 72 72 0 0 1 198 160" stroke="#e6e6e6" stroke-width="24" clip-path="url(#direita)"/>
+    <!-- marcas da escala -->
+    <g stroke="#3b9628" stroke-width="5">
+      <line x1="78" y1="111" x2="87" y2="118"/>
+      <line x1="128" y1="90" x2="128" y2="101"/>
+      <line x1="178" y1="111" x2="169" y2="118"/>
+    </g>
+  </g>
+
+  <!-- ponteiro apontando para "rápido" -->
+  <path d="M 122 156 L 186 104 L 134 168 Z" fill="#fff"/>
+  <path d="M 128 162 L 186 104 L 134 168 Z" fill="#e6e6e6"/>
+  <circle cx="128" cy="162" r="17" fill="#fff"/>
+  <path d="M 128 145 A 17 17 0 0 1 128 179 Z" fill="#e6e6e6"/>
+  <circle cx="128" cy="162" r="6" fill="#3b9628"/>
+
+  <!-- brilho de "limpo" -->
+  <path d="M 70 60 Q 72 74 86 76 Q 72 78 70 92 Q 68 78 54 76 Q 68 74 70 60 Z" fill="#fff"/>
+  <path d="M 92 44 Q 93 50 99 51 Q 93 52 92 58 Q 91 52 85 51 Q 91 50 92 44 Z" fill="#fff" fill-opacity="0.85"/>
+
+  <!-- base do painel -->
+  <rect x="94" y="192" width="68" height="14" rx="7" fill="#fff" fill-opacity="0.9"/>
+</svg>
