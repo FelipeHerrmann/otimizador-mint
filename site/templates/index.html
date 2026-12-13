@@ -82,7 +82,7 @@
   <section id="recursos" class="secao">
     <div class="container">
       <h2>Tudo o que ele faz</h2>
-      <p class="secao-sub">11 páginas num menu lateral. Cada ajuste explica o que muda, mostra se está valendo e fica ligado depois de reiniciar, até você desligar.</p>
+      <p class="secao-sub">11 páginas num menu lateral, para HD, SSD e NVMe. Cada ajuste explica o que muda, mostra se está valendo e fica ligado depois de reiniciar, até você desligar.</p>
       <div class="grade">
         {% for ic, titulo, texto in recursos %}
         <article class="cartao">
@@ -105,16 +105,17 @@
         </p>
         <ul class="lista-ok">
           <li><strong>4 GB</strong>: mais memória comprimida e menos efeitos visuais, para máquinas fracas.</li>
-          <li><strong>8 GB ou mais</strong>: equilíbrio entre velocidade e visual.</li>
+          <li><strong>8 GB</strong>: equilíbrio entre velocidade e visual.</li>
+          <li><strong>16 GB ou mais</strong>: menos troca, mais cache e gravação em disco sem travadas.</li>
           <li>Nos dois: TRIM no SSD ou BFQ no HD, TLP no notebook e GRUB em 2 segundos.</li>
         </ul>
       </div>
       <div class="tabela-box">
         <table>
-          <thead><tr><th>Ajuste</th><th>4 GB</th><th>8 GB</th></tr></thead>
+          <thead><tr><th>Ajuste</th><th>4 GB</th><th>8 GB</th><th>16 GB+</th></tr></thead>
           <tbody>
-          {% for ajuste, p4, p8 in perfis %}
-            <tr><td>{{ ajuste }}</td><td>{{ p4 }}</td><td>{{ p8 }}</td></tr>
+          {% for ajuste, p4, p8, p16 in perfis %}
+            <tr><td>{{ ajuste }}</td><td>{{ p4 }}</td><td>{{ p8 }}</td><td>{{ p16 }}</td></tr>
           {% endfor %}
           </tbody>
         </table>

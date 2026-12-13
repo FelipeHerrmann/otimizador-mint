@@ -1,6 +1,7 @@
 # Otimizador Mint XFCE
 
-Limpa lixo/cache e otimiza o Linux Mint 22.x XFCE, com perfis para **4 GB** e **8 GB** de RAM.
+Limpa lixo/cache e otimiza o Linux Mint 22.x XFCE, com perfis para **4 GB**, **8 GB** e **16 GB** de RAM,
+e ajustes próprios para **HD**, **SSD SATA** e **SSD NVMe**.
 
 ## Como usar
 ```
@@ -9,21 +10,34 @@ bash instalar.sh                         # coloca "Otimizador Mint" no menu
 ./otimizador-mint-gui.py --simular       # janela gráfica sem mudar nada
 ./otimizador-mint.sh --perfil 8gb        # versão de terminal (ou 4gb)
 ```
-Na janela, o perfil (4 GB / 8 GB) fica no canto superior direito e já vem no recomendado.
+Na janela, o perfil (4 GB / 8 GB / 16 GB ou mais) fica na página Início e já vem no recomendado.
+Se você trocar o perfil, os ajustes de memória feitos com o outro aparecem com "Corrigir".
 Rode como seu usuário (sem sudo): a senha de administrador é pedida numa janelinha.
 
 ## O que muda entre os perfis
-| Ajuste | 4 GB | 8 GB |
-|---|---|---|
-| zram (swap comprimido na RAM) | 100% da RAM | 50% da RAM |
-| vm.swappiness | 180 | 100 |
-| vm.vfs_cache_pressure | 100 | 50 |
-| preload | desligado (gasta RAM) | ligado |
-| Compositor XFCE (efeitos) | desligado | mantido |
-| earlyoom age quando a RAM livre cai a | 8% | 5% |
-| Limite dos logs (journal) | 100 MB | 200 MB |
+| Ajuste | 4 GB | 8 GB | 16 GB ou mais |
+|---|---|---|---|
+| zram (swap comprimido na RAM) | 100% da RAM | 50% da RAM | 25% da RAM |
+| vm.swappiness | 180 | 100 | 80 |
+| vm.vfs_cache_pressure | 100 | 50 | 50 |
+| Escrita acumulada antes de gravar | 5–10% da RAM | 5–10% da RAM | 128–512 MB (sem travadas em cópias grandes) |
+| preload | desligado (gasta RAM) | ligado | ligado |
+| Compositor XFCE (efeitos) | desligado | mantido | mantido |
+| earlyoom age quando a RAM livre cai a | 8% | 5% | 3% |
+| Cache e apps na RAM | não | cache até 1,5 GB | cache até 2 GB |
+| /tmp na RAM | até 20% | até 25% | até 25% |
 
-Iguais nos dois (inclusive a aba Disco): limpeza do APT/Flatpak/caches/temporários, TRIM (SSD) ou BFQ (HD), GRUB 2s, TLP em notebook.
+Iguais em todos: limpeza do APT/Flatpak/caches/temporários, agendador de disco, TRIM, GRUB 2s, TLP em notebook.
+
+## HD, SSD e NVMe
+- **Otimizar o disco** usa o agendador certo para cada tipo: BFQ no HD (prioriza o que você usa),
+  mq-deadline no SSD SATA e "none" no NVMe (o próprio SSD tem dezenas de filas). Em SSD também liga o TRIM semanal.
+- **NVMe sem economia de energia (APST)**: o SSD não "cochila" entre acessos; acaba com travadinhas de meio
+  segundo de alguns modelos. Vale no próximo boot (refaz o initramfs) e gasta um pouco mais de bateria.
+- **Desempenho máximo na bateria** também deixa o link PCIe/SATA do SSD sem economia.
+- **Saúde e vida útil** (página Disco): vida útil restante e quanto o SSD já gravou (SMART do SATA ou do NVMe),
+  horas ligado, temperatura e setores ruins do HD. Sem senha, pelo UDisks.
+- Para o SSD durar mais: lazytime, /tmp e cache na RAM e logs limitados reduzem as gravações.
 
 ## Desfazer
 Menu → "Desfazer otimizações". Backups ficam em `/var/backups/otimizador-mint`, logs em `~/.local/share/otimizador-mint`.

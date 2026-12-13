@@ -56,6 +56,21 @@ def humano(b):
     return ""
 
 
+def perfil_aplicado(ativados, mem_kb):
+    """Perfil com que a memória foi ajustada da última vez (ou o da RAM, se nunca foi)."""
+    for chave in ("memoria", "zram", "earlyoom"):
+        det = ativados.get(chave, (0, ""))[1]
+        if det in ("4gb", "8gb", "16gb"):
+            return det
+    return perfil_da_ram(mem_kb)
+
+
+def perfil_da_ram(mem_kb):
+    if mem_kb <= 6_000_000:
+        return "4gb"
+    return "8gb" if mem_kb <= 12_000_000 else "16gb"
+
+
 def detectar():
     mem = ler_meminfo()
     st = os.statvfs("/")
@@ -64,7 +79,8 @@ def detectar():
         disco = sh("lsblk", "-no", "PKNAME", fonte).split()[0]
         hd = open(f"/sys/block/{disco}/queue/rotational").read().strip() == "1"
     except Exception:
-        hd = False
+        disco, hd = "", False
+    tipo_disco = "HD" if hd else "NVMe" if disco.startswith("nvme") else "SSD"
     distro = "Linux Mint"
     try:
         for linha in open("/etc/os-release"):
@@ -81,7 +97,8 @@ def detectar():
     return {
         "mem_total": mem["MemTotal"], "mem_usada": mem["MemTotal"] - mem["MemAvailable"],
         "disco_total": st.f_blocks * st.f_frsize, "disco_livre": st.f_bavail * st.f_frsize,
-        "hd": hd, "distro": distro, "zram": zram, "bateria": bateria,
+        "hd": hd, "distro": distro, "zram": zram, "bateria": bateria, "tipo_disco": tipo_disco,
+        "disco_raiz": disco, "nvme": bool(glob.glob("/sys/block/nvme*")),
         "wifi": any(os.path.isdir(f"/sys/class/net/{n}/wireless") for n in os.listdir("/sys/class/net")),
         "timeshift": os.path.exists("/etc/timeshift/timeshift.json"),
     }
@@ -190,8 +207,38 @@ def glob_hwmon():
     return [os.path.join(base, d) for d in os.listdir(base)] if os.path.isdir(base) else []
 
 
+def _gdbus_call(objeto, metodo):
+    try:
+        return subprocess.run(["gdbus", "call", "--system", "--dest", "org.freedesktop.UDisks2",
+                               "--object-path", objeto, "--method", metodo, "{}"],
+                              capture_output=True, text=True, timeout=20).stdout
+    except Exception:
+        return ""
+
+
+# atributos SMART de SSD SATA que dizem quanto de vida resta (valor normalizado 0-100)
+ATA_VIDA = {0xb1: "wear-leveling-count", 0xe7: "ssd-life-left", 0xe9: "media-wearout-indicator",
+            0xca: "percent-lifetime-remain", 0xa9: "remaining-lifetime-perc"}
+RE_ATA = re.compile(r"\((?:byte )?0x([0-9a-f]+), '([^']+)', (?:uint16 )?\d+, (-?\d+), (-?\d+), (-?\d+), "
+                    r"(?:int64 )?(-?\d+), (\d+)")
+
+
+def ler_atributos_ata(saida):
+    """{id: (nome, valor normalizado, valor bruto, unidade)} da resposta do SmartGetAttributes."""
+    return {int(m.group(1), 16): (m.group(2), int(m.group(3)), int(m.group(6)), int(m.group(7)))
+            for m in RE_ATA.finditer(saida)}
+
+
+def ler_smart_nvme(saida):
+    """(% de desgaste usado, bytes escritos) da resposta do NVMe.Controller.SmartGetAttributes."""
+    def num(chave):
+        m = re.search(rf"'{chave}': <(?:byte |uint64 |uint16 |uint32 )?(0x[0-9a-f]+|\d+)>", saida)
+        return int(m.group(1), 0) if m else None
+    return num("percent_used"), num("total_data_written")
+
+
 def saude_disco():
-    """SMART pelo UDisks2 (funciona sem senha)."""
+    """SMART pelo UDisks2 (funciona sem senha): HD, SSD SATA e SSD NVMe."""
     arvore = sh("busctl", "--system", "tree", "org.freedesktop.UDisks2")
     drives = sorted(set(re.findall(r"/org/freedesktop/UDisks2/drives/\S+", arvore)))
     res = []
@@ -199,18 +246,40 @@ def saude_disco():
         def prop(nome, iface="org.freedesktop.UDisks2.Drive.Ata"):
             out = sh("busctl", "--system", "get-property", "org.freedesktop.UDisks2", d, iface, nome).strip()
             return out.split(" ", 1)[1].strip('"') if " " in out else None
+        modelo = (prop("Model", "org.freedesktop.UDisks2.Drive") or d.rsplit("/", 1)[-1]).strip()
+        info = {"modelo": modelo, "falhando": False, "temp": None, "horas": 0, "ruins": 0, "atributos": 0,
+                "vida": None, "escrito": None, "alerta": None}
+        nvme = "NVMe" in sh("busctl", "--system", "introspect", "org.freedesktop.UDisks2", d)
+        if nvme:
+            iface = "org.freedesktop.UDisks2.NVMe.Controller"
+            temp = prop("SmartTemperature", iface)
+            avisos = prop("SmartCriticalWarning", iface) or ""
+            usado, escrito = ler_smart_nvme(_gdbus_call(d, iface + ".SmartGetAttributes"))
+            info.update(tipo="NVMe", temp=float(temp.split()[-1]) - 273.15 if temp and temp.split()[-1].isdigit()
+                        and float(temp.split()[-1]) > 0 else None,
+                        horas=int((prop("SmartPowerOnHours", iface) or "0").split()[-1] or 0),
+                        vida=100 - usado if usado is not None else None, escrito=escrito,
+                        alerta=None if avisos.startswith("0") or not avisos else avisos)
+            info["falhando"] = bool(info["alerta"])
+            res.append(info)
+            continue
         if prop("SmartSupported") != "true":
             continue
-        modelo = prop("Model", "org.freedesktop.UDisks2.Drive") or d.rsplit("/", 1)[-1]
+        rot = prop("RotationRate", "org.freedesktop.UDisks2.Drive")
         temp = prop("SmartTemperature")
-        res.append({
-            "modelo": modelo.strip(),
-            "falhando": prop("SmartFailing") == "true",
-            "temp": float(temp) - 273.15 if temp and float(temp) > 0 else None,
-            "horas": int(prop("SmartPowerOnSeconds") or 0) // 3600,
-            "ruins": int(prop("SmartNumBadSectors") or 0),
-            "atributos": int(prop("SmartNumAttributesFailing") or 0),
-        })
+        info.update(tipo="SSD" if rot == "0" else "HD",
+                    falhando=prop("SmartFailing") == "true",
+                    temp=float(temp) - 273.15 if temp and float(temp) > 0 else None,
+                    horas=int(prop("SmartPowerOnSeconds") or 0) // 3600,
+                    ruins=int(prop("SmartNumBadSectors") or 0),
+                    atributos=int(prop("SmartNumAttributesFailing") or 0))
+        if info["tipo"] == "SSD":
+            attrs = ler_atributos_ata(_gdbus_call(d, "org.freedesktop.UDisks2.Drive.Ata.SmartGetAttributes"))
+            vidas = [attrs[i][1] for i in ATA_VIDA if i in attrs and 0 < attrs[i][1] <= 100]
+            info["vida"] = min(vidas) if vidas else None
+            if 0xf1 in attrs and attrs[0xf1][3] == 3:          # total-lbas-written, em setores de 512 bytes
+                info["escrito"] = attrs[0xf1][2] * 512
+        res.append(info)
     return res
 
 
@@ -464,9 +533,12 @@ ITENS = [
     ("earlyoom", "desempenho", "dialog-warning-symbolic", "Anti-travamento (earlyoom)",
      "Fecha o app mais pesado antes de a RAM acabar e o PC congelar", lambda p, s: True, SEMPRE),
     ("preload", "desempenho", "system-run-symbolic", "Abrir apps mais rápido (preload)",
-     "Aprende quais apps você usa e deixa eles pré-carregados", lambda p, s: p == "8gb", SEMPRE),
+     "Aprende quais apps você usa e deixa eles pré-carregados", lambda p, s: p != "4gb", SEMPRE),
     ("disco", "desempenho", "drive-harddisk-symbolic", "Otimizar o disco",
      None, lambda p, s: True, SEMPRE),
+    ("nvmeapst", "desempenho", "drive-harddisk-solidstate-symbolic", "NVMe sem economia de energia",
+     "O SSD não “cochila” entre acessos (APST): acaba com travadinhas de meio segundo de alguns modelos. "
+     "Gasta um pouco mais de bateria", lambda p, s: False, lambda s: s.get("nvme", False)),
     ("lazytime", "desempenho", "document-save-symbolic", "Menos gravações no disco (lazytime)",
      "As datas de acesso dos arquivos ficam na RAM e vão ao disco em lote. Faz cópia e confere o fstab antes",
      lambda p, s: s["hd"], SEMPRE),
@@ -511,7 +583,8 @@ NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinst
               "cpuoff": "Processador: modo padrão", "cpubatoff": "Bateria: economia de energia de volta",
               "cache": "Cache velho", "navegadores": "Compactar bancos dos navegadores"})
 # o que só vale depois de reiniciar (todo o resto já vale na hora)
-REINICIO = {"grub": "vale no próximo boot", "tmpram": "vale no próximo boot", "cacheram": "vale no próximo boot"}
+REINICIO = {"grub": "vale no próximo boot", "tmpram": "vale no próximo boot", "cacheram": "vale no próximo boot",
+            "nvmeapst": "vale no próximo boot"}
 SEM_SENHA = {"cache", "lixeira", "navegadores", "compositor", "psdoff", "firefox", "firefoxoff", "appsramoff"}
 
 
@@ -521,12 +594,19 @@ def descricao(iid, perfil, sis):
                 "Na bateria continua econômico") if sis["bateria"] else \
             "O processador responde mais rápido: ideal para PC de mesa"
     if iid == "zram":
-        return f"Cria {'100' if perfil == '4gb' else '50'}% da RAM de memória extra comprimida (zstd)"
+        pct = {"4gb": 100, "8gb": 50, "16gb": 25}[perfil]
+        return f"Cria {pct}% da RAM de memória extra comprimida (zstd)" + \
+            (": com 16 GB raramente enche, é a reserva para picos" if perfil == "16gb" else "")
     if iid == "memoria":
+        if perfil == "16gb":
+            return ("swappiness 80 e gravação em disco em blocos de até 512 MB (sem travadas ao copiar "
+                    "arquivos grandes)")
         return f"swappiness {'180' if perfil == '4gb' else '100'}, ideal junto com o zram"
     if iid == "disco":
-        return "HD detectado: agendador BFQ, mais fluido com o disco ocupado" if sis["hd"] \
-            else "SSD detectado: TRIM automático toda semana"
+        return {"HD": "HD detectado: agendador BFQ, mais fluido com o disco ocupado",
+                "SSD": "SSD detectado: agendador mq-deadline e TRIM toda semana",
+                "NVMe": "SSD NVMe detectado: sem fila extra no Linux (none) e TRIM toda semana",
+                }[sis.get("tipo_disco", "HD" if sis["hd"] else "SSD")]
     if iid == "timeshift":
         return "Cria um backup do sistema no Timeshift antes de mexer" if sis["timeshift"] \
             else "Timeshift não configurado: abra ele na aba Sistema primeiro"
@@ -716,7 +796,7 @@ def tag(texto):
            "ótimo": "tag-pode", "um pouco fragmentado": "tag-imp", "fragmentado": "tag-lento",
            "recomendado": "tag-pode", "mais rápido": "tag-pode",
            "instável": "tag-imp", "sem resposta": "tag-lento", "atenção": "tag-imp",
-           "apaga de vez": "tag-lento"}.get(texto, "tag-lento")
+           "apaga de vez": "tag-lento", "desgastado": "tag-lento", "NVMe": "tag-opc"}.get(texto, "tag-lento")
     t = rotulo(texto, "tag", cls)
     t.set_valign(Gtk.Align.CENTER)
     return t
@@ -983,21 +1063,43 @@ def estado_ajustes(perfil, sis):
     e = {}
     sw, pr = ler_sysctl("vm.swappiness"), ler_sysctl("vm.vfs_cache_pressure")
     conf = os.path.exists(SYSCTL_FILE)
-    e["memoria"] = (conf and sw in ("100", "180"), conf, f"swappiness {sw}, vfs_cache_pressure {pr}")
+    nomes_perfil = {"4gb": "4 GB", "8gb": "8 GB", "16gb": "16 GB"}
+    outro = f"feito para outro perfil: aplique de novo para usar o de {nomes_perfil[perfil]}"
+    esperado_sw = {"4gb": "180", "8gb": "100", "16gb": "80"}[perfil]
+    if conf and sw in ("80", "100", "180") and sw != esperado_sw:
+        e["memoria"] = (False, True, f"swappiness {sw}, {outro}")
+    else:
+        e["memoria"] = (conf and sw == esperado_sw, conf, f"swappiness {sw}, vfs_cache_pressure {pr}")
     z = ler_zram()
     ativo, ligado = servico("zramswap")
-    e["zram"] = (sis.get("zram", False) or bool(z), ligado,
-                 f"{humano(z[0])} comprimidos em {humano(z[1])} de RAM" if z else "")
+    pct = re.search(r"^PERCENT=(\d+)", ler_arq("/etc/default/zramswap"), re.M)
+    esperado_pct = {"4gb": "100", "8gb": "50", "16gb": "25"}[perfil]
+    if ligado and pct and pct.group(1) != esperado_pct:
+        e["zram"] = (False, True, f"{pct.group(1)}% da RAM, {outro}")
+    else:
+        e["zram"] = (sis.get("zram", False) or bool(z), ligado,
+                     f"{humano(z[0])} comprimidos em {humano(z[1])} de RAM" if z else "")
     for s in ("earlyoom", "preload", "tlp"):
         a, l = servico(s)
         e[s] = (a, l, "serviço rodando" if a else "")
-    if sis.get("hd"):
-        disco = sh("lsblk", "-no", "PKNAME", sh("findmnt", "-no", "SOURCE", "/").strip()).split()
-        agend = ler_arq(f"/sys/block/{disco[0]}/queue/scheduler") if disco else ""
-        e["disco"] = ("[bfq]" in agend, os.path.exists(UDEV_FILE), f"agendador: {agend}")
-    else:
-        a, l = servico("fstrim.timer")
-        e["disco"] = (l, l, "TRIM semanal ligado" if l else "")
+    m = re.search(r"-m (\d+)", ler_arq("/etc/default/earlyoom"))
+    esperado_m = {"4gb": "8", "8gb": "5", "16gb": "3"}[perfil]
+    if e["earlyoom"][1] and m and m.group(1) != esperado_m:
+        e["earlyoom"] = (False, True, f"age com {m.group(1)}% de RAM livre, {outro}")
+    raiz = sis.get("disco_raiz", "")
+    agend = ler_arq(f"/sys/block/{raiz}/queue/scheduler") if raiz else ""
+    tipo = sis.get("tipo_disco", "HD" if sis.get("hd") else "SSD")
+    esperado = {"HD": "[bfq]", "SSD": "[mq-deadline]", "NVMe": "[none]"}[tipo]
+    regra = ler_arq(UDEV_FILE)
+    conf = bool(regra) and (tipo == "HD" or "nvme" in regra)     # regra antiga só tinha o HD
+    agora = esperado in agend
+    if tipo != "HD":
+        _a, trim = servico("fstrim.timer")
+        agora = agora and trim
+    e["disco"] = (agora, conf, f"agendador: {agend}" + ("" if tipo == "HD" else ", TRIM semanal" if agora else ""))
+    apst = ler_arq("/sys/module/nvme_core/parameters/default_ps_max_latency_us")
+    tem_conf = os.path.exists("/etc/modprobe.d/otimizador-nvme.conf")
+    e["nvmeapst"] = (apst == "0", tem_conf, "APST desligado" if apst == "0" else "")
     lazy = "lazytime" in sh("findmnt", "-no", "OPTIONS", "/")
     e["lazytime"] = (lazy, lazy, "/ montado com lazytime" if lazy else "")
     comp = sh("xfconf-query", "-c", "xfwm4", "-p", "/general/use_compositing").strip()
@@ -1095,7 +1197,7 @@ def data_ativacao(chave, ativados):
 
 
 VERDE, AMARELO, CINZA = "#6fdc8c", "#f0c060", "#9a9a9a"
-SO_NO_BOOT = {"grub", "tmpram", "cacheram"}     # só passam a valer depois de reiniciar
+SO_NO_BOOT = {"grub", "tmpram", "cacheram", "nvmeapst"}     # só passam a valer depois de reiniciar
 
 
 def espera_boot(chave, estado):
@@ -1496,7 +1598,7 @@ PAGINA_DO_AJUSTE = {
     "tmpram": "memoria", "cacheram": "memoria", "appsram": "memoria",
     "cpufixo": "processador", "tlp": "processador", "cpu": "processador", "cpubat": "processador",
     "compositor": "processador",
-    "disco": "disco", "lazytime": "disco", "desfragauto": "disco", "trimauto": "disco",
+    "disco": "disco", "lazytime": "disco", "nvmeapst": "disco", "desfragauto": "disco", "trimauto": "disco",
     "rede": "rede", "redeplus": "rede", "wifi": "rede", "dns": "rede",
     "psd": "navegador", "firefox": "navegador",
     "grub": "sistema", "aptrapido": "sistema", "apps": "sistema",
@@ -1569,7 +1671,7 @@ class Janela(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app)
         self.sis = detectar()
-        self.perfil = "4gb" if self.sis["mem_total"] <= 6_000_000 else "8gb"
+        self.perfil = perfil_aplicado(ler_ativados(), self.sis["mem_total"])
         self.descs, self.passos = {}, {}
         self.status_lbl, self.sw_estado, self.estados, self.ativados = {}, {}, {}, {}
         self.acoes, self.pendentes, self.limpa_checks = {}, {}, {}
@@ -1770,12 +1872,13 @@ class Janela(Gtk.ApplicationWindow):
         topo.pack_start(t, True, True, 0)
         perfil = classe(Gtk.Box(), "linked")
         self.bt4 = Gtk.RadioButton.new_with_label(None, "4 GB")
-        self.bt8 = Gtk.RadioButton.new_with_label_from_widget(self.bt4, "8 GB ou mais")
-        for b in (self.bt4, self.bt8):
+        self.bt8 = Gtk.RadioButton.new_with_label_from_widget(self.bt4, "8 GB")
+        self.bt16 = Gtk.RadioButton.new_with_label_from_widget(self.bt4, "16 GB ou mais")
+        for b in (self.bt4, self.bt8, self.bt16):
             b.set_mode(False)
             b.connect("toggled", self._trocou_perfil)
             perfil.pack_start(b, False, False, 0)
-        (self.bt4 if self.perfil == "4gb" else self.bt8).set_active(True)
+        {"4gb": self.bt4, "8gb": self.bt8, "16gb": self.bt16}[self.perfil].set_active(True)
         perfil.set_valign(Gtk.Align.CENTER)
         perfil.set_tooltip_text("Perfil de RAM: muda o tamanho do zram, o swappiness e outros ajustes")
         topo.pack_end(perfil, False, False, 0)
@@ -1815,8 +1918,6 @@ class Janela(Gtk.ApplicationWindow):
         """Ajustes de desempenho recomendados para este PC que ainda não estão ligados."""
         rec = [i[0] for i in ITENS if i[1] == "desempenho" and i[0] not in ("timeshift", "apps", "dns")
                and i[6](self.sis) and i[5](self.perfil, self.sis)]
-        if not self.sis["hd"]:
-            rec = [r for r in rec if r != "disco"] + ["trimauto"]
         if modo_cpu_fixo(self.estados, self.ativados) != "padrao":
             rec = [r for r in rec if r != "cpu"]      # o modo fixo já cuida do processador
         faltam = [r for r in rec if not self.estados.get(r, (False, False, ""))[1]]
@@ -1833,7 +1934,7 @@ class Janela(Gtk.ApplicationWindow):
 
     def _trocou_perfil(self, botao):
         if botao.get_active():
-            self.perfil = "4gb" if botao is self.bt4 else "8gb"
+            self.perfil = {self.bt4: "4gb", self.bt8: "8gb", self.bt16: "16gb"}[botao]
             self._aplicar_perfil()
 
     def _limites_perfil(self):
@@ -1862,7 +1963,7 @@ class Janela(Gtk.ApplicationWindow):
             partes.append(f"/tmp até {humano(t)}")
             soma += t
         if est.get("cacheram", (0, 0, ""))[1]:
-            c = 512 * 2**20 if self.perfil == "4gb" else 1536 * 2**20
+            c = {"4gb": 512, "8gb": 1536, "16gb": 2048}[self.perfil] * 2**20
             partes.append(f"cache até {humano(c)}")
             soma += c
         if est.get("psd", (0, 0, ""))[1]:
@@ -1954,8 +2055,6 @@ class Janela(Gtk.ApplicationWindow):
         for c in chaves:
             item = next((i for i in ITENS if i[0] == c), None)
             if item and not item[6](self.sis):
-                continue
-            if c == "disco" and not self.sis["hd"]:
                 continue
             visiveis.append(c)
         if not visiveis:
@@ -2215,7 +2314,7 @@ class Janela(Gtk.ApplicationWindow):
                                + ("Na tomada." if na_tomada() else "Na bateria."))
         self.cpu_modo = cpu_modo_atual(cpu)
 
-        tam = "512 MB" if self.perfil == "4gb" else "1,5 GB"
+        tam = {"4gb": "512 MB", "8gb": "1,5 GB", "16gb": "2 GB"}[self.perfil]
         cache = tamanho_dir(os.path.join(CASA, ".cache"))
         self.cache_ram_desc.set_text(
             f"Navegadores, miniaturas e outros programas guardam cache na RAM (até {tam}). Hoje o ~/.cache tem "
@@ -3148,10 +3247,20 @@ class Janela(Gtk.ApplicationWindow):
     # ================================================ ABA DISCO
     def _pagina_disco(self):
         conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
-        self._secao_ajustes(conteudo, "Desempenho do disco", ["disco", "lazytime"])
+        self._secao_ajustes(conteudo, "Desempenho do disco", ["disco", "lazytime", "nvmeapst"])
         conteudo.pack_start(rotulo("Seus discos", "secao"), False, False, 0)
         self.dsk_lista = nova_lista()
         conteudo.pack_start(self.dsk_lista, False, False, 0)
+
+        conteudo.pack_start(rotulo("Saúde e vida útil", "secao"), False, False, 0)
+        conteudo.pack_start(rotulo(
+            "Lido do SMART do próprio disco. Num SSD, a vida útil cai conforme ele grava: cada célula aguenta um "
+            "número de gravações. Por isso as opções que gravam menos (lazytime, /tmp e cache na RAM, logs "
+            "limitados) fazem o SSD durar mais. Num HD, o que importa são os setores ruins.", "intro", wrap=True),
+            False, False, 0)
+        self.dsk_saude = nova_lista()
+        self.dsk_saude.add(linha_lista(None, "Lendo…", "")[0])
+        conteudo.pack_start(self.dsk_saude, False, False, 0)
 
         # ---- HD
         self.dsk_hd = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -3186,7 +3295,7 @@ class Janela(Gtk.ApplicationWindow):
         conteudo.pack_start(self.dsk_hd, False, False, 0)
 
         # ---- SSD
-        conteudo.pack_start(rotulo("TRIM (SSD)", "secao"), False, False, 0)
+        conteudo.pack_start(rotulo("TRIM (SSD e NVMe)", "secao"), False, False, 0)
         conteudo.pack_start(rotulo(
             "Um SSD não tem peças móveis e lê qualquer ponto na mesma velocidade, por isso nunca deve ser "
             "desfragmentado: não fica mais rápido e gasta a vida útil dele.\n"
@@ -3215,7 +3324,42 @@ class Janela(Gtk.ApplicationWindow):
         def trabalho():
             GLib.idle_add(self._mostrar_discos, listar_discos(), ler_fragmentacao(), desfrag_auto(),
                           estado_timer("fstrim.timer"))
+            GLib.idle_add(self._mostrar_saude_discos, saude_disco())
         threading.Thread(target=trabalho, daemon=True).start()
+
+    def _mostrar_saude_discos(self, discos):
+        for row in self.dsk_saude.get_children():
+            self.dsk_saude.remove(row)
+        if not discos:
+            self.dsk_saude.add(linha_lista(None, "Nenhum disco informou a saúde (SMART)", "")[0])
+        for d in discos:
+            partes, tags = [], [d.get("tipo", "")]
+            if d["vida"] is not None:
+                partes.append(f"vida útil restante {d['vida']}%")
+                tags.append("ótimo" if d["vida"] >= 80 else "atenção" if d["vida"] >= 30 else "desgastado")
+            if d["escrito"]:
+                partes.append(f"{humano(d['escrito'])} gravados até hoje")
+            if d["horas"]:
+                partes.append(f"{d['horas']:,} h ligado".replace(",", "."))
+            if d["temp"] is not None:
+                partes.append(f"{d['temp']:.0f} °C")
+            if d.get("tipo") == "HD":
+                partes.append(f"{d['ruins']} setores ruins")
+            ruim = d["falhando"] or d["ruins"] > 0 or d["atributos"] > 0 or (d["vida"] is not None and d["vida"] < 10)
+            texto = " · ".join(partes)
+            if d.get("alerta"):
+                texto += f"\nAviso crítico do SSD: {d['alerta']}"
+            if ruim:
+                texto += "\nFaça backup agora e pense em trocar este disco."
+            elif d.get("tipo") in ("SSD", "NVMe") and d["vida"] is None:
+                texto += "\nEste modelo não informa o desgaste."
+            icone = "drive-harddisk-solidstate-symbolic" if d.get("tipo") in ("SSD", "NVMe") else "drive-harddisk-symbolic"
+            if not Gtk.IconTheme.get_default().has_icon(icone):
+                icone = "drive-harddisk-symbolic"
+            self.dsk_saude.add(linha_lista(icone, f"{d['modelo']}: {'atenção!' if ruim else 'saudável'}", texto,
+                                           None, [t for t in tags if t])[0])
+        self.dsk_saude.show_all()
+        return False
 
     def _mostrar_discos(self, discos, frag, auto, trim):
         for row in self.dsk_lista.get_children():
@@ -3810,7 +3954,7 @@ class App(Gtk.Application):
 def verificar_no_login():
     """Roda sem janela, 1 minuto depois do login: avisa se algum ajuste ligado parou de valer."""
     sis = detectar()
-    perfil = "4gb" if sis["mem_total"] <= 6_000_000 else "8gb"
+    perfil = perfil_aplicado(ler_ativados(), sis["mem_total"])
     est = estado_ajustes(perfil, sis)
     problemas = [k for k, v in est.items() if precisa_corrigir(k, v)]
     if not problemas:

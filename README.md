@@ -8,7 +8,9 @@ Limpa o lixo e deixa o **Linux Mint 22.x XFCE** mais rápido, com segurança e b
 
 - **Limpeza segura:** APT, Flatpak, logs, temporários e kernels antigos. Do cache, só sai o que está sem uso há 30 dias ou mais.
 - **Desempenho:** zram, ajuste de memória virtual, earlyoom contra travamentos, preload e o agendador de disco certo para HD ou SSD.
-- **Perfis de RAM:** 4 GB (máquinas fracas) e 8 GB ou mais, detectados automaticamente.
+- **Perfis de RAM:** 4 GB, 8 GB e 16 GB ou mais, detectados automaticamente.
+- **HD, SSD e NVMe:** agendador certo para cada tipo, TRIM, NVMe sem economia de energia (APST) e a saúde do
+  disco (vida útil restante, quanto já gravou, horas e temperatura).
 - **Disco:** desfragmentação para HD (ext4, XFS, Btrfs) e TRIM para SSD, com explicações e modo automático.
 - **CPU e RAM:** modo do processador (governor, EPP e turbo) na hora ou fixo; /tmp, cache e apps direto na RAM.
 - **Central de rede:** latência, perda, MTU, DNS mais rápido, teste de velocidade, pacotes TCP e duplex da placa.

@@ -113,6 +113,9 @@ RECURSOS = [
     ("wifi", "Central de rede",
      "Mede latência, perda e MTU, acha o DNS mais rápido daqui, testa a velocidade e ajusta pacotes TCP "
      "e o duplex da placa cabeada."),
+    ("disk", "SSD e NVMe",
+     "Agendador certo para HD, SSD SATA e NVMe, TRIM semanal, NVMe sem economia de energia (APST) e a "
+     "saúde do disco: vida útil restante, quanto já gravou, horas ligado e temperatura."),
     ("disk", "Espaço em disco",
      "Maiores pastas, arquivos grandes, cache de cada programa e kernels instalados."),
     ("shield", "Sistema",
@@ -121,13 +124,14 @@ RECURSOS = [
 ]
 
 PERFIS = [
-    ("zram (memória comprimida)", "100% da RAM", "50% da RAM"),
-    ("vm.swappiness", "180", "100"),
-    ("vm.vfs_cache_pressure", "100", "50"),
-    ("preload", "desligado", "ligado"),
-    ("Efeitos do XFCE", "desligados", "mantidos"),
-    ("earlyoom age com RAM livre em", "8%", "5%"),
-    ("Limite dos logs", "100 MB", "200 MB"),
+    ("zram (memória comprimida)", "100% da RAM", "50% da RAM", "25% da RAM"),
+    ("vm.swappiness", "180", "100", "80"),
+    ("vm.vfs_cache_pressure", "100", "50", "50"),
+    ("Escrita no disco acumulada", "5–10% da RAM", "5–10% da RAM", "128–512 MB"),
+    ("preload", "desligado", "ligado", "ligado"),
+    ("Efeitos do XFCE", "desligados", "mantidos", "mantidos"),
+    ("earlyoom age com RAM livre em", "8%", "5%", "3%"),
+    ("Cache e apps na RAM", "não", "sim (cache 1,5 GB)", "sim (cache 2 GB)"),
 ]
 
 PERGUNTAS = [

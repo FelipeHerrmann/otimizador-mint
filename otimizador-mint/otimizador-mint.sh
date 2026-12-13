@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # =====================================================================
 #  Otimizador Mint XFCE - limpeza e otimização para Linux Mint 22.x XFCE
-#  Perfis: 4gb (máquinas fracas) e 8gb (uso normal). Detecta sozinho.
+#  Perfis: 4gb (máquinas fracas), 8gb (uso normal) e 16gb (16 GB ou mais). Detecta sozinho.
 #
 #  Uso:
 #    ./otimizador-mint.sh                  # detecta a RAM e escolhe o perfil
 #    ./otimizador-mint.sh --perfil 4gb     # força o perfil de 4 GB
 #    ./otimizador-mint.sh --perfil 8gb     # força o perfil de 8 GB
+#    ./otimizador-mint.sh --perfil 16gb    # força o perfil de 16 GB
 #    ./otimizador-mint.sh --simular        # só mostra o que faria
 #    ./otimizador-mint.sh --executar "apt cache zram"   # sem menu (usado pela janela gráfica)
 #    ./otimizador-mint.sh --reverter [--purgar]         # desfaz sem menu
@@ -14,7 +15,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.5"
+VERSAO="1.6"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
@@ -60,15 +61,18 @@ done
 MEM_KB=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
 MEM_GB=$(( (MEM_KB + 524288) / 1048576 ))
 if [ -z "$PERFIL" ]; then
-    if [ "$MEM_KB" -le 6000000 ]; then PERFIL="4gb"; else PERFIL="8gb"; fi
+    if [ "$MEM_KB" -le 6000000 ]; then PERFIL="4gb"
+    elif [ "$MEM_KB" -le 12000000 ]; then PERFIL="8gb"
+    else PERFIL="16gb"; fi
 fi
-case "$PERFIL" in 4gb|8gb) ;; *) echo "Perfil inválido: $PERFIL (use 4gb ou 8gb)"; exit 1 ;; esac
+case "$PERFIL" in 4gb|8gb|16gb) ;; *) echo "Perfil inválido: $PERFIL (use 4gb, 8gb ou 16gb)"; exit 1 ;; esac
 
 TEM_BATERIA=0
 ls /sys/class/power_supply/BAT* >/dev/null 2>&1 && TEM_BATERIA=1
 
 DISCO_RAIZ=$(lsblk -no PKNAME "$(findmnt -no SOURCE /)" 2>/dev/null | head -1)
 TIPO_DISCO="SSD"
+case "$DISCO_RAIZ" in nvme*) TIPO_DISCO="NVMe" ;; esac
 if [ -n "$DISCO_RAIZ" ] && [ "$(cat "/sys/block/$DISCO_RAIZ/queue/rotational" 2>/dev/null)" = "1" ]; then
     TIPO_DISCO="HD"
 fi
@@ -504,7 +508,7 @@ otim_psd() {
     for d in "$HOME/.config/google-chrome" "$HOME/.config/chromium" "$HOME/.mozilla/firefox"; do
         [ -d "$d" ] && tam=$(( tam + $(du -sm "$d" 2>/dev/null | cut -f1) ))
     done
-    limite=2000; [ "$PERFIL" = "4gb" ] && limite=500
+    limite=2000; [ "$PERFIL" = "4gb" ] && limite=500; [ "$PERFIL" = "16gb" ] && limite=4000
     # o psd guarda o perfil em /run/user (RAM): deixa 30% dele livre
     local livre; livre=$(df -m --output=avail "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" 2>/dev/null | tail -1)
     [ -n "$livre" ] && [ $(( livre * 7 / 10 )) -lt "$limite" ] && limite=$(( livre * 7 / 10 ))
@@ -561,7 +565,7 @@ firefox_bloco() {   # firefox_bloco ARQUIVO conteúdo-do-bloco
 }
 otim_firefox() {
     titulo "Firefox: menos gravações no disco (sessão a cada 1 min, cache na RAM)"
-    local mem=524288; [ "$PERFIL" = "4gb" ] && mem=131072
+    local mem=524288; [ "$PERFIL" = "4gb" ] && mem=131072; [ "$PERFIL" = "16gb" ] && mem=1048576
     local p achou=0
     while read -r p; do
         [ -n "$p" ] || continue; achou=1
@@ -591,8 +595,17 @@ otim_memoria() {
     # Com zram, swappiness alto é o recomendado: o kernel comprime páginas
     # na RAM em vez de travar. No perfil 4gb isso é ainda mais agressivo.
     local swappiness page_cluster pressure
-    if [ "$PERFIL" = "4gb" ]; then swappiness=180; pressure=100
-    else swappiness=100; pressure=50; fi
+    local escrita="vm.dirty_background_ratio=5
+vm.dirty_ratio=10"
+    case "$PERFIL" in
+        4gb) swappiness=180; pressure=100 ;;
+        8gb) swappiness=100; pressure=50 ;;
+        # 16 GB: menos troca para o zram (sobra RAM) e limite de escrita em MB: 10% de 16 GB seriam
+        # 1,6 GB acumulados antes de gravar, e o PC travaria por segundos ao copiar arquivos grandes
+        16gb) swappiness=80; pressure=50
+              escrita="vm.dirty_background_bytes=134217728
+vm.dirty_bytes=536870912" ;;
+    esac
     page_cluster=0
     titulo "Ajustando memória virtual (perfil $PERFIL: swappiness=$swappiness)"
     [ -f "$SYSCTL_ANTIGO" ] && root rm -f "$SYSCTL_ANTIGO"
@@ -613,14 +626,13 @@ otim_memoria() {
 vm.swappiness=$swappiness
 vm.page-cluster=$page_cluster
 vm.vfs_cache_pressure=$pressure
-vm.dirty_background_ratio=5
-vm.dirty_ratio=10
+$escrita
 EOF
     root sysctl --system
 }
 
 otim_zram() {
-    local pct=50; [ "$PERFIL" = "4gb" ] && pct=100
+    local pct=50; [ "$PERFIL" = "4gb" ] && pct=100; [ "$PERFIL" = "16gb" ] && pct=25
     titulo "Ativando zram (swap comprimido na RAM, ${pct}% da memória, zstd)"
     apt_update
     instalar zram-tools
@@ -643,6 +655,7 @@ otim_earlyoom() {
     # sem espaços/aspas: o systemd divide EARLYOOM_ARGS por espaços
     local args='-m 5 -s 10 -r 3600 --avoid (Xorg|xfwm4|xfce4-session|xfce4-panel|lightdm) --prefer (Web.Content|Isolated|chrome|chromium|electron)'
     [ "$PERFIL" = "4gb" ] && args="${args/-m 5/-m 8}"
+    [ "$PERFIL" = "16gb" ] && args="${args/-m 5/-m 3}"      # 3% de 16 GB ainda são ~480 MB livres
     backup /etc/default/earlyoom
     grava_root /etc/default/earlyoom <<EOF
 # Gerado pelo $APP - perfil $PERFIL
@@ -660,21 +673,55 @@ otim_preload() {
 }
 
 otim_disco() {
-    if [ "$TIPO_DISCO" = "SSD" ]; then
-        titulo "SSD detectado: ativando TRIM semanal (fstrim.timer)"
-        root systemctl enable --now fstrim.timer
-    else
-        titulo "HD detectado: usando o agendador BFQ (sistema responde melhor com o disco ocupado)"
-        grava_root "$UDEV_FILE" <<'EOF'
+    case "$TIPO_DISCO" in
+        HD)   titulo "HD detectado: agendador BFQ (o sistema responde melhor com o disco ocupado)" ;;
+        SSD)  titulo "SSD detectado: agendador mq-deadline e TRIM semanal" ;;
+        NVMe) titulo "SSD NVMe detectado: sem agendador extra (none) e TRIM semanal" ;;
+    esac
+    # uma regra para cada tipo: vale também para discos extras e pendrives/HDs externos
+    grava_root "$UDEV_FILE" <<'EOF'
 # Gerado pelo Otimizador Mint XFCE
+# HD: BFQ dá prioridade ao que você está usando e respeita tarefas de "prioridade mínima"
 ACTION=="add|change", KERNEL=="sd[a-z]*", ATTR{queue/rotational}=="1", ATTR{queue/scheduler}="bfq"
+# SSD SATA: mq-deadline, fila simples e rápida
+ACTION=="add|change", KERNEL=="sd[a-z]*", ATTR{queue/rotational}=="0", ATTR{queue/scheduler}="mq-deadline"
+# NVMe: o próprio SSD tem dezenas de filas; um agendador no Linux só atrasaria
+ACTION=="add|change", KERNEL=="nvme[0-9]*n[0-9]*", ATTR{queue/scheduler}="none"
 EOF
+    if ls /sys/block/sd* >/dev/null 2>&1 && grep -qs 1 /sys/block/sd*/queue/rotational; then
         # o BFQ vem como módulo desligado no Mint: carrega agora e em todo boot
         echo bfq | grava_root "$MODULO_FILE"
         root modprobe bfq
-        root udevadm control --reload-rules
-        root udevadm trigger --subsystem-match=block
     fi
+    root udevadm control --reload-rules
+    root udevadm trigger --subsystem-match=block
+    if [ "$TIPO_DISCO" != "HD" ]; then
+        root systemctl enable --now fstrim.timer
+        log "  TRIM semanal ligado: o SSD sabe quais blocos estão livres e grava sempre rápido"
+    fi
+    [ "$SIMULAR" -eq 0 ] && [ -n "$DISCO_RAIZ" ] && log "  agendador de $DISCO_RAIZ agora: $(cat "/sys/block/$DISCO_RAIZ/queue/scheduler" 2>/dev/null)"
+}
+
+# NVMe: o APST desliga partes do SSD entre um acesso e outro. Alguns modelos demoram para "acordar"
+# (travadinhas de meio segundo) ou até somem do sistema. Desligar dá latência sempre baixa.
+NVME_CONF="/etc/modprobe.d/otimizador-nvme.conf"
+otim_nvmeapst() {
+    titulo "NVMe sem economia de energia (APST desligado): latência sempre baixa"
+    ls /sys/block/nvme* >/dev/null 2>&1 || { log "  nenhum SSD NVMe neste PC: nada a fazer"; return 0; }
+    grava_root "$NVME_CONF" <<EOF
+# Gerado pelo $APP: o SSD NVMe não entra nos estados de economia (APST)
+options nvme_core default_ps_max_latency_us=0
+EOF
+    # o módulo nvme carrega no initramfs: precisa refazê-lo para valer no boot
+    root update-initramfs -u
+    log "  Vale no próximo boot. Num notebook, a bateria dura um pouco menos."
+}
+otim_nvmeapstoff() {
+    [ -f "$NVME_CONF" ] || return 0
+    titulo "NVMe: economia de energia (APST) de volta ao padrão"
+    root rm -f "$NVME_CONF"
+    root update-initramfs -u
+    log "  Vale no próximo boot."
 }
 
 # ======================= DESFRAGMENTAÇÃO (HD) E TRIM (SSD) =======================
@@ -1177,6 +1224,9 @@ $cpu_bat
 # HD: não desliga o motor para economizar (cada religada trava o PC por 1-2 s)
 DISK_APM_LEVEL_ON_BAT="254 254"
 SATA_LINKPWR_ON_BAT=max_performance
+# SSD NVMe e SATA: o link PCIe e o controlador não "cochilam" (sem travadinhas ao acordar)
+PCIE_ASPM_ON_BAT=default
+AHCI_RUNTIME_PM_ON_BAT=on
 # som: sem o atraso de "acordar" a placa de som
 SOUND_POWER_SAVE_ON_BAT=0
 EOF
@@ -1205,8 +1255,9 @@ registrar_item() {   # registrar_item ITEM
     case "$chave" in
         desfragsemanal|desfragmensal) detalhe=${chave#desfrag}; chave=desfragauto ;;
         dnsusar) chave=dns; [ "$detalhe" = roteador ] && apagar=dns ;;
+        memoria|zram|earlyoom) detalhe=$PERFIL ;;       # lembra com qual perfil foi aplicado
         eth) chave="eth:${detalhe%%:*}"; detalhe=${detalhe#*:} ;;
-        zramoff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|redeplusoff|cpufixooff)
+        nvmeapstoff|zramoff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|redeplusoff|cpufixooff)
             apagar=${chave%off} ;;
     esac
     {
@@ -1372,6 +1423,7 @@ CHROME_POLITICAS="/opt/google/chrome:/etc/opt/chrome/policies/managed /usr/lib/c
 CHROME_POLITICA_ARQ="otimizador-mint-cache.json"
 ram_cache() {
     local tam="1536M" d
+    [ "$PERFIL" = "16gb" ] && tam="2048M"
     if [ "$PERFIL" = "4gb" ]; then
         titulo "Cache dos programas na RAM: não recomendado com 4 GB"
         log "  Com 4 GB a RAM já fica apertada com o zram; o cache continua no disco."
@@ -1752,6 +1804,7 @@ reverter() {
     fi
     [ -f "$DESFRAG_UNIT.timer" ] && disco_desfrag_auto_off
     cpu_fixo_off
+    otim_nvmeapstoff
     ram_tmp_off
     ram_cache_off
     ram_apps_off
@@ -1921,6 +1974,8 @@ executar() {
             compositoroff) otim_compositoroff ;;
             gruboff) otim_gruboff ;;
             aptrapidooff) otim_aptrapidooff ;;
+            nvmeapst) otim_nvmeapst ;;
+            nvmeapstoff) otim_nvmeapstoff ;;
             tmpram) ram_tmp ;;
             tmpramoff) ram_tmp_off ;;
             cacheram) ram_cache ;;
@@ -1954,7 +2009,7 @@ executar() {
 menu_otimizar() {
     # padrões ON/OFF conforme o perfil e o hardware
     local p4=$([ "$PERFIL" = "4gb" ] && echo ON || echo OFF)
-    local p8=$([ "$PERFIL" = "8gb" ] && echo ON || echo OFF)
+    local p8=$([ "$PERFIL" != "4gb" ] && echo ON || echo OFF)
     local opcoes=(
         timeshift  "Criar ponto de restauração (Timeshift) antes"         OFF
         apt        "Limpar cache do APT, pacotes órfãos e resíduos"        ON
@@ -1982,6 +2037,7 @@ menu_otimizar() {
         apps       "Instalar btop e BleachBit"                             OFF
     )
     [ $TEM_BATERIA -eq 1 ] && opcoes+=(tlp "TLP - economia de bateria (notebook)" ON)
+    ls /sys/block/nvme* >/dev/null 2>&1 && opcoes+=(nvmeapst "NVMe sem economia de energia (APST, vale no boot)" OFF)
 
     local escolhas
     escolhas=$(whiptail --title "$APP - perfil $PERFIL" --separate-output --checklist \
@@ -2000,8 +2056,8 @@ menu_limpeza() {
 trocar_perfil() {
     local novo
     novo=$(whiptail --title "Perfil" --default-item "$PERFIL" --menu \
-        "Seu PC tem ${MEM_GB} GB de RAM. O perfil muda:\n\n 4gb: zram 100%, swappiness 180, sem preload, compositor desligado, earlyoom mais cedo\n 8gb: zram 50%, swappiness 100, com preload, mantém os efeitos visuais" \
-        18 78 2 4gb "PC com 4 GB (ou menos)" 8gb "PC com 8 GB (ou mais)" 3>&1 1>&2 2>&3) || return
+        "Seu PC tem ${MEM_GB} GB de RAM. O perfil muda:\n\n 4gb: zram 100%, swappiness 180, sem preload, compositor desligado, earlyoom mais cedo\n 8gb: zram 50%, swappiness 100, com preload, mantém os efeitos visuais\n 16gb: zram 25%, swappiness 80, escrita em disco em blocos de MB, mais cache" \
+        19 78 3 4gb "PC com 4 GB (ou menos)" 8gb "PC com 8 GB" 16gb "PC com 16 GB ou mais" 3>&1 1>&2 2>&3) || return
     PERFIL="$novo"
 }
 
