@@ -1012,15 +1012,26 @@ def estado_ajustes(perfil, sis):
     e["redeplus"] = (fo == "3" and ler_sysctl("net.ipv4.tcp_mtu_probing") == "1", os.path.exists(PACOTES_FILE),
                      f"fast open {fo}, MTU automático {ler_sysctl('net.ipv4.tcp_mtu_probing')}")
     ps = [sh("iw", "dev", i, "get", "power_save").strip().split(":")[-1].strip() for i in interfaces_wifi()]
-    e["wifi"] = (bool(ps) and all(x == "off" for x in ps), os.path.exists(WIFI_NM) or os.path.exists(WIFI_NM_ANTIGO),
-                 "economia de energia: " + ("desligada" if ps and all(x == "off" for x in ps) else "ligada"))
+    wifi_off = bool(ps) and all(x == "off" for x in ps)
+    if os.path.exists(WIFI_NM_ANTIGO) and not os.path.exists(WIFI_NM):
+        # configuração da versão antiga: o Ubuntu religa a economia; precisa aplicar de novo
+        e["wifi"] = (False, True, "configuração antiga, que o Ubuntu desfaz: aplique de novo")
+    else:
+        e["wifi"] = (wifi_off, os.path.exists(WIFI_NM),
+                     "economia de energia: " + ("desligada" if wifi_off else "ligada"))
     dns_manual, servs = False, []
     usados = dns_em_uso()
     for uuid, _t, dev in conexoes_ativas():
         if sh("nmcli", "-g", "ipv4.ignore-auto-dns", "con", "show", uuid).strip() == "yes":
             dns_manual = True
         servs += usados.get(dev, [])
-    e["dns"] = (dns_manual, dns_manual, "em uso: " + ", ".join(dict.fromkeys(s for s in servs if ":" not in s))
+    if dns_manual and not os.path.exists("/etc/otimizador-mint/dns"):
+        # da versão antiga: vale só nas redes que estavam ativas; aplicar de novo leva para todas
+        servs = ["só nesta rede; aplique de novo para valer em todas"] + servs
+        dns_manual_ok = False
+    else:
+        dns_manual_ok = dns_manual
+    e["dns"] = (dns_manual_ok, dns_manual, "em uso: " + ", ".join(dict.fromkeys(s for s in servs if ":" not in s))
                 if servs else "")
     e["aptrapido"] = (os.path.exists(APT_FILE),) * 2 + ("",)
     cpu = cpu_estado()
