@@ -2029,6 +2029,16 @@ class Janela(Gtk.ApplicationWindow):
         # saúde dos ajustes
         topo = Gtk.Box(spacing=10)
         topo.pack_start(rotulo("Seus ajustes", "secao"), False, False, 0)
+        self.b_reiniciar_agora = classe(Gtk.Button(), "suggested-action", "botao-aplicar")
+        cx = Gtk.Box(spacing=8)
+        cx.pack_start(Gtk.Image.new_from_icon_name("system-reboot-symbolic", Gtk.IconSize.BUTTON), False, False, 0)
+        cx.pack_start(Gtk.Label(label="Reiniciar agora"), False, False, 0)
+        self.b_reiniciar_agora.add(cx)
+        self.b_reiniciar_agora.set_tooltip_text("Aplica de novo o que não está valendo e reinicia o PC")
+        self.b_reiniciar_agora.connect("clicked", self._reiniciar_agora)
+        self.b_reiniciar_agora.set_no_show_all(True)
+        cx.show_all()
+        topo.pack_end(self.b_reiniciar_agora, False, False, 0)
         self.saude_resumo = rotulo("", "intro")
         topo.pack_end(self.saude_resumo, False, False, 0)
         raiz.pack_start(topo, False, False, 0)
@@ -2223,6 +2233,65 @@ class Janela(Gtk.ApplicationWindow):
         return (f'<span foreground="{AMARELO}">⚠ Modo “{nomes[modo]}” escolhido{desde}, mas o processador '
                 f'está em outro modo agora. Aplique de novo</span> · {det}')
 
+    def _item_corrigir(self, chave):
+        """Comando que aplica de novo um ajuste do jeito que ele foi ligado."""
+        if chave == "cpufixo":
+            modo = modo_cpu_fixo(self.estados, self.ativados)
+            return f"cpufixo={modo}" if modo != "padrao" else "cpufixooff"
+        if chave == "desfragauto":
+            return "desfragmensal" if self.ativados.get("desfragauto", (0, ""))[1] == "mensal" else "desfragsemanal"
+        if chave == "dns":
+            usados = re.findall(r"\d+\.\d+\.\d+\.\d+", self.estados.get("dns", (0, 0, ""))[2])
+            ip = next((u for u in usados if any(u == c for _n, c in DNS_CANDIDATOS)), None)
+            return f"dnsusar={ip}" if ip else "dns"
+        return chave
+
+    def _itens_pendentes(self):
+        """Mudanças da barra Aplicar, no formato de comandos."""
+        ordem = [i[0] for i in ITENS]
+        itens = []
+        for chave, q in sorted(self.pendentes.items(), key=lambda kv: ordem.index(kv[0]) if kv[0] in ordem else 99):
+            if chave == "cpumodo":
+                itens.append("cpufixooff" if q == "padrao" else f"cpufixo={q}")
+            else:
+                ligar, desligar = self.acoes[chave]
+                itens.append(ligar if q else desligar)
+        return itens
+
+    def _reiniciar_agora(self, *_):
+        alertas = getattr(self, "alertas", [])
+        no_boot = getattr(self, "no_boot", [])
+        itens = [self._item_corrigir(k) for k in alertas] + self._itens_pendentes()
+        itens = list(dict.fromkeys(itens))
+        texto = []
+        if alertas:
+            texto.append("Aplica de novo o que está ligado mas não está valendo: "
+                         + ", ".join(nome_ajuste(k) for k in alertas) + ".")
+        if self.pendentes:
+            texto.append(f"Aplica as {len(self.pendentes)} mudanças da barra de baixo.")
+        if no_boot:
+            texto.append("Começam a valer no boot: " + ", ".join(nome_ajuste(k) for k in no_boot) + ".")
+        texto.append("Depois reinicia o PC. Salve o que estiver aberto antes.")
+        if not self._confirmar("Aplicar e reiniciar agora?", "\n\n".join(texto)):
+            return
+        if not itens:
+            subprocess.Popen(["systemctl", "reboot"])
+            return
+        self.pendentes.clear()
+        self._atualizar_barra()
+        self.reiniciar_depois = True
+        self.iniciar(itens)
+
+    def _contagem_reinicio(self, segundos):
+        if segundos <= 0:
+            self.contagem_id = None
+            self.p_titulo.set_text("Reiniciando…")
+            subprocess.Popen(["systemctl", "reboot"])
+            return False
+        self.p_titulo.set_text(f"Reiniciando em {segundos} s…")
+        self.contagem_id = GLib.timeout_add_seconds(1, self._contagem_reinicio, segundos - 1)
+        return False
+
     def _mostrar_pendencia(self, chave):
         if chave in self.pendentes:
             q = self.pendentes[chave]
@@ -2242,6 +2311,9 @@ class Janela(Gtk.ApplicationWindow):
 
     def _atualizar_barra(self):
         n = len(self.pendentes)
+        if hasattr(self, "b_reiniciar_agora"):
+            self.b_reiniciar_agora.set_visible(bool(getattr(self, "alertas", []) or getattr(self, "no_boot", [])
+                                                    or self.pendentes))
         self.barra.set_reveal_child(n > 0)
         if n:
             self.barra_titulo.set_text(f"{n} mudança{'s' if n > 1 else ''} para aplicar")
@@ -2255,14 +2327,7 @@ class Janela(Gtk.ApplicationWindow):
             self.barra_lista.set_text(", ".join(nomes) + ". Fica valendo até você mudar de novo.")
 
     def _aplicar_pendentes(self, *_):
-        ordem = [i[0] for i in ITENS]
-        itens = []
-        for chave, q in sorted(self.pendentes.items(), key=lambda kv: ordem.index(kv[0]) if kv[0] in ordem else 99):
-            if chave == "cpumodo":
-                itens.append("cpufixooff" if q == "padrao" else f"cpufixo={q}")
-            else:
-                ligar, desligar = self.acoes[chave]
-                itens.append(ligar if q else desligar)
+        itens = self._itens_pendentes()
         self.pendentes.clear()
         self._atualizar_barra()
         if itens:
@@ -2322,9 +2387,11 @@ class Janela(Gtk.ApplicationWindow):
             if alertas:
                 partes.append(f"{len(alertas)} precisa{'m' if len(alertas) > 1 else ''} de atenção")
             self.saude_resumo.set_text(" · ".join(partes))
+            self.alertas, self.no_boot = alertas, no_boot
+            self.b_reiniciar_agora.set_visible(bool(alertas or no_boot or self.pendentes))
             for k in alertas:
                 b = classe(Gtk.Button(label="Corrigir"), "flat")
-                b.connect("clicked", lambda _b, c=k: self.iniciar([c]))
+                b.connect("clicked", lambda _b, c=k: self.iniciar([self._item_corrigir(c)]))
                 ir = classe(Gtk.Button(label="Ver"), "flat")
                 ir.connect("clicked", lambda _b, p=PAGINA_DO_AJUSTE.get(k, "inicio"): self._ir(p))
                 cx = Gtk.Box(spacing=4)
@@ -2477,6 +2544,14 @@ class Janela(Gtk.ApplicationWindow):
 
     # ================================================ voltar da tela de progresso
     def _voltar(self, *_):
+        if getattr(self, "contagem_id", None):          # "Cancelar reinício"
+            GLib.source_remove(self.contagem_id)
+            self.contagem_id = None
+            self.p_titulo.set_text("Reinício cancelado")
+            self.p_atual.set_text("Os ajustes foram aplicados. Reinicie quando quiser.")
+            self.p_voltar.set_label("Voltar")
+            self.p_reiniciar.show()
+            return
         if getattr(self, "desinstalado", False):
             self.get_application().quit()
             return
@@ -2815,6 +2890,17 @@ class Janela(Gtk.ApplicationWindow):
             self.desinstalado = True
             self.p_titulo.set_text("Otimizador Mint desinstalado" + ("" if ok else " (com avisos)"))
             self.p_voltar.set_label("Fechar")
+        if getattr(self, "reiniciar_depois", False):
+            self.reiniciar_depois = False
+            if SIMULAR:
+                self.p_atual.set_text(self.p_atual.get_text() + " Na simulação o PC não reinicia.")
+            elif codigo == 0:
+                self.p_atual.set_text("Tudo aplicado. Salve o que estiver aberto: o PC reinicia sozinho.")
+                self.p_voltar.set_label("Cancelar reinício")
+                self.p_reiniciar.hide()
+                self._contagem_reinicio(10)
+            else:
+                self.p_atual.set_text(self.p_atual.get_text() + " Por isso o reinício foi cancelado.")
         if CAPTURA and getattr(self, "_cap_fim", None):
             GLib.timeout_add(600, self._cap_fim)
 

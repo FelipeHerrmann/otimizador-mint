@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.7"
+VERSAO="1.8"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""

@@ -1,5 +1,9 @@
 # Novidades do Otimizador Mint
 
+## 1.8
+- Botão "Reiniciar agora" no Início: aplica de uma vez tudo o que não está valendo (e as mudanças da barra) e reinicia o PC, com 10 s para cancelar
+- O "Corrigir" do modo do processador e da desfragmentação automática agora funciona
+
 ## 1.7
 - Atualização pelo próprio app: procura versão nova ao abrir, mostra as novidades e se atualiza com um clique
 - O download é conferido (SHA-256) antes de instalar; se o site estiver fora do ar, usa o GitHub
