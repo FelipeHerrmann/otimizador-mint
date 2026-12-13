@@ -8,6 +8,8 @@
 {%- elif nome == "gear" -%}<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>
 {%- elif nome == "disk" -%}<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="11" r="4"/><path d="M8 18h.01"/>
 {%- elif nome == "shield" -%}<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>
+{%- elif nome == "chip" -%}<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>
+{%- elif nome == "wifi" -%}<path d="M2 9a15 15 0 0120 0M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0"/><circle cx="12" cy="19.5" r="1"/>
 {%- elif nome == "undo" -%}<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>
 {%- elif nome == "eye" -%}<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>
 {%- elif nome == "lock" -%}<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/>
@@ -80,7 +82,7 @@
   <section id="recursos" class="secao">
     <div class="container">
       <h2>Tudo o que ele faz</h2>
-      <p class="secao-sub">São 8 abas. Cada ajuste explica o que muda e pode ser ligado ou desligado.</p>
+      <p class="secao-sub">São 10 abas. Cada ajuste explica o que muda e pode ser ligado ou desligado.</p>
       <div class="grade">
         {% for ic, titulo, texto in recursos %}
         <article class="cartao">

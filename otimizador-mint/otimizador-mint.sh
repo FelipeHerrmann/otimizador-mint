@@ -14,7 +14,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.2"
+VERSAO="1.3"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
@@ -1005,12 +1005,22 @@ otim_lazytimeoff() {
 }
 
 # ---- Wi-Fi: sem economia de energia (o modo econômico causa picos de latência) ----
-WIFI_NM="/etc/NetworkManager/conf.d/99-otimizador-wifi.conf"
+# "zz": o NetworkManager lê conf.d em ordem alfabética e o último ganha. Com "99-" o
+# default-wifi-powersave-on.conf do Ubuntu era lido depois e religava a economia.
+WIFI_NM="/etc/NetworkManager/conf.d/zz-otimizador-wifi.conf"
+WIFI_NM_ANTIGO="/etc/NetworkManager/conf.d/99-otimizador-wifi.conf"
 WIFI_TLP="/etc/tlp.d/99-otimizador-wifi.conf"
 DNS_ESTADO="$BACKUP_DIR/dns-conexoes"
 DNS4="1.1.1.1 9.9.9.9"
 DNS6="2606:4700:4700::1111 2620:fe::fe"
 interfaces_wifi() { local d; for d in /sys/class/net/*/wireless; do [ -d "$d" ] && basename "$(dirname "$d")"; done; }
+otim_redeoff() {
+    [ -f "$REDE_FILE" ] || return 0
+    titulo "BBR desligado: controle de congestionamento padrão (cubic)"
+    root rm -f "$REDE_FILE" "$REDE_MOD"
+    root sysctl -w net.ipv4.tcp_congestion_control=cubic
+    root sysctl -w net.core.default_qdisc=fq_codel
+}
 otim_wifi() {
     titulo "Wi-Fi: desligando a economia de energia do adaptador (menos picos de latência)"
     local ifs i
@@ -1018,6 +1028,7 @@ otim_wifi() {
     [ -z "$ifs" ] && { log "  nenhum adaptador Wi-Fi: nada a fazer"; return 0; }
     # o iw (que desliga a economia na hora) não vem em toda instalação do Mint
     if ! command -v iw >/dev/null; then apt_update; instalar iw; fi
+    [ -f "$WIFI_NM_ANTIGO" ] && root rm -f "$WIFI_NM_ANTIGO"
     grava_root "$WIFI_NM" <<EOF
 # Gerado pelo $APP: 2 = economia de energia do Wi-Fi desligada
 [connection]
@@ -1038,9 +1049,9 @@ EOF
     log "  (gasta um pouco mais de bateria; a conexão fica mais estável e responde mais rápido)"
 }
 otim_wifioff() {
-    [ -f "$WIFI_NM" ] || [ -f "$WIFI_TLP" ] || return 0
+    [ -f "$WIFI_NM" ] || [ -f "$WIFI_NM_ANTIGO" ] || [ -f "$WIFI_TLP" ] || return 0
     titulo "Wi-Fi: economia de energia de volta ao padrão"
-    root rm -f "$WIFI_NM" "$WIFI_TLP"
+    root rm -f "$WIFI_NM" "$WIFI_NM_ANTIGO" "$WIFI_TLP"
     root nmcli general reload conf
     command -v iw >/dev/null || return 0
     local i; for i in $(interfaces_wifi); do root iw dev "$i" set power_save on; done
@@ -1048,7 +1059,7 @@ otim_wifioff() {
 
 # ---- DNS rápido (só nas conexões em uso agora; as outras redes continuam com o DNS delas) ----
 otim_dns() {
-    titulo "DNS rápido (Cloudflare 1.1.1.1 e Quad9 9.9.9.9) na conexão atual"
+    titulo "DNS rápido (${DNS_NOME:-Cloudflare 1.1.1.1 e Quad9 9.9.9.9}) na conexão atual"
     local linha uuid tipo dev nome feitas=""
     while IFS=: read -r uuid tipo dev; do
         case "$tipo" in 802-11-wireless|802-3-ethernet) ;; *) continue ;; esac
@@ -1062,7 +1073,7 @@ otim_dns() {
     if [ "$SIMULAR" -eq 0 ]; then
         { cat "$DNS_ESTADO" 2>/dev/null; printf '%s\n' $feitas; } | sort -u | grava_root "$DNS_ESTADO"
         sleep 2
-        log "  DNS em uso agora: $(resolvectl dns 2>/dev/null | grep -oE '1\.1\.1\.1|9\.9\.9\.9' | sort -u | tr '\n' ' ')"
+        log "  DNS em uso agora: $(resolvectl dns 2>/dev/null | grep -oE "$(echo $DNS4 | sed 's/\./\\./g; s/ /|/g')" | sort -u | tr '\n' ' ')"
     fi
 }
 otim_dnsoff() {
@@ -1152,6 +1163,309 @@ otim_cpubatoff() {
     titulo "Bateria: economia de energia de volta"
     root rm -f "$CPU_BAT"
     command -v tlp >/dev/null && root tlp start
+}
+
+# ======================= REGISTRO DE ATIVAÇÃO =======================
+# Guarda quando cada ajuste foi ligado (a janela mostra "ativo desde ...").
+# Formato: chave|data(epoch)|detalhe
+ATIVADOS="$LOG_DIR/ativados.txt"
+LIMPEZAS="apt cache journal flatpak temp kernels navegadores lixeira fraganalise desfrag trim"
+registrar_item() {   # registrar_item ITEM
+    [ "$SIMULAR" -eq 1 ] && return 0
+    local item="$1" chave detalhe="" apagar=""
+    case "$item" in
+        *=*) chave=${item%%=*}; detalhe=${item#*=} ;;
+        *) chave=$item ;;
+    esac
+    case "$chave" in
+        desfragsemanal|desfragmensal) detalhe=${chave#desfrag}; chave=desfragauto ;;
+        dnsusar) chave=dns; [ "$detalhe" = roteador ] && apagar=dns ;;
+        eth) chave="eth:${detalhe%%:*}"; detalhe=${detalhe#*:} ;;
+        redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|redeplusoff|cpufixooff)
+            apagar=${chave%off} ;;
+    esac
+    {
+        grep -v "^${apagar:-$chave}|" "$ATIVADOS" 2>/dev/null
+        [ -z "$apagar" ] && echo "$chave|$(date +%s)|$detalhe"
+    } >"$ATIVADOS.tmp" && mv "$ATIVADOS.tmp" "$ATIVADOS"
+}
+esquecer_ajustes() {   # depois do desfazer: mantém só as datas das limpezas
+    [ -f "$ATIVADOS" ] || return 0
+    local l chave
+    while IFS= read -r l; do
+        chave=${l%%|*}
+        case " $LIMPEZAS " in *" $chave "*) echo "$l" ;; esac
+    done <"$ATIVADOS" >"$ATIVADOS.tmp"
+    mv "$ATIVADOS.tmp" "$ATIVADOS"
+}
+
+# ======================= PROCESSADOR (governor, EPP, turbo) =======================
+CPU_FIXO_SERV="/etc/systemd/system/otimizador-governor.service"
+CPU_FIXO_TLP="/etc/tlp.d/99-zz-otimizador-governor.conf"
+CPU_DIR="/sys/devices/system/cpu"
+
+# traduz o modo para o que este processador aceita. Define G (governor), E (EPP) e T (turbo 1/0)
+cpu_valores() {
+    local disp; disp=" $(cat $CPU_DIR/cpu0/cpufreq/scaling_available_governors 2>/dev/null) "
+    case "$1" in
+        desempenho) G=performance; E=performance; T=1 ;;
+        equilibrado)
+            # intel_pstate/amd_pstate: "powersave" já é dinâmico; nos outros drivers, schedutil
+            case "$disp" in *" schedutil "*) G=schedutil ;; *" ondemand "*) G=ondemand ;; *) G=powersave ;; esac
+            E=balance_performance; T=1 ;;
+        economia) G=powersave; E=power; T=0 ;;
+        *) falhou "modo de processador desconhecido: $1"; return 1 ;;
+    esac
+    case "$disp" in *" $G "*) ;; *) G=$(awk '{print $1}' <<<"$disp") ;; esac
+}
+cpu_script() {   # comando de shell que aplica G/E/T em todos os núcleos
+    echo "for c in $CPU_DIR/cpu[0-9]*/cpufreq; do echo $G > \$c/scaling_governor; \
+[ -w \$c/energy_performance_preference ] && echo $E > \$c/energy_performance_preference; done 2>/dev/null; \
+[ -w $CPU_DIR/intel_pstate/no_turbo ] && echo $((1 - T)) > $CPU_DIR/intel_pstate/no_turbo; \
+[ -w $CPU_DIR/cpufreq/boost ] && echo $T > $CPU_DIR/cpufreq/boost; true"
+}
+cpu_modo() {   # aplica agora (vale até reiniciar ou até o TLP trocar tomada/bateria)
+    cpu_valores "$1" || return 1
+    titulo "Processador: modo $1 (governor $G, preferência $E, turbo $([ "$T" = 1 ] && echo ligado || echo desligado))"
+    root sh -c "$(cpu_script)"
+    cpu_mostrar
+}
+cpu_mostrar() {
+    [ "$SIMULAR" -eq 1 ] && return 0
+    local g e t=""
+    g=$(cat $CPU_DIR/cpu0/cpufreq/scaling_governor 2>/dev/null)
+    e=$(cat $CPU_DIR/cpu0/cpufreq/energy_performance_preference 2>/dev/null)
+    [ -r $CPU_DIR/intel_pstate/no_turbo ] && t=$([ "$(cat $CPU_DIR/intel_pstate/no_turbo)" = 0 ] && echo ligado || echo desligado)
+    log "  agora: governor $g${e:+, preferência $e}${t:+, turbo $t}"
+}
+cpu_fixo() {   # mantém o modo depois de reiniciar
+    cpu_valores "$1" || return 1
+    titulo "Processador: modo $1 fixo (vale também depois de reiniciar)"
+    if command -v tlp >/dev/null; then
+        # com TLP, é ele quem manda: o arquivo "zz" é lido por último e ganha dos outros
+        grava_root "$CPU_FIXO_TLP" <<EOF
+# Gerado pelo $APP: modo do processador "$1" na tomada e na bateria
+CPU_SCALING_GOVERNOR_ON_AC=$G
+CPU_SCALING_GOVERNOR_ON_BAT=$G
+CPU_ENERGY_PERF_POLICY_ON_AC=$E
+CPU_ENERGY_PERF_POLICY_ON_BAT=$E
+CPU_BOOST_ON_AC=$T
+CPU_BOOST_ON_BAT=$T
+EOF
+        root tlp start
+    else
+        grava_root "$CPU_FIXO_SERV" <<EOF
+[Unit]
+Description=Otimizador Mint - processador no modo $1
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c '$(cpu_script | sed 's/\$/$$/g')'
+
+[Install]
+WantedBy=multi-user.target
+EOF
+        root systemctl daemon-reload
+        root systemctl enable otimizador-governor.service
+    fi
+    root sh -c "$(cpu_script)"
+    cpu_mostrar
+}
+cpu_fixo_off() {
+    [ -f "$CPU_FIXO_TLP" ] || [ -f "$CPU_FIXO_SERV" ] || return 0
+    titulo "Processador: modo fixo desligado (volta ao padrão no próximo boot)"
+    if [ -f "$CPU_FIXO_TLP" ]; then root rm -f "$CPU_FIXO_TLP"; command -v tlp >/dev/null && root tlp start; fi
+    if [ -f "$CPU_FIXO_SERV" ]; then
+        root systemctl disable otimizador-governor.service
+        root rm -f "$CPU_FIXO_SERV"
+        root systemctl daemon-reload
+    fi
+}
+
+# ======================= PASTAS E APPS NA RAM =======================
+TMP_UNIT="/etc/systemd/system/tmp.mount"
+USUARIO_UID=$(id -u); USUARIO_GID=$(id -g)
+CACHE_UNIT="/etc/systemd/system/$(systemd-escape --path --suffix=mount "$HOME/.cache" 2>/dev/null)"
+APPS_RAM_LISTA="$LOG_DIR/apps-ram.txt"        # a janela grava aqui as pastas escolhidas
+APPS_RAM_AUTO="$HOME/.config/autostart/otimizador-apps-ram.desktop"
+
+ram_tmp() {
+    titulo "/tmp na RAM (tmpfs): temporários sem tocar no disco"
+    if findmnt -no FSTYPE /tmp 2>/dev/null | grep -q tmpfs; then log "  já está na RAM"; return 0; fi
+    [ -f /usr/share/systemd/tmp.mount ] || { falhou "tmp.mount não encontrado no systemd"; return 1; }
+    root cp /usr/share/systemd/tmp.mount "$TMP_UNIT"
+    root systemctl daemon-reload
+    root systemctl enable tmp.mount
+    log "  Vale no próximo boot (trocar agora apagaria arquivos abertos em /tmp)."
+    log "  Usa só a RAM que os temporários ocuparem, até no máximo metade dela."
+}
+ram_tmp_off() {
+    [ -f "$TMP_UNIT" ] || return 0
+    titulo "/tmp de volta ao disco (no próximo boot)"
+    root systemctl disable tmp.mount
+    root rm -f "$TMP_UNIT"
+    root systemctl daemon-reload
+}
+ram_cache() {
+    local tam="1536M"
+    [ "$PERFIL" = "4gb" ] && tam="512M"
+    titulo "Cache dos programas (~/.cache) na RAM, até $tam"
+    if findmnt -no FSTYPE "$HOME/.cache" 2>/dev/null | grep -q tmpfs; then log "  já está na RAM"; return 0; fi
+    grava_root "$CACHE_UNIT" <<EOF
+# Gerado pelo $APP: ~/.cache na RAM (é apagado a cada boot; os programas recriam)
+[Unit]
+Description=Otimizador Mint - cache do usuário na RAM
+
+[Mount]
+What=tmpfs
+Where=$HOME/.cache
+Type=tmpfs
+Options=rw,nosuid,nodev,size=$tam,mode=0700,uid=$USUARIO_UID,gid=$USUARIO_GID
+
+[Install]
+WantedBy=local-fs.target
+EOF
+    root systemctl daemon-reload
+    root systemctl enable "$(basename "$CACHE_UNIT")"
+    log "  Vale no próximo boot. Navegadores, miniaturas e afins passam a usar a RAM para cache."
+    log "  O cache começa vazio a cada boot (os primeiros acessos refazem o que precisarem)."
+}
+ram_cache_off() {
+    [ -f "$CACHE_UNIT" ] || return 0
+    titulo "Cache dos programas de volta ao disco (no próximo boot)"
+    root systemctl disable "$(basename "$CACHE_UNIT")"
+    root rm -f "$CACHE_UNIT"
+    root systemctl daemon-reload
+}
+ram_apps() {
+    titulo "Apps pré-carregados na RAM (vmtouch)"
+    [ -s "$APPS_RAM_LISTA" ] || { falhou "nenhum app escolhido"; return 1; }
+    command -v vmtouch >/dev/null || { apt_update; instalar vmtouch; }
+    local pastas=() p
+    while IFS= read -r p; do
+        case "$p" in *" "*|"") continue ;; esac
+        [ -d "$p" ] && pastas+=("$p")
+    done <"$APPS_RAM_LISTA"
+    [ ${#pastas[@]} -gt 0 ] || { falhou "as pastas escolhidas não existem mais"; return 1; }
+    mkdir -p "$(dirname "$APPS_RAM_AUTO")"
+    if [ "$SIMULAR" -eq 1 ]; then
+        log "  [simulação] criaria $APPS_RAM_AUTO e carregaria: ${pastas[*]}"; return 0
+    fi
+    cat >"$APPS_RAM_AUTO" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Otimizador Mint: apps na RAM
+Comment=Carrega os apps escolhidos na memória, 45 s depois do login, com prioridade mínima
+Exec=sh -c "sleep 45; nice -n 19 ionice -c 3 vmtouch -tqf ${pastas[*]}"
+X-GNOME-Autostart-enabled=true
+Hidden=false
+NoDisplay=true
+EOF
+    log "  carregando agora (com prioridade mínima):"
+    local saida_v
+    saida_v=$(nice -n 19 ionice -c 3 vmtouch -tf "${pastas[@]}" 2>&1)
+    echo "$saida_v" >>"$LOG"
+    grep -E 'Touched Pages|Elapsed' <<<"$saida_v" | sed 's/^ */  /'
+    log "  A cada login eles são carregados de novo, 45 s depois de entrar."
+    log "  É o cache do Linux: se a RAM ficar apertada, o sistema libera sozinho."
+}
+ram_apps_off() {
+    [ -f "$APPS_RAM_AUTO" ] || return 0
+    titulo "Apps na RAM: desligado"
+    run rm -f "$APPS_RAM_AUTO"
+}
+
+# ======================= REDE: pacotes, DNS e placa de rede =======================
+PACOTES_FILE="/etc/sysctl.d/99-zz-otimizador-pacotes.conf"
+PACOTES_ANTES="$BACKUP_DIR/pacotes-antes.conf"
+PACOTES_CHAVES="net.ipv4.tcp_fastopen net.ipv4.tcp_mtu_probing net.ipv4.tcp_slow_start_after_idle net.core.rmem_max net.core.wmem_max net.ipv4.tcp_rmem net.ipv4.tcp_wmem net.core.netdev_max_backlog"
+ETH_ESTADO="$BACKUP_DIR/eth-forcado"
+
+rede_pacotes() {
+    titulo "Ajustes de pacotes TCP (abertura rápida, MTU automático, buffers maiores)"
+    if [ ! -f "$PACOTES_ANTES" ] && [ "$SIMULAR" -eq 0 ]; then
+        local k; for k in $PACOTES_CHAVES; do echo "$k=$(sysctl -n "$k" 2>/dev/null)"; done | grava_root "$PACOTES_ANTES"
+    fi
+    grava_root "$PACOTES_FILE" <<EOF
+# Gerado pelo $APP
+# TCP Fast Open: reconexões aos mesmos sites mandam dados já no primeiro pacote
+net.ipv4.tcp_fastopen=3
+# descobre o tamanho máximo de pacote do caminho sozinho (evita travadas em VPN/PPPoE)
+net.ipv4.tcp_mtu_probing=1
+# não volta à "partida lenta" depois de uma pausa (streaming e jogos respondem melhor)
+net.ipv4.tcp_slow_start_after_idle=0
+# buffers maiores: downloads rápidos aproveitam melhor a banda
+net.core.rmem_max=16777216
+net.core.wmem_max=16777216
+net.ipv4.tcp_rmem=4096 131072 16777216
+net.ipv4.tcp_wmem=4096 65536 16777216
+net.core.netdev_max_backlog=4096
+EOF
+    root sysctl -p "$PACOTES_FILE"
+}
+rede_pacotes_off() {
+    [ -f "$PACOTES_FILE" ] || return 0
+    titulo "Ajustes de pacotes TCP: de volta ao padrão"
+    root rm -f "$PACOTES_FILE"
+    if [ -f "$PACOTES_ANTES" ]; then
+        local l
+        while IFS= read -r l; do [ -n "${l#*=}" ] && root sysctl -w "$l"; done <"$PACOTES_ANTES"
+        root rm -f "$PACOTES_ANTES"
+    fi
+}
+dns_usar() {   # dns_usar IP-principal  (escolhido pelo teste de latência da janela)
+    case "$1" in
+        1.1.1.1) DNS_NOME="Cloudflare"; DNS4="1.1.1.1 1.0.0.1"; DNS6="2606:4700:4700::1111 2606:4700:4700::1001" ;;
+        8.8.8.8) DNS_NOME="Google"; DNS4="8.8.8.8 8.8.4.4"; DNS6="2001:4860:4860::8888 2001:4860:4860::8844" ;;
+        9.9.9.9) DNS_NOME="Quad9"; DNS4="9.9.9.9 149.112.112.112"; DNS6="2620:fe::fe 2620:fe::9" ;;
+        208.67.222.222) DNS_NOME="OpenDNS"; DNS4="208.67.222.222 208.67.220.220"; DNS6="2620:119:35::35 2620:119:53::53" ;;
+        94.140.14.14) DNS_NOME="AdGuard"; DNS4="94.140.14.14 94.140.15.15"; DNS6="2a10:50c0::ad1:ff 2a10:50c0::ad2:ff" ;;
+        roteador) otim_dnsoff; return ;;
+        *) falhou "DNS desconhecido: $1"; return 1 ;;
+    esac
+    DNS_NOME="$DNS_NOME: ${DNS4// / e }"
+    otim_dns
+}
+rede_eth() {   # rede_eth IFACE:auto | IFACE:VELOCIDADE:full|half
+    local ifc=${1%%:*} resto=${1#*:} vel dup uuid tipo dev nomeif
+    [ -d "/sys/class/net/$ifc" ] || { falhou "placa $ifc não encontrada"; return 1; }
+    command -v ethtool >/dev/null || { apt_update; instalar ethtool; }
+    if [ "$resto" = auto ]; then
+        titulo "Placa $ifc: negociação automática de velocidade e duplex (recomendado)"
+        root ethtool -s "$ifc" autoneg on
+    else
+        vel=${resto%%:*}; dup=${resto#*:}
+        case "$dup" in full|half) ;; *) falhou "duplex inválido: $dup"; return 1 ;; esac
+        titulo "Placa $ifc: fixando $vel Mb/s, $dup duplex (sem negociação)"
+        aviso "Se o roteador/switch não estiver no mesmo modo, a conexão fica lenta ou cai. Volte para automático se notar isso."
+        root ethtool -s "$ifc" speed "$vel" duplex "$dup" autoneg off
+    fi
+    # grava na conexão do NetworkManager, para valer depois de reiniciar
+    while IFS=: read -r uuid tipo dev; do
+        [ "$tipo" = 802-3-ethernet ] || continue
+        nomeif=$(nmcli -g connection.interface-name con show "$uuid" 2>/dev/null)
+        [ "$dev" = "$ifc" ] || [ "$nomeif" = "$ifc" ] || [ -z "$nomeif" ] || continue
+        if [ "$resto" = auto ]; then
+            root nmcli con mod "$uuid" 802-3-ethernet.auto-negotiate yes 802-3-ethernet.speed 0 802-3-ethernet.duplex ""
+        else
+            root nmcli con mod "$uuid" 802-3-ethernet.auto-negotiate no 802-3-ethernet.speed "$vel" 802-3-ethernet.duplex "$dup"
+        fi
+        log "  salvo na conexão \"$(nmcli -g connection.id con show "$uuid" 2>/dev/null)\""
+    done < <(nmcli -t -f UUID,TYPE,DEVICE con show 2>/dev/null)
+    if [ "$SIMULAR" -eq 0 ]; then
+        if [ "$resto" = auto ]; then
+            [ -f "$ETH_ESTADO" ] && grep -vx "$ifc" "$ETH_ESTADO" | grava_root "$ETH_ESTADO"
+        else
+            { cat "$ETH_ESTADO" 2>/dev/null; echo "$ifc"; } | sort -u | grava_root "$ETH_ESTADO"
+        fi
+        sleep 2
+        log "  agora: $(cat "/sys/class/net/$ifc/speed" 2>/dev/null || echo ?) Mb/s, $(cat "/sys/class/net/$ifc/duplex" 2>/dev/null || echo ?) duplex (sem cabo aparece desconhecido)"
+    fi
+}
+rede_eth_reverter() {
+    [ -s "$ETH_ESTADO" ] || return 0
+    local i; while read -r i; do [ -n "$i" ] && rede_eth "$i:auto"; done < <(cat "$ETH_ESTADO")
 }
 
 otim_aptrapido() {
@@ -1246,6 +1560,13 @@ reverter() {
         run rm -f "$HOME/.config/systemd/user/otimizador-mint-limpeza.timer" "$HOME/.config/systemd/user/otimizador-mint-limpeza.service"
     fi
     [ -f "$DESFRAG_UNIT.timer" ] && disco_desfrag_auto_off
+    cpu_fixo_off
+    ram_tmp_off
+    ram_cache_off
+    ram_apps_off
+    rede_pacotes_off
+    rede_eth_reverter
+    esquecer_ajustes
     for svc in zramswap earlyoom preload tlp; do
         systemctl list-unit-files "$svc.service" >/dev/null 2>&1 && root systemctl disable --now "$svc"
     done
@@ -1335,7 +1656,7 @@ executar() {
     antes=$(espaco_livre_mb)
     log "$APP $VERSAO - $(date) - perfil $PERFIL - simulação=$SIMULAR"
     local precisa_root=0 i
-    for i in $escolhas; do case "$i" in cache|lixeira|navegadores|compositor|psdoff|firefox|firefoxoff) ;; lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;; psd) dpkg-query -W -f='${Status}' profile-sync-daemon 2>/dev/null | grep -q " installed$" || precisa_root=1 ;; *) precisa_root=1 ;; esac; done
+    for i in $escolhas; do case "$i" in cache|lixeira|navegadores|compositor|psdoff|firefox|firefoxoff) ;; lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;; psd) dpkg-query -W -f='${Status}' profile-sync-daemon 2>/dev/null | grep -q " installed$" || precisa_root=1 ;; appsram) command -v vmtouch >/dev/null || precisa_root=1 ;; appsramoff) ;; *) precisa_root=1 ;; esac; done
     if [ "$SIMULAR" -eq 0 ] && [ "$precisa_root" -eq 1 ] && [ -z "${SUDO_VIVO:-}" ]; then
         SUDO_VIVO=1
         [ "${SUDO[*]}" = "sudo" ] && echo "Digite sua senha (necessária para mexer no sistema):"
@@ -1349,6 +1670,7 @@ executar() {
     for item in $escolhas; do
         item=${item//\"/}
         n=$((n + 1)); echo "@@PROGRESSO $n $total $item"; ITEM_ATUAL="$item"
+        local falhas_antes=${#FALHAS[@]}
         case "$item" in
             atualizar) otim_atualizar ;;
             apt) limpa_apt ;;
@@ -1393,7 +1715,22 @@ executar() {
             trim) disco_trim ;;
             trimauto) disco_trim_auto ;;
             trimautooff) disco_trim_auto_off ;;
+            cpumodo=*) cpu_modo "${item#*=}" ;;
+            cpufixo=*) cpu_fixo "${item#*=}" ;;
+            cpufixooff) cpu_fixo_off ;;
+            tmpram) ram_tmp ;;
+            tmpramoff) ram_tmp_off ;;
+            cacheram) ram_cache ;;
+            cacheramoff) ram_cache_off ;;
+            appsram) ram_apps ;;
+            appsramoff) ram_apps_off ;;
+            redeoff) otim_redeoff ;;
+            redeplus) rede_pacotes ;;
+            redeplusoff) rede_pacotes_off ;;
+            dnsusar=*) dns_usar "${item#*=}" ;;
+            eth=*) rede_eth "${item#*=}" ;;
         esac
+        [ ${#FALHAS[@]} -eq "$falhas_antes" ] && registrar_item "$item"
     done
     depois=$(espaco_livre_mb)
     resumo_falhas

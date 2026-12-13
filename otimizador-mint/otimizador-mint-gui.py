@@ -499,15 +499,20 @@ NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinst
               "desfragsemanal": "Desfragmentação automática toda semana",
               "desfragmensal": "Desfragmentação automática todo mês",
               "desfragautooff": "Desligando a desfragmentação automática", "trim": "TRIM no SSD",
-              "trimauto": "Ligando o TRIM automático", "trimautooff": "Desligando o TRIM automático", "servicos": "Aplicando mudanças nos serviços",
+              "trimauto": "Ligando o TRIM automático", "trimautooff": "Desligando o TRIM automático",
+              "tmpram": "/tmp na RAM", "tmpramoff": "/tmp de volta ao disco",
+              "cacheram": "Cache dos programas na RAM", "cacheramoff": "Cache dos programas de volta ao disco",
+              "appsram": "Apps pré-carregados na RAM", "appsramoff": "Desligando os apps na RAM",
+              "redeplus": "Ajustes de pacotes TCP", "redeplusoff": "Pacotes TCP de volta ao padrão",
+              "redeoff": "BBR desligado", "cpufixooff": "Processador: modo fixo desligado", "servicos": "Aplicando mudanças nos serviços",
               "psd": "Levando o perfil do navegador para a RAM", "psdoff": "Devolvendo o perfil para o disco",
               "firefox": "Firefox: menos gravações no disco", "firefoxoff": "Firefox: voltando ao padrão",
               "wifioff": "Wi-Fi: economia de energia de volta", "dnsoff": "DNS de volta ao do roteador",
               "cpuoff": "Processador: modo padrão", "cpubatoff": "Bateria: economia de energia de volta",
               "cache": "Cache velho", "navegadores": "Compactar bancos dos navegadores"})
 # o que só vale depois de reiniciar (todo o resto já vale na hora)
-REINICIO = {"grub": "vale no próximo boot"}
-SEM_SENHA = {"cache", "lixeira", "navegadores", "compositor", "psdoff", "firefox", "firefoxoff"}
+REINICIO = {"grub": "vale no próximo boot", "tmpram": "vale no próximo boot", "cacheram": "vale no próximo boot"}
+SEM_SENHA = {"cache", "lixeira", "navegadores", "compositor", "psdoff", "firefox", "firefoxoff", "appsramoff"}
 
 
 def descricao(iid, perfil, sis):
@@ -693,7 +698,8 @@ def tag(texto):
            "reserva": "tag-opc", "antigo": "tag-pode", "aberto": "tag-opc", "maior ganho no HD": "tag-pode",
            "desativada": "tag-opc", "vale no próximo boot": "tag-opc", "HD": "tag-opc", "SSD": "tag-opc",
            "ótimo": "tag-pode", "um pouco fragmentado": "tag-imp", "fragmentado": "tag-lento",
-           "recomendado": "tag-pode"}.get(texto, "tag-lento")
+           "recomendado": "tag-pode", "mais rápido": "tag-pode",
+           "instável": "tag-imp", "sem resposta": "tag-lento"}.get(texto, "tag-lento")
     t = rotulo(texto, "tag", cls)
     t.set_valign(Gtk.Align.CENTER)
     return t
@@ -867,6 +873,498 @@ def na_tomada():
     return not glob.glob("/sys/class/power_supply/BAT*")   # desktop sem bateria: sempre na tomada
 
 
+# ================================================================ estado real dos ajustes
+# Cada detector devolve (agora, configurado, detalhe):
+#   agora       = o efeito está valendo neste momento
+#   configurado = o otimizador deixou ligado (vale nos próximos boots)
+ATIVADOS = os.path.join(LOG_DIR, "ativados.txt")
+SYSCTL_FILE = "/etc/sysctl.d/99-zz-otimizador-mint.conf"
+REDE_FILE = "/etc/sysctl.d/99-zz-otimizador-rede.conf"
+PACOTES_FILE = "/etc/sysctl.d/99-zz-otimizador-pacotes.conf"
+APT_FILE = "/etc/apt/apt.conf.d/99-otimizador-mint"
+UDEV_FILE = "/etc/udev/rules.d/60-otimizador-iosched.rules"
+WIFI_NM = "/etc/NetworkManager/conf.d/zz-otimizador-wifi.conf"
+WIFI_NM_ANTIGO = "/etc/NetworkManager/conf.d/99-otimizador-wifi.conf"
+CPU_TLP = "/etc/tlp.d/99-otimizador-cpu.conf"
+CPU_SERV = "/etc/systemd/system/otimizador-cpu.service"
+CPU_BAT = "/etc/tlp.d/99-otimizador-bateria-desempenho.conf"
+CPU_FIXO_TLP = "/etc/tlp.d/99-zz-otimizador-governor.conf"
+CPU_FIXO_SERV = "/etc/systemd/system/otimizador-governor.service"
+TMP_UNIT = "/etc/systemd/system/tmp.mount"
+APPS_RAM_AUTO = os.path.join(CASA, ".config/autostart/otimizador-apps-ram.desktop")
+APPS_RAM_LISTA = os.path.join(LOG_DIR, "apps-ram.txt")
+BACKUPS = "/var/backups/otimizador-mint"
+LIMPEZAS = {"apt", "cache", "journal", "flatpak", "temp", "kernels", "navegadores", "lixeira"}
+
+
+def cache_unit():
+    nome = sh("systemd-escape", "--path", "--suffix=mount", os.path.join(CASA, ".cache")).strip()
+    return f"/etc/systemd/system/{nome}" if nome else ""
+
+
+def ler_arq(caminho, padrao=""):
+    try:
+        with open(caminho) as f:
+            return f.read().strip()
+    except OSError:
+        return padrao
+
+
+def ler_sysctl(chave):
+    return ler_arq("/proc/sys/" + chave.replace(".", "/"))
+
+
+def fmt_data(epoch):
+    return time.strftime("%d/%m às %H:%M", time.localtime(epoch))
+
+
+def ler_ativados():
+    """{chave: (data, detalhe)} gravado pelo script a cada ajuste aplicado."""
+    res = {}
+    for linha in ler_arq(ATIVADOS).splitlines():
+        p = linha.split("|", 2)
+        if len(p) == 3 and p[1].isdigit():
+            res[p[0]] = (int(p[1]), p[2])
+    return res
+
+
+def servico(unidade):
+    ativo = sh("systemctl", "is-active", unidade).strip() == "active"
+    ligado = sh("systemctl", "is-enabled", unidade).strip() in ("enabled", "enabled-runtime", "static", "generated")
+    return ativo, ligado
+
+
+def tipo_montagem(ponto):
+    return sh("findmnt", "-no", "FSTYPE", ponto).strip()
+
+
+def interfaces_wifi():
+    return [n for n in os.listdir("/sys/class/net") if os.path.isdir(f"/sys/class/net/{n}/wireless")]
+
+
+def conexoes_ativas():
+    """[(uuid, tipo, dispositivo)] das conexões Wi-Fi/cabo ligadas."""
+    res = []
+    for linha in sh("nmcli", "-t", "-f", "UUID,TYPE,DEVICE", "con", "show", "--active").splitlines():
+        p = linha.split(":")
+        if len(p) >= 3 and p[1] in ("802-11-wireless", "802-3-ethernet"):
+            res.append((p[0], p[1], p[2]))
+    return res
+
+
+def dns_em_uso():
+    """{dispositivo: [servidores]} segundo o systemd-resolved."""
+    res = {}
+    for linha in sh("resolvectl", "dns").splitlines():
+        m = re.match(r"Link \d+ \(([^)]+)\):\s*(.*)", linha)
+        if m and m.group(2).strip():
+            res[m.group(1)] = m.group(2).split()
+    return res
+
+
+def estado_ajustes(perfil, sis):
+    e = {}
+    sw, pr = ler_sysctl("vm.swappiness"), ler_sysctl("vm.vfs_cache_pressure")
+    conf = os.path.exists(SYSCTL_FILE)
+    e["memoria"] = (conf and sw in ("100", "180"), conf, f"swappiness {sw}, vfs_cache_pressure {pr}")
+    z = ler_zram()
+    ativo, ligado = servico("zramswap")
+    e["zram"] = (sis.get("zram", False) or bool(z), ligado,
+                 f"{humano(z[0])} comprimidos em {humano(z[1])} de RAM" if z else "")
+    for s in ("earlyoom", "preload", "tlp"):
+        a, l = servico(s)
+        e[s] = (a, l, "serviço rodando" if a else "")
+    if sis.get("hd"):
+        disco = sh("lsblk", "-no", "PKNAME", sh("findmnt", "-no", "SOURCE", "/").strip()).split()
+        agend = ler_arq(f"/sys/block/{disco[0]}/queue/scheduler") if disco else ""
+        e["disco"] = ("[bfq]" in agend, os.path.exists(UDEV_FILE), f"agendador: {agend}")
+    else:
+        a, l = servico("fstrim.timer")
+        e["disco"] = (l, l, "TRIM semanal ligado" if l else "")
+    lazy = "lazytime" in sh("findmnt", "-no", "OPTIONS", "/")
+    e["lazytime"] = (lazy, lazy, "/ montado com lazytime" if lazy else "")
+    comp = sh("xfconf-query", "-c", "xfwm4", "-p", "/general/use_compositing").strip()
+    e["compositor"] = (comp == "false", comp == "false", "efeitos do xfwm4 desligados" if comp == "false" else "")
+    grub = re.search(r"^GRUB_TIMEOUT=(\S+)", ler_arq("/etc/default/grub"), re.M)
+    g = grub.group(1).strip('"') if grub else "?"
+    rapido = g.isdigit() and int(g) <= 2
+    e["grub"] = (rapido, rapido, f"espera de {g} s no menu de boot")
+    cc, qd = ler_sysctl("net.ipv4.tcp_congestion_control"), ler_sysctl("net.core.default_qdisc")
+    e["rede"] = (cc == "bbr", os.path.exists(REDE_FILE), f"controle {cc}, fila {qd}")
+    fo = ler_sysctl("net.ipv4.tcp_fastopen")
+    e["redeplus"] = (fo == "3" and ler_sysctl("net.ipv4.tcp_mtu_probing") == "1", os.path.exists(PACOTES_FILE),
+                     f"fast open {fo}, MTU automático {ler_sysctl('net.ipv4.tcp_mtu_probing')}")
+    ps = [sh("iw", "dev", i, "get", "power_save").strip().split(":")[-1].strip() for i in interfaces_wifi()]
+    e["wifi"] = (bool(ps) and all(x == "off" for x in ps), os.path.exists(WIFI_NM) or os.path.exists(WIFI_NM_ANTIGO),
+                 "economia de energia: " + ("desligada" if ps and all(x == "off" for x in ps) else "ligada"))
+    dns_manual, servs = False, []
+    usados = dns_em_uso()
+    for uuid, _t, dev in conexoes_ativas():
+        if sh("nmcli", "-g", "ipv4.ignore-auto-dns", "con", "show", uuid).strip() == "yes":
+            dns_manual = True
+        servs += usados.get(dev, [])
+    e["dns"] = (dns_manual, dns_manual, "em uso: " + ", ".join(dict.fromkeys(s for s in servs if ":" not in s))
+                if servs else "")
+    e["aptrapido"] = (os.path.exists(APT_FILE),) * 2 + ("",)
+    cpu = cpu_estado()
+    tem_cpu = os.path.exists(CPU_TLP) or os.path.exists(CPU_SERV)
+    e["cpu"] = (tem_cpu, tem_cpu, f"agora: {cpu['gov']}" + (f", {cpu['epp']}" if cpu["epp"] else "")
+                + ("" if na_tomada() else " (na bateria fica econômico)"))
+    e["cpubat"] = (os.path.exists(CPU_BAT),) * 2 + ("",)
+    fixo = os.path.exists(CPU_FIXO_TLP) or os.path.exists(CPU_FIXO_SERV)
+    e["cpufixo"] = (fixo, fixo, "")
+    psd = psd_ligado()
+    e["psd"] = (psd, psd, "")
+    ff = firefox_ajustado()
+    e["firefox"] = (ff, ff, "")
+    apps = bool(shutil.which("btop")) and bool(shutil.which("bleachbit"))
+    e["apps"] = (apps, apps, "btop e BleachBit instalados" if apps else "")
+    tmp_agora = tipo_montagem("/tmp") == "tmpfs"
+    e["tmpram"] = (tmp_agora, os.path.exists(TMP_UNIT), "/tmp em tmpfs" if tmp_agora else "")
+    cu = cache_unit()
+    cache_agora = tipo_montagem(os.path.join(CASA, ".cache")) == "tmpfs"
+    e["cacheram"] = (cache_agora, bool(cu) and os.path.exists(cu), "~/.cache em tmpfs" if cache_agora else "")
+    e["appsram"] = (os.path.exists(APPS_RAM_AUTO),) * 2 + ("",)
+    freq, _ult = desfrag_auto()
+    e["desfragauto"] = (bool(freq), bool(freq), {"weekly": "toda semana", "monthly": "todo mês"}.get(freq, ""))
+    a, l = servico("fstrim.timer")
+    e["trimauto"] = (l, l, "")
+    return e
+
+
+# quando não há registro (ajuste feito antes da versão 1.3), a data vem do arquivo que ele criou
+ARQ_DO_AJUSTE = {
+    "memoria": [SYSCTL_FILE], "rede": [REDE_FILE], "redeplus": [PACOTES_FILE], "aptrapido": [APT_FILE],
+    "cpu": [CPU_TLP, CPU_SERV], "cpubat": [CPU_BAT], "cpufixo": [CPU_FIXO_TLP, CPU_FIXO_SERV],
+    "zram": ["/etc/default/zramswap"], "earlyoom": ["/etc/default/earlyoom"],
+    "disco": [UDEV_FILE], "tmpram": [TMP_UNIT], "appsram": [APPS_RAM_AUTO], "wifi": [WIFI_NM, WIFI_NM_ANTIGO],
+    "lazytime": [os.path.join(BACKUPS, "lazytime-pontos")], "dns": [os.path.join(BACKUPS, "dns-conexoes")],
+    "desfragauto": [DESFRAG_TIMER],
+}
+
+
+def data_ativacao(chave, ativados):
+    if chave in ativados:
+        return ativados[chave][0]
+    for arq in ARQ_DO_AJUSTE.get(chave, []):
+        try:
+            return int(os.path.getmtime(arq))
+        except OSError:
+            pass
+    return None
+
+
+VERDE, AMARELO, CINZA = "#6fdc8c", "#f0c060", "#9a9a9a"
+SO_NO_BOOT = {"grub", "tmpram", "cacheram"}     # só passam a valer depois de reiniciar
+
+
+def texto_status(chave, estado, ativados):
+    """Linha de status (com cores, em markup) mostrada embaixo de cada ajuste."""
+    if chave in LIMPEZAS:
+        if chave in ativados:
+            return f'<span foreground="{CINZA}">Última vez: {fmt_data(ativados[chave][0])}</span>'
+        return f'<span foreground="{CINZA}">Ainda não rodou por aqui</span>'
+    if estado is None:
+        return ""
+    agora, conf, det = estado
+    det = GLib.markup_escape_text(det) if det else ""
+    quando = data_ativacao(chave, ativados)
+    desde = f" desde {fmt_data(quando)}" if quando and conf else ""
+    if agora and conf:
+        return f'<span foreground="{VERDE}">● Ativo agora{desde}</span>' + (f" · {det}" if det else "")
+    if conf and chave in SO_NO_BOOT:
+        return f'<span foreground="{AMARELO}">◐ Configurado{desde}: vale depois de reiniciar</span>'
+    if conf:
+        return (f'<span foreground="{AMARELO}">⚠ Configurado{desde}, mas não está valendo agora. '
+                f'Aplique de novo</span>' + (f" · {det}" if det else ""))
+    if agora:
+        return f'<span foreground="{AMARELO}">◐ Desligado: some depois de reiniciar</span>' + (f" · {det}" if det else "")
+    return f'<span foreground="{CINZA}">○ Inativo</span>' + (f" · {det}" if det else "")
+
+
+# ================================================================ processador
+CPU_DIR = "/sys/devices/system/cpu"
+MODOS_CPU = [
+    ("desempenho", "Desempenho máximo",
+     "Frequência sobe na hora e o turbo fica livre. Programas, compilação e jogos respondem mais rápido; "
+     "esquenta mais e, no notebook, gasta mais bateria."),
+    ("equilibrado", "Equilibrado",
+     "O padrão bom para o dia a dia: acelera quando precisa e desacelera parado. Turbo ligado."),
+    ("economia", "Economia",
+     "Prefere frequências baixas e desliga o turbo. Mais silencioso, frio e com bateria durando mais."),
+]
+
+
+def cpu_estado():
+    base = f"{CPU_DIR}/cpu0/cpufreq"
+    turbo = ""
+    if os.path.exists(f"{CPU_DIR}/intel_pstate/no_turbo"):
+        turbo = "ligado" if ler_arq(f"{CPU_DIR}/intel_pstate/no_turbo") == "0" else "desligado"
+    elif os.path.exists(f"{CPU_DIR}/cpufreq/boost"):
+        turbo = "ligado" if ler_arq(f"{CPU_DIR}/cpufreq/boost") == "1" else "desligado"
+    freqs = []
+    for f in glob.glob(f"{CPU_DIR}/cpu[0-9]*/cpufreq/scaling_cur_freq"):
+        try:
+            freqs.append(int(ler_arq(f)))
+        except ValueError:
+            pass
+    modelo = ""
+    for linha in ler_arq("/proc/cpuinfo").splitlines():
+        if linha.startswith("model name"):
+            modelo = re.sub(r"\(R\)|\(TM\)|CPU|@.*", "", linha.split(":", 1)[1]).split()
+            modelo = " ".join(modelo)
+            break
+    return {
+        "driver": ler_arq(f"{base}/scaling_driver"), "gov": ler_arq(f"{base}/scaling_governor"),
+        "govs": ler_arq(f"{base}/scaling_available_governors").split(),
+        "epp": ler_arq(f"{base}/energy_performance_preference"), "turbo": turbo,
+        "mhz": sum(freqs) // len(freqs) // 1000 if freqs else 0, "nucleos": NCPU, "modelo": modelo,
+        "max_mhz": int(ler_arq(f"{base}/cpuinfo_max_freq", "0") or 0) // 1000,
+    }
+
+
+def cpu_esperado(modo, govs):
+    """O mesmo cálculo do script: (governor, EPP, turbo)."""
+    if modo == "desempenho":
+        g, e, t = "performance", "performance", "ligado"
+    elif modo == "equilibrado":
+        g = "schedutil" if "schedutil" in govs else "ondemand" if "ondemand" in govs else "powersave"
+        e, t = "balance_performance", "ligado"
+    else:
+        g, e, t = "powersave", "power", "desligado"
+    if govs and g not in govs:
+        g = govs[0]
+    return g, e, t
+
+
+def cpu_modo_atual(c):
+    for modo, *_ in MODOS_CPU:
+        g, e, t = cpu_esperado(modo, c["govs"])
+        if c["gov"] == g and (not c["epp"] or c["epp"] == e) and (not c["turbo"] or c["turbo"] == t):
+            return modo
+    return None
+
+
+# ================================================================ apps na RAM
+APPS_CONHECIDOS = [
+    ("Firefox", "firefox", "/usr/lib/firefox"), ("Thunderbird", "thunderbird", "/usr/lib/thunderbird"),
+    ("Google Chrome", "google-chrome", "/opt/google/chrome"), ("Chromium", "chromium", "/usr/lib/chromium"),
+    ("Brave", "brave-browser", "/opt/brave.com/brave"), ("Microsoft Edge", "microsoft-edge", "/opt/microsoft/msedge"),
+    ("VS Code", "com.visualstudio.code", "/usr/share/code"), ("LibreOffice", "libreoffice-main", "/usr/lib/libreoffice"),
+    ("GIMP", "gimp", "/usr/lib/gimp"), ("Inkscape", "inkscape", "/usr/lib/inkscape"),
+    ("Discord", "discord", "/usr/share/discord"), ("Spotify", "spotify-client", "/usr/share/spotify"),
+    ("Telegram", "telegram", "/opt/telegram"), ("OnlyOffice", "onlyoffice-desktopeditors", "/opt/onlyoffice"),
+    ("Steam", "steam", os.path.join(CASA, ".local/share/Steam/ubuntu12_64")),
+]
+
+
+def listar_apps_ram():
+    """Apps instalados que dá para pré-carregar: [(nome, ícone, pasta)]."""
+    apps = [(n, i, p) for n, i, p in APPS_CONHECIDOS if os.path.isdir(p) and " " not in p]
+    for base in ("/var/lib/flatpak/app", os.path.join(CASA, ".local/share/flatpak/app")):
+        for pasta in sorted(glob.glob(os.path.join(base, "*", "current", "active", "files"))):
+            app_id = pasta.split("/app/")[1].split("/")[0]
+            if " " not in pasta:
+                apps.append((app_id.split(".")[-1].replace("-", " ").title() + " (Flatpak)", app_id, pasta))
+    return apps
+
+
+def residencia(pasta):
+    """(tamanho em bytes, % que já está na RAM) usando o vmtouch, se existir."""
+    tam = tamanho_dir(pasta)
+    if not shutil.which("vmtouch"):
+        return tam, None
+    m = re.search(r"Resident Pages:.*?([\d.]+)%", sh("vmtouch", pasta))
+    return tam, float(m.group(1)) if m else None
+
+
+def apps_ram_escolhidos():
+    return set(l.strip() for l in ler_arq(APPS_RAM_LISTA).splitlines() if l.strip())
+
+
+# ================================================================ rede
+DNS_CANDIDATOS = [("Cloudflare", "1.1.1.1"), ("Google", "8.8.8.8"), ("Quad9", "9.9.9.9"),
+                  ("OpenDNS", "208.67.222.222"), ("AdGuard", "94.140.14.14")]
+DOMINIOS_TESTE = ["google.com", "youtube.com", "wikipedia.org", "github.com", "mercadolivre.com.br",
+                  "gov.br", "uol.com.br", "debian.org"]
+
+
+def placas_rede():
+    lista = []
+    conexoes = {}
+    for linha in sh("nmcli", "-t", "-f", "DEVICE,CONNECTION", "dev").splitlines():
+        p = linha.split(":", 1)
+        if len(p) == 2:
+            conexoes[p[0]] = p[1]
+    for n in sorted(os.listdir("/sys/class/net")):
+        base = f"/sys/class/net/{n}"
+        if n == "lo" or not os.path.exists(base + "/device"):
+            continue
+        d = {"nome": n, "wifi": os.path.isdir(base + "/wireless"), "estado": ler_arq(base + "/operstate"),
+             "mtu": ler_arq(base + "/mtu"), "conexao": conexoes.get(n, ""), "ip": ""}
+        m = re.search(r"inet (\S+)", sh("ip", "-4", "-o", "addr", "show", "dev", n))
+        d["ip"] = m.group(1).split("/")[0] if m else ""
+        if d["wifi"]:
+            link = sh("iw", "dev", n, "link")
+            for chave, rx in (("sinal", r"signal: (-?\d+) dBm"), ("taxa", r"[tr]x bitrate:\s*([\d.]+) MBit/s"),
+                              ("freq", r"freq: (\d+)")):
+                m = re.search(rx, link)
+                d[chave] = m.group(1) if m else ""
+            d["economia"] = sh("iw", "dev", n, "get", "power_save").strip().split(":")[-1].strip()
+        else:
+            eth = sh("ethtool", n)
+            d["cabo"] = "Link detected: yes" in eth
+            m = re.search(r"Speed: (\d+)Mb/s", eth)
+            d["velocidade"] = m.group(1) if m else ""
+            m = re.search(r"Duplex: (\w+)", eth)
+            d["duplex"] = m.group(1).lower() if m and m.group(1) != "Unknown!" else ""
+            m = re.search(r"Auto-negotiation: (\w+)", eth)
+            d["autoneg"] = m.group(1) if m else ""
+            bloco = re.search(r"Supported link modes:(.*?)\n\s*Supported pause", eth, re.S)
+            d["modos"] = re.findall(r"(\d+)baseT/(Half|Full)", bloco.group(1)) if bloco else []
+        lista.append(d)
+    return lista
+
+
+def gateway_padrao():
+    m = re.search(r"default via (\S+) dev (\S+)", sh("ip", "route", "show", "default"))
+    return (m.group(1), m.group(2)) if m else ("", "")
+
+
+def ping_stats(host, n=10):
+    out = sh("ping", "-n", "-q", "-c", str(n), "-i", "0.2", "-W", "2", host)
+    perda = re.search(r"([\d.]+)% packet loss", out)
+    rtt = re.search(r"= ([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+) ms", out)
+    return {"perda": float(perda.group(1)) if perda else 100.0,
+            "media": float(rtt.group(2)) if rtt else None, "variacao": float(rtt.group(4)) if rtt else None}
+
+
+def dns_roteador(dev):
+    for linha in sh("nmcli", "-g", "DHCP4.OPTION", "dev", "show", dev).replace(" | ", "\n").splitlines():
+        if "domain_name_servers" in linha:
+            return linha.split("=", 1)[1].split()[0].strip()
+    return ""
+
+
+def dns_tempo(ip):
+    """Mediana do tempo de resposta (ms) para os domínios de teste, e quantas falharam."""
+    tempos, falhas = [], 0
+    for dom in DOMINIOS_TESTE:
+        m = re.search(r"Query time: (\d+) msec",
+                      sh("dig", f"@{ip}", dom, "+tries=1", "+time=2", "+noall", "+stats"))
+        if m:
+            tempos.append(int(m.group(1)))
+        else:
+            falhas += 1
+    tempos.sort()
+    return (tempos[len(tempos) // 2] if tempos else None), falhas
+
+
+def mtu_caminho(host="1.1.1.1"):
+    for carga in (1472, 1464, 1452, 1440, 1420, 1400, 1372, 1300, 1200):
+        if " 0% packet loss" in sh("ping", "-n", "-q", "-M", "do", "-s", str(carga), "-c", "1", "-W", "2", host):
+            return carga + 28
+    return None
+
+
+def teste_velocidade():
+    """(download Mb/s, upload Mb/s) usando o speed.cloudflare.com."""
+    def mbps(bps):
+        try:
+            return float(bps) * 8 / 1_000_000
+        except ValueError:
+            return None
+    try:
+        down = subprocess.run(["curl", "-s", "-o", "/dev/null", "-w", "%{speed_download}", "--max-time", "20",
+                               "https://speed.cloudflare.com/__down?bytes=25000000"],
+                              capture_output=True, text=True, timeout=30).stdout
+        up = subprocess.run(["curl", "-s", "-o", "/dev/null", "-w", "%{speed_upload}", "--max-time", "20",
+                             "--data-binary", "@-", "https://speed.cloudflare.com/__up"],
+                            input=os.urandom(5_000_000), capture_output=True, timeout=30).stdout.decode()
+    except Exception:
+        return None, None
+    return mbps(down), mbps(up)
+
+
+def sinal_texto(dbm):
+    try:
+        v = int(dbm)
+    except (TypeError, ValueError):
+        return ""
+    if v >= -55:
+        return "ótimo"
+    if v >= -67:
+        return "bom"
+    if v >= -75:
+        return "fraco"
+    return "muito fraco"
+
+
+def nome_item(iid):
+    """Nome legível de um item, inclusive os que levam parâmetro (cpumodo=..., eth=...)."""
+    base, _, arg = iid.partition("=")
+    if base == "cpumodo":
+        return f"Processador: modo {arg}"
+    if base == "cpufixo":
+        return f"Processador: manter o modo {arg} ao reiniciar"
+    if base == "dnsusar":
+        nome = next((n for n, ip in DNS_CANDIDATOS if ip == arg), "do roteador" if arg == "roteador" else arg)
+        return f"DNS: usar {nome}"
+    if base == "eth":
+        ifc, _, modo = arg.partition(":")
+        if modo == "auto":
+            return f"Placa {ifc}: negociação automática"
+        vel, _, dup = modo.partition(":")
+        return f"Placa {ifc}: {vel} Mb/s {dup} duplex"
+    return NOMES.get(iid, iid)
+
+
+def conferir_item(item, est, cpu):
+    """Confere no sistema se o item aplicado ficou valendo: ("ok"|"reinicio"|"falha", texto) ou None."""
+    base, _, arg = item.partition("=")
+    if base == "cpumodo":
+        g, e, t = cpu_esperado(arg, cpu["govs"])
+        ok = cpu["gov"] == g and (not cpu["epp"] or cpu["epp"] == e)
+        return ("ok" if ok else "falha",
+                f"governor {cpu['gov']}" + (f", preferência {cpu['epp']}" if cpu["epp"] else "")
+                + (f", turbo {cpu['turbo']}" if cpu["turbo"] else ""))
+    if base == "eth":
+        ifc, _, modo = arg.partition(":")
+        eth = sh("ethtool", ifc)
+        auto = re.search(r"Auto-negotiation: (\w+)", eth)
+        auto = auto.group(1) if auto else "?"
+        ok = (modo == "auto") == (auto == "on")
+        sem_cabo = "Link detected: yes" not in eth
+        return ("ok" if ok else "falha",
+                f"negociação automática {auto}" + (" (sem cabo agora: vale quando conectar)" if sem_cabo else ""))
+    if base == "dnsusar":
+        chave, esperado = "dns", arg != "roteador"
+        if esperado:
+            agora, conf, det = est["dns"]
+            return ("ok", det) if arg in det else ("falha", det or "DNS não mudou")
+    elif base in ("desfragsemanal", "desfragmensal"):
+        chave, esperado = "desfragauto", True
+    elif base.endswith("off") and base[:-3] in est:
+        chave, esperado = base[:-3], False
+    elif base in est:
+        chave, esperado = base, True
+    else:
+        return None
+    agora, conf, det = est[chave]
+    if esperado:
+        if conf and agora:
+            return "ok", "ativo agora" + (f" ({det})" if det else "")
+        if conf and chave in SO_NO_BOOT:
+            return "reinicio", "configurado: vale depois de reiniciar"
+        return "falha", ("configurado, mas não está valendo" if conf else "não ficou ativo") + \
+            (f" ({det})" if det else "")
+    if not conf and not agora:
+        return "ok", "desligado"
+    if not conf:
+        return "reinicio", "desligado: o efeito some depois de reiniciar"
+    return "falha", "continua ligado"
+
+
 # ================================================================ janela
 class Janela(Gtk.ApplicationWindow):
     def __init__(self, app):
@@ -874,6 +1372,9 @@ class Janela(Gtk.ApplicationWindow):
         self.sis = detectar()
         self.perfil = "4gb" if self.sis["mem_total"] <= 6_000_000 else "8gb"
         self.switches, self.descs, self.passos = {}, {}, {}
+        self.status_lbl, self.sw_estado, self.estados = {}, {}, {}
+        self.lendo_estado = False
+        self.cpu_modo = None
         self.processo = None
         self.liberado = None
         self.voltar_aba = "otimizar"
@@ -903,6 +1404,8 @@ class Janela(Gtk.ApplicationWindow):
         self.abas.add_titled(self._pagina_servicos(), "servicos", "Serviços")
         self.abas.add_titled(self._pagina_espaco(), "espaco", "Espaço")
         self.abas.add_titled(self._pagina_disco(), "disco", "Disco")
+        self.abas.add_titled(self._pagina_cpuram(), "cpuram", "CPU/RAM")
+        self.abas.add_titled(self._pagina_rede(), "rede", "Rede")
         self.abas.add_titled(self._pagina_sistema(), "sistema", "Sistema")
         self.abas.connect("notify::visible-child-name", self._trocou_aba)
         self.add(self.abas)
@@ -935,6 +1438,10 @@ class Janela(Gtk.ApplicationWindow):
             self._ler_navegadores()
         if aba == "disco":
             self._ler_discos()
+        if aba == "cpuram":
+            self._ler_cpuram()
+        if aba == "rede":
+            self._ler_rede()
 
     # ================================================ ABA OTIMIZAR
     def _cartao(self, titulo, icone, barra=True):
@@ -1013,6 +1520,7 @@ class Janela(Gtk.ApplicationWindow):
                 continue
             sw = Gtk.Switch()
             row, d = linha_lista(icone, nome, "", sw, (REINICIO.get(iid, ""),))
+            self._status_label(iid, d)
             row.set_activatable(True)
             lista.add(row)
             self.switches[iid] = sw
@@ -1052,6 +1560,7 @@ class Janela(Gtk.ApplicationWindow):
         self.s_lixo.set_text("caches, logs e lixeira\n(só o velho é apagado)")
         threading.Thread(target=lambda: GLib.idle_add(self.v_lixo.set_text, humano(estimar_lixo())),
                          daemon=True).start()
+        self._atualizar_status()
 
     # ================================================ progresso (comum a todas as abas)
     def _pagina_progresso(self):
@@ -1066,6 +1575,9 @@ class Janela(Gtk.ApplicationWindow):
         self.p_atual = rotulo("", "passo-atual", wrap=True)
         textos.pack_start(self.p_titulo, False, False, 0)
         textos.pack_start(self.p_atual, False, False, 0)
+        self.p_confirma = rotulo("", "passo-atual", wrap=True)
+        self.p_confirma.set_no_show_all(True)
+        textos.pack_start(self.p_confirma, False, False, 0)
         topo.pack_start(self.p_icone, False, False, 0)
         topo.pack_start(self.p_img_ok, False, False, 0)
         topo.pack_start(textos, True, True, 0)
@@ -1103,7 +1615,7 @@ class Janela(Gtk.ApplicationWindow):
         pilha.add_named(Gtk.Spinner(active=True), "rodando")
         pilha.add_named(Gtk.Image.new_from_icon_name("emblem-ok-symbolic", Gtk.IconSize.BUTTON), "ok")
         caixa.pack_start(pilha, False, False, 0)
-        caixa.pack_start(rotulo(NOMES.get(iid, iid)), True, True, 0)
+        caixa.pack_start(rotulo(nome_item(iid)), True, True, 0)
         row = Gtk.ListBoxRow()
         row.add(caixa)
         self.p_passos.add(row)
@@ -1140,6 +1652,7 @@ class Janela(Gtk.ApplicationWindow):
         self.p_img_ok.hide()
         self.p_voltar.set_sensitive(False)
         self.p_reiniciar.hide()
+        self.p_confirma.hide()
         self.liberado = None
         self.falhas = []
         self.modo = modo
@@ -1184,7 +1697,7 @@ class Janela(Gtk.ApplicationWindow):
             if iid in self.passos:
                 self.passos[iid].set_visible_child_name("rodando")
             self.p_barra.set_fraction((int(n) - 1) / int(total))
-            self.p_atual.set_text(f"Passo {n} de {total}: {NOMES.get(iid, iid)}")
+            self.p_atual.set_text(f"Passo {n} de {total}: {nome_item(iid)}")
         elif linha.startswith("@@LIBERADO"):
             self.liberado = int(linha.split()[1])
         elif linha.startswith("@@FALHA"):
@@ -1228,7 +1741,7 @@ class Janela(Gtk.ApplicationWindow):
                     self.passos[item].add_named(img, "falhou")
                     self.passos[item].set_visible_child_name("falhou")
             self.p_barra.set_fraction(1)
-            nomes = sorted({NOMES.get(i, i) for i, _c in self.falhas})
+            nomes = sorted({nome_item(i) for i, _c in self.falhas})
             self.p_titulo.set_text("Concluído com problemas")
             self.p_atual.set_text("Não funcionou: " + ", ".join(nomes) + ". Abra “Ver detalhes” para ver o erro.")
             self.p_reiniciar.set_visible(self._precisa_reiniciar())
@@ -1236,6 +1749,8 @@ class Janela(Gtk.ApplicationWindow):
             self.p_titulo.set_text("Não foi possível concluir")
             if not self.p_atual.get_text() or self.p_atual.get_text().startswith(("Aguard", "Passo", "Simul")):
                 self.p_atual.set_text("Veja os detalhes abaixo.")
+        if self.modo == "executar" and codigo in (0, 2) and not SIMULAR:
+            self._confirmar_resultado()
         if self.modo == "desinstalar" and codigo in (0, 2) and not SIMULAR:
             self.desinstalado = True
             self.p_titulo.set_text("Otimizador Mint desinstalado" + ("" if ok else " (com avisos)"))
@@ -1273,6 +1788,10 @@ class Janela(Gtk.ApplicationWindow):
             self._ler_navegadores()
         if self.voltar_aba == "disco":
             self._ler_discos()
+        if self.voltar_aba == "cpuram":
+            self._ler_cpuram()
+        if self.voltar_aba == "rede":
+            self._ler_rede()
         self.abas.set_visible_child_name(self.voltar_aba)
 
     def _confirmar(self, titulo, texto):
@@ -2076,6 +2595,512 @@ class Janela(Gtk.ApplicationWindow):
             return
         self.iniciar(["trimauto" if sw.get_active() else "trimautooff"])
 
+    # ================================================ status dos ajustes (todas as abas)
+    def _status_label(self, chave, desc):
+        """Põe uma linha de status embaixo da descrição de um ajuste."""
+        st = rotulo("", "linha-sub", wrap=True, chars=60)
+        st.set_no_show_all(True)
+        desc.get_parent().pack_start(st, False, False, 0)
+        self.status_lbl.setdefault(chave, []).append(st)
+        return st
+
+    def _atualizar_status(self):
+        def trabalho():
+            est = estado_ajustes(self.perfil, detectar())
+            GLib.idle_add(self._mostrar_status, est, ler_ativados())
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _mostrar_status(self, est, ativados):
+        self.estados = est
+        for chave, labels in self.status_lbl.items():
+            texto = texto_status(chave, est.get(chave), ativados)
+            for lbl in labels:
+                lbl.set_markup(texto)
+                lbl.set_visible(bool(texto))
+        # interruptores das abas CPU/RAM e Rede mostram o estado real
+        self.lendo_estado = True
+        for chave, sw in self.sw_estado.items():
+            if chave in est:
+                sw.set_active(est[chave][1])
+        self.lendo_estado = False
+        return False
+
+    def _sw_ajuste(self, chave, ligar, desligar):
+        """Interruptor que liga/desliga um ajuste na hora (abas CPU/RAM e Rede)."""
+        sw = Gtk.Switch()
+        self.sw_estado[chave] = sw
+
+        def mudou(s, _p):
+            if not self.lendo_estado:
+                self.iniciar([ligar if s.get_active() else desligar])
+        sw.connect("notify::active", mudou)
+        return sw
+
+    def _confirmar_resultado(self):
+        itens = list(self.itens_rodando)
+
+        def trabalho():
+            est = estado_ajustes(self.perfil, detectar())
+            cpu = cpu_estado()
+            res = [(i, *r) for i in itens for r in [conferir_item(i, est, cpu)] if r]
+            GLib.idle_add(self._mostrar_confirmacao, res)
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _mostrar_confirmacao(self, res):
+        if not res:
+            return False
+        buf = self.p_texto.get_buffer()
+        buf.insert(buf.get_end_iter(), "\n==> Confirmação (lido de novo no sistema)\n")
+        simbolo = {"ok": "✔", "reinicio": "↻", "falha": "✘"}
+        icones = {"reinicio": "view-refresh-symbolic", "falha": "dialog-warning-symbolic"}
+        for item, sit, texto in res:
+            buf.insert(buf.get_end_iter(), f"  {simbolo[sit]} {nome_item(item)}: {texto}\n")
+            pilha = self.passos.get(item)
+            if pilha and sit in icones:
+                nome = "conf-" + sit
+                if not pilha.get_child_by_name(nome):
+                    img = Gtk.Image.new_from_icon_name(icones[sit], Gtk.IconSize.BUTTON)
+                    img.show()
+                    pilha.add_named(img, nome)
+                pilha.set_visible_child_name(nome)
+        ok = sum(1 for _i, s, _t in res if s == "ok")
+        reinicio = sum(1 for _i, s, _t in res if s == "reinicio")
+        falha = [nome_item(i) for i, s, _t in res if s == "falha"]
+        resumo = f"Confirmado no sistema: {ok} de {len(res)}."
+        if reinicio:
+            resumo += f" {reinicio} vale{'m' if reinicio > 1 else ''} depois de reiniciar."
+        if falha:
+            resumo += " Não confirmado: " + ", ".join(falha) + " (veja os detalhes)."
+            self.p_titulo.set_text("Pronto, mas nem tudo ficou valendo")
+            self.p_atual.set_text(self.p_atual.get_text().replace("Tudo certo. ", ""))
+        self.p_confirma.set_text(resumo)
+        self._atualizar_status()
+        self.p_confirma.show()
+        return False
+
+    # ================================================ ABA CPU/RAM
+    def _pagina_cpuram(self):
+        conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22)
+        conteudo.pack_start(rotulo("Processador", "secao"), False, False, 0)
+        lista = nova_lista()
+        row, self.cpu_desc = linha_lista("cpu-symbolic" if Gtk.IconTheme.get_default().has_icon("cpu-symbolic")
+                                         else "system-run-symbolic", "…", "")
+        self.cpu_titulo = row.get_child().get_children()[1].get_children()[0].get_children()[0]
+        lista.add(row)
+        conteudo.pack_start(lista, False, False, 0)
+
+        conteudo.pack_start(rotulo(
+            "O governor decide como a frequência do processador sobe e desce. A preferência de energia (EPP) diz "
+            "ao processador o quanto priorizar velocidade ou economia, e o turbo deixa ele passar da frequência "
+            "base por alguns segundos quando há carga. Trocar o modo vale na hora.", "intro", wrap=True),
+            False, False, 0)
+        modos = nova_lista()
+        self.cpu_botoes = {}
+        for modo, nome, texto in MODOS_CPU:
+            b = classe(Gtk.Button(label="Usar"), "flat")
+            b.connect("clicked", lambda _b, m=modo: self.iniciar([f"cpumodo={m}"]))
+            row, _d = linha_lista({"desempenho": "power-profile-performance-symbolic",
+                                   "equilibrado": "power-profile-balanced-symbolic",
+                                   "economia": "power-profile-power-saver-symbolic"}[modo]
+                                  if Gtk.IconTheme.get_default().has_icon("power-profile-balanced-symbolic")
+                                  else "preferences-system-symbolic", nome, texto, b)
+            self.cpu_botoes[modo] = (b, row)
+            modos.add(row)
+        sw = Gtk.Switch()
+        self.cpu_fixo_sw = sw
+        sw.connect("notify::active", self._mudou_cpu_fixo)
+        row, d = linha_lista("system-lock-screen-symbolic", "Manter o modo depois de reiniciar",
+                             "Sem isso, o modo escolhido vale até reiniciar (ou até o TLP trocar entre tomada "
+                             "e bateria). Ligado, o modo atual fica fixo na tomada e na bateria.", sw)
+        self._status_label("cpufixo", d)
+        modos.add(row)
+        conteudo.pack_start(modos, False, False, 0)
+
+        conteudo.pack_start(rotulo("Pastas na memória RAM", "secao"), False, False, 0)
+        conteudo.pack_start(rotulo(
+            "Ler e gravar na RAM é milhares de vezes mais rápido que num HD. Estas opções põem na RAM coisas que "
+            "são temporárias de qualquer jeito, então nada importante se perde. Elas valem a partir do próximo "
+            "boot, porque trocar com o sistema rodando apagaria arquivos abertos.", "intro", wrap=True),
+            False, False, 0)
+        ram = nova_lista()
+        row, d = linha_lista("folder-symbolic", "/tmp na RAM",
+                             "Temporários de instaladores, compactadores e programas deixam de gravar no disco. "
+                             "Usa só a RAM que ocuparem (no máximo metade dela) e somem ao desligar.",
+                             self._sw_ajuste("tmpram", "tmpram", "tmpramoff"), ("vale no próximo boot",))
+        self._status_label("tmpram", d)
+        ram.add(row)
+        row, self.cache_ram_desc = linha_lista(
+            "folder-download-symbolic", "Cache dos programas (~/.cache) na RAM", "",
+            self._sw_ajuste("cacheram", "cacheram", "cacheramoff"), ("vale no próximo boot",))
+        self._status_label("cacheram", self.cache_ram_desc)
+        ram.add(row)
+        conteudo.pack_start(ram, False, False, 0)
+
+        topo = Gtk.Box(spacing=10)
+        topo.pack_start(rotulo("Apps pré-carregados na RAM", "secao"), False, False, 0)
+        conteudo.pack_start(topo, False, False, 0)
+        conteudo.pack_start(rotulo(
+            "Marque os apps que você mais usa: os arquivos deles são lidos para a RAM logo depois do login, com "
+            "prioridade mínima. Quando você abrir, nada vem do disco, e eles abrem quase na hora. É o cache do "
+            "Linux, então se a memória apertar o sistema libera sozinho. Usa o vmtouch.", "intro", wrap=True),
+            False, False, 0)
+        self.apps_lista = nova_lista()
+        conteudo.pack_start(self.apps_lista, False, False, 0)
+        rodape = Gtk.Box(spacing=10)
+        self.apps_total = rotulo("", "intro")
+        rodape.pack_start(self.apps_total, False, False, 0)
+        b_off = classe(Gtk.Button(label="Desligar"), "flat")
+        b_off.connect("clicked", lambda *_: self.iniciar(["appsramoff"]))
+        b_on = classe(Gtk.Button(label="Carregar na RAM"), "botao-secundario")
+        b_on.connect("clicked", self._aplicar_apps_ram)
+        rodape.pack_end(b_on, False, False, 0)
+        rodape.pack_end(b_off, False, False, 0)
+        conteudo.pack_start(rodape, False, False, 0)
+        self.apps_status = rotulo("", "linha-sub", wrap=True)
+        self.status_lbl.setdefault("appsram", []).append(self.apps_status)
+        conteudo.pack_start(self.apps_status, False, False, 0)
+        conteudo.pack_start(rotulo("Também na RAM: o perfil do navegador (aba Navegador) e a memória comprimida "
+                                   "zram (aba Otimizar).", "intro", wrap=True), False, False, 0)
+        self.apps_checks = {}
+        return pagina_rolavel(conteudo)
+
+    def _ler_cpuram(self):
+        def trabalho():
+            cpu = cpu_estado()
+            apps = [(n, i, p, *residencia(p)) for n, i, p in listar_apps_ram()]
+            GLib.idle_add(self._mostrar_cpuram, cpu, apps, apps_ram_escolhidos(), ler_meminfo())
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _mostrar_cpuram(self, cpu, apps, escolhidos, mem):
+        self.cpu_titulo.set_text(f"{cpu['modelo'] or 'Processador'} · {cpu['nucleos']} núcleos")
+        partes = [f"governor {cpu['gov']}"]
+        if cpu["epp"]:
+            partes.append(f"preferência {cpu['epp']}")
+        if cpu["turbo"]:
+            partes.append(f"turbo {cpu['turbo']}")
+        partes.append(f"{cpu['mhz']} MHz agora" + (f" (máx. {cpu['max_mhz']})" if cpu["max_mhz"] else ""))
+        self.cpu_desc.set_text("Agora: " + " · ".join(partes) + f"\nDriver {cpu['driver']}. "
+                               + ("Na tomada." if na_tomada() else "Na bateria."))
+        atual = cpu_modo_atual(cpu)
+        self.cpu_modo = atual
+        for modo, (b, _row) in self.cpu_botoes.items():
+            b.set_label("Em uso" if modo == atual else "Usar")
+            b.set_sensitive(modo != atual)
+
+        tam = "512 MB" if self.perfil == "4gb" else "1,5 GB"
+        cache = tamanho_dir(os.path.join(CASA, ".cache"))
+        self.cache_ram_desc.set_text(
+            f"Navegadores, miniaturas e outros programas guardam cache na RAM (até {tam}). Hoje o ~/.cache tem "
+            f"{humano(cache)} no disco. Começa vazio a cada boot e os programas refazem o que precisarem.")
+
+        for row in self.apps_lista.get_children():
+            self.apps_lista.remove(row)
+        self.apps_checks = {}
+        if not apps:
+            self.apps_lista.add(linha_lista(None, "Nenhum app grande conhecido encontrado", "")[0])
+        for nome, icone, pasta, tam_b, pct in apps:
+            ck = Gtk.CheckButton(active=pasta in escolhidos)
+            ck.connect("toggled", lambda *_: self._somar_apps())
+            self.apps_checks[pasta] = (ck, tam_b)
+            sub = f"{pasta} · {humano(tam_b)}"
+            if pct is not None:
+                sub += f" · {pct:.0f}% já na RAM agora"
+            tema = Gtk.IconTheme.get_default()
+            self.apps_lista.add(linha_lista(icone if tema.has_icon(icone) else "application-x-executable",
+                                            nome, sub, ck)[0])
+        self.apps_lista.show_all()
+        self.mem_total = mem["MemTotal"] * 1024
+        self._somar_apps()
+        return False
+
+    def _somar_apps(self):
+        total = sum(t for ck, t in self.apps_checks.values() if ck.get_active())
+        pct = total / self.mem_total if getattr(self, "mem_total", 0) else 0
+        self.apps_total.set_text(f"Selecionado: {humano(total)} ({pct:.0%} da RAM)"
+                                 + ("  ·  muito para a sua RAM: escolha menos" if pct > 0.25 else ""))
+
+    def _aplicar_apps_ram(self, *_):
+        pastas = [p for p, (ck, _t) in self.apps_checks.items() if ck.get_active()]
+        if not pastas:
+            return
+        os.makedirs(LOG_DIR, exist_ok=True)
+        with open(APPS_RAM_LISTA, "w") as f:
+            f.write("\n".join(pastas) + "\n")
+        self.iniciar(["appsram"])
+
+    def _mudou_cpu_fixo(self, sw, _p):
+        if self.lendo_estado:
+            return
+        if sw.get_active():
+            self.iniciar([f"cpufixo={self.cpu_modo or 'equilibrado'}"])
+        else:
+            self.iniciar(["cpufixooff"])
+
+    # ================================================ ABA REDE
+    def _pagina_rede(self):
+        conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22)
+        conteudo.pack_start(rotulo("Sua conexão", "secao"), False, False, 0)
+        self.rede_placas = nova_lista()
+        conteudo.pack_start(self.rede_placas, False, False, 0)
+
+        topo = Gtk.Box(spacing=10)
+        topo.pack_start(rotulo("Análise", "secao"), False, False, 0)
+        self.rede_spin = Gtk.Spinner()
+        topo.pack_start(self.rede_spin, False, False, 0)
+        b = classe(Gtk.Button(label="Analisar agora"), "botao-secundario")
+        b.connect("clicked", self._analisar_rede)
+        self.rede_b_analisar = b
+        topo.pack_end(b, False, False, 0)
+        conteudo.pack_start(topo, False, False, 0)
+        conteudo.pack_start(rotulo(
+            "Mede o tempo de resposta (latência), a variação (jitter) e a perda de pacotes até o roteador e até a "
+            "internet, o maior pacote que passa sem ser quebrado (MTU) e testa 5 servidores de DNS mais o do "
+            "roteador, para achar o que responde mais rápido daqui.", "intro", wrap=True), False, False, 0)
+        self.rede_analise = nova_lista()
+        conteudo.pack_start(self.rede_analise, False, False, 0)
+
+        conteudo.pack_start(rotulo("DNS mais rápido", "secao"), False, False, 0)
+        conteudo.pack_start(rotulo(
+            "O DNS traduz nomes como google.com em endereços. Cada site novo que você abre espera essa resposta, "
+            "então um DNS lento atrasa o começo de toda página. O resultado é a mediana de 8 sites consultados.",
+            "intro", wrap=True), False, False, 0)
+        self.rede_dns = nova_lista()
+        self.rede_dns.add(linha_lista(None, "Clique em “Analisar agora” para testar", "")[0])
+        conteudo.pack_start(self.rede_dns, False, False, 0)
+
+        topo = Gtk.Box(spacing=10)
+        topo.pack_start(rotulo("Velocidade", "secao"), False, False, 0)
+        self.vel_spin = Gtk.Spinner()
+        topo.pack_start(self.vel_spin, False, False, 0)
+        b = classe(Gtk.Button(label="Testar velocidade"), "botao-secundario")
+        b.connect("clicked", self._testar_velocidade)
+        self.rede_b_vel = b
+        topo.pack_end(b, False, False, 0)
+        conteudo.pack_start(topo, False, False, 0)
+        self.rede_vel = rotulo("Baixa 25 MB e envia 5 MB para o speed.cloudflare.com. Gasta cerca de 30 MB do "
+                               "seu plano de dados.", "intro", wrap=True)
+        conteudo.pack_start(self.rede_vel, False, False, 0)
+
+        conteudo.pack_start(rotulo("Pacotes e fila", "secao"), False, False, 0)
+        ajustes = nova_lista()
+        for chave, liga, desliga, icone, nome, texto in (
+                ("rede", "rede", "redeoff", "network-transmit-receive-symbolic", "Controle de congestionamento BBR",
+                 "Decide quantos pacotes mandar sem esperar confirmação. O BBR mede a banda real em vez de esperar "
+                 "perder pacote: menos atraso em Wi-Fi e conexões ruins. Junto vai a fila fq, que reparte a banda "
+                 "entre as conexões."),
+                ("redeplus", "redeplus", "redeplusoff", "network-server-symbolic", "Ajustes de pacotes TCP",
+                 "Fast Open (reconexão manda dados já no 1º pacote), MTU automático (evita travadas em VPN e "
+                 "PPPoE), sem “partida lenta” depois de pausas e buffers de 16 MB para downloads rápidos."),
+                ("wifi", "wifi", "wifioff", "network-wireless-signal-excellent-symbolic", "Wi-Fi sem economia de energia",
+                 "O adaptador para de cochilar entre pacotes: some aquele pico de 100-200 ms no ping. "
+                 "Gasta um pouco mais de bateria.")):
+            if chave == "wifi" and not self.sis["wifi"]:
+                continue
+            sw = self._sw_ajuste(chave, liga, desliga)
+            row, d = linha_lista(icone, nome, texto, sw)
+            self._status_label(chave, d)
+            ajustes.add(row)
+        conteudo.pack_start(ajustes, False, False, 0)
+
+        conteudo.pack_start(rotulo("Placa cabeada: velocidade e duplex", "secao"), False, False, 0)
+        conteudo.pack_start(rotulo(
+            "Full duplex envia e recebe ao mesmo tempo; half duplex reveza (só hubs muito antigos precisam disso). "
+            "A negociação automática combina com o roteador a maior velocidade e o full duplex que os dois "
+            "aguentam, e é o certo em quase todo caso. Fixar só ajuda quando um cabo ou switch ruim fica "
+            "renegociando e derrubando a conexão. Se fixar diferente do outro lado, a rede fica lenta. "
+            "Gigabit (1000 Mb/s) sempre usa negociação, por norma.\n"
+            "O Wi-Fi é sempre half duplex, porque o ar é compartilhado, então lá não tem o que configurar: o que "
+            "ajuda é usar 5 GHz, ficar perto do roteador e desligar a economia de energia.", "intro", wrap=True),
+            False, False, 0)
+        self.rede_eth = nova_lista()
+        conteudo.pack_start(self.rede_eth, False, False, 0)
+        self.dns_resultados = None
+        return pagina_rolavel(conteudo)
+
+    def _ler_rede(self):
+        def trabalho():
+            GLib.idle_add(self._mostrar_placas, placas_rede(), gateway_padrao(), dns_em_uso())
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _mostrar_placas(self, placas, gw, dns):
+        for lista in (self.rede_placas, self.rede_eth):
+            for row in lista.get_children():
+                lista.remove(row)
+        tem_eth = False
+        for p in placas:
+            usados = ", ".join(s for s in dns.get(p["nome"], []) if ":" not in s)
+            ip = (f"IP {p['ip']}" if p["ip"] else "sem IP") + f" · MTU {p['mtu']}" + \
+                (f" · gateway {gw[0]}" if gw[1] == p["nome"] else "") + (f" · DNS {usados}" if usados else "")
+            if p["wifi"]:
+                if p["estado"] != "up":
+                    sub = "Desconectado"
+                else:
+                    banda = ""
+                    if p.get("freq"):
+                        banda = "5 GHz" if int(p["freq"]) > 4900 else "2,4 GHz"
+                        banda = ("6 GHz" if int(p["freq"]) > 5900 else banda) + " · "
+                    sub = (f"{banda}sinal {p['sinal']} dBm ({sinal_texto(p['sinal'])}) · {p['taxa']} Mb/s · "
+                           f"economia de energia {'desligada' if p.get('economia') == 'off' else 'ligada'}\n{ip}")
+                titulo = f"Wi-Fi {p['nome']}" + (f" · {p['conexao']}" if p["conexao"] and p["estado"] == "up" else "")
+                self.rede_placas.add(linha_lista("network-wireless-symbolic", titulo, sub)[0])
+                continue
+            tem_eth = True
+            if p.get("cabo"):
+                sub = (f"{p['velocidade']} Mb/s · {p['duplex']} duplex · negociação automática "
+                       f"{'ligada' if p['autoneg'] == 'on' else 'desligada'}\n{ip}")
+            else:
+                sub = "Sem cabo conectado. Negociação automática " + \
+                    ("ligada" if p.get("autoneg") == "on" else "desligada" if p.get("autoneg") else "?")
+            self.rede_placas.add(linha_lista("network-wired-symbolic", f"Cabo {p['nome']}", sub)[0])
+
+            combo = Gtk.ComboBoxText()
+            combo.append("auto", "Automático (recomendado)")
+            vistos = set()
+            for vel, dup in sorted(p.get("modos", []), key=lambda m: (-int(m[0]), m[1] != "Full")):
+                if vel == "1000" or (vel, dup) in vistos:
+                    continue
+                vistos.add((vel, dup))
+                combo.append(f"{vel}:{dup.lower()}", f"{vel} Mb/s, {'full' if dup == 'Full' else 'half'} duplex")
+            combo.set_active_id("auto" if p.get("autoneg") != "off" else
+                                f"{p.get('velocidade')}:{p.get('duplex')}")
+            if combo.get_active_id() is None:
+                combo.set_active_id("auto")
+            b = classe(Gtk.Button(label="Aplicar"), "flat")
+            b.connect("clicked", lambda _b, c=combo, n=p["nome"]: self._aplicar_eth(n, c.get_active_id()))
+            caixa = Gtk.Box(spacing=6)
+            caixa.pack_start(combo, False, False, 0)
+            caixa.pack_start(b, False, False, 0)
+            modos = ", ".join(f"{v} {d.lower()}" for v, d in p.get("modos", [])) or "?"
+            self.rede_eth.add(linha_lista("network-wired-symbolic", f"{p['nome']}: negociação",
+                                          f"A placa aceita: {modos}.", caixa)[0])
+        if not tem_eth:
+            self.rede_eth.add(linha_lista(None, "Este computador não tem placa de rede cabeada", "")[0])
+        self.rede_placas.show_all()
+        self.rede_eth.show_all()
+        return False
+
+    def _aplicar_eth(self, ifc, modo):
+        if modo != "auto" and not self._confirmar(
+                "Fixar a velocidade da placa?",
+                "Só faça isso se a conexão cabeada fica caindo ou renegociando. Se o roteador estiver em "
+                "automático e a placa fixa, a rede pode ficar lenta ou parar: aí é só voltar para Automático."):
+            return
+        self.iniciar([f"eth={ifc}:{modo}"])
+
+    def _analisar_rede(self, *_):
+        self.rede_b_analisar.set_sensitive(False)
+        self.rede_spin.start()
+        for lista in (self.rede_analise, self.rede_dns):
+            for row in lista.get_children():
+                lista.remove(row)
+        self.rede_analise.add(linha_lista(None, "Medindo… (uns 15 segundos)", "")[0])
+        self.rede_analise.show_all()
+
+        def trabalho():
+            from concurrent.futures import ThreadPoolExecutor
+            gw, dev = gateway_padrao()
+            roteador_dns = dns_roteador(dev) if dev else ""
+            candidatos = list(DNS_CANDIDATOS)
+            if roteador_dns:
+                candidatos.append(("Roteador / provedor", roteador_dns))
+            with ThreadPoolExecutor(max_workers=8) as ex:
+                f_gw = ex.submit(ping_stats, gw) if gw else None
+                f_net = ex.submit(ping_stats, "1.1.1.1")
+                f_net2 = ex.submit(ping_stats, "8.8.8.8")
+                f_mtu = ex.submit(mtu_caminho)
+                f_dns = {ip: ex.submit(dns_tempo, ip) for _n, ip in candidatos}
+                res = {"gw": (gw, f_gw.result() if f_gw else None), "net": f_net.result(),
+                       "net2": f_net2.result(), "mtu": f_mtu.result(),
+                       "dns": [(n, ip, *f_dns[ip].result()) for n, ip in candidatos],
+                       "roteador_dns": roteador_dns, "em_uso": dns_em_uso().get(dev, [])}
+            GLib.idle_add(self._mostrar_analise, res)
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _mostrar_analise(self, res):
+        self.rede_spin.stop()
+        self.rede_b_analisar.set_sensitive(True)
+        for lista in (self.rede_analise, self.rede_dns):
+            for row in lista.get_children():
+                lista.remove(row)
+
+        def linha_ping(titulo, st, icone):
+            if not st or st["media"] is None:
+                return linha_lista(icone, titulo, "Sem resposta", None, ("sem resposta",))[0]
+            tags = []
+            if st["perda"] > 0:
+                tags.append(f"{st['perda']:.0f}% de perda")
+            if st["variacao"] and st["variacao"] > 20:
+                tags.append("instável")
+            return linha_lista(icone, titulo, f"{st['media']:.0f} ms de média · variação {st['variacao']:.0f} ms"
+                               f" · {st['perda']:.0f}% de pacotes perdidos", None, tags)[0]
+        gw, st = res["gw"]
+        if gw:
+            self.rede_analise.add(linha_ping(f"Até o roteador ({gw})", st, "network-workgroup-symbolic"))
+        self.rede_analise.add(linha_ping("Até a internet (Cloudflare 1.1.1.1)", res["net"], "network-server-symbolic"))
+        self.rede_analise.add(linha_ping("Até a internet (Google 8.8.8.8)", res["net2"], "network-server-symbolic"))
+        mtu = res["mtu"]
+        self.rede_analise.add(linha_lista(
+            "network-transmit-symbolic", f"MTU do caminho: {mtu or '?'}",
+            "Pacotes de tamanho cheio passam sem ser quebrados: ótimo." if mtu == 1500 else
+            "Pacotes grandes são quebrados no caminho (comum em PPPoE e VPN). O ajuste “MTU automático” abaixo "
+            "evita travadas por isso." if mtu else "Não deu para medir (ping bloqueado?).")[0])
+        dicas = []
+        if st and st["media"] is not None and st["media"] > 15:
+            dicas.append("O roteador demora para responder: no Wi-Fi isso costuma ser sinal fraco ou canal "
+                         "congestionado. Chegue mais perto ou use 5 GHz.")
+        if st and st["variacao"] and st["variacao"] > 10:
+            dicas.append("A latência varia muito até o roteador: desligar a economia de energia do Wi-Fi costuma "
+                         "resolver.")
+        if res["net"]["perda"] > 0 or res["net2"]["perda"] > 0:
+            dicas.append("Há perda de pacotes até a internet: pode ser o Wi-Fi ou a operadora.")
+        if dicas:
+            self.rede_analise.add(linha_lista("dialog-information-symbolic", "O que dá para melhorar",
+                                              "\n".join(dicas))[0])
+
+        validos = sorted([d for d in res["dns"] if d[2] is not None], key=lambda d: d[2])
+        melhor = validos[0][1] if validos else None
+        em_uso = set(res["em_uso"])
+        for nome, ip, ms, falhas in validos + [d for d in res["dns"] if d[2] is None]:
+            tags = []
+            if ip == melhor:
+                tags.append("mais rápido")
+            if ip in em_uso:
+                tags.append("em uso")
+            if ms is None:
+                sub = "Não respondeu"
+            else:
+                sub = f"{ms} ms (mediana de {len(DOMINIOS_TESTE) - falhas} sites)" + \
+                    (f" · {falhas} sem resposta" if falhas else "")
+            b = classe(Gtk.Button(label="Usar"), "flat")
+            alvo = "roteador" if nome.startswith("Roteador") else ip
+            b.connect("clicked", lambda _b, a=alvo: self.iniciar([f"dnsusar={a}"]))
+            b.set_sensitive(ms is not None and ip not in em_uso)
+            self.rede_dns.add(linha_lista("network-server-symbolic", f"{nome} · {ip}", sub, b, tags)[0])
+        self.rede_analise.show_all()
+        self.rede_dns.show_all()
+        return False
+
+    def _testar_velocidade(self, *_):
+        self.rede_b_vel.set_sensitive(False)
+        self.vel_spin.start()
+        self.rede_vel.set_text("Testando… (até 40 segundos)")
+
+        def trabalho():
+            d, u = teste_velocidade()
+            GLib.idle_add(self._mostrar_velocidade, d, u)
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _mostrar_velocidade(self, d, u):
+        self.vel_spin.stop()
+        self.rede_b_vel.set_sensitive(True)
+        if d is None:
+            self.rede_vel.set_text("Não deu para testar: sem internet ou o servidor não respondeu.")
+        else:
+            self.rede_vel.set_text(f"Download: {d:.0f} Mb/s   ·   Upload: {u or 0:.0f} Mb/s\n"
+                                   "Medido agora, a partir deste computador, até o servidor da Cloudflare mais "
+                                   "próximo. No Wi-Fi o resultado depende muito do sinal.")
+        return False
+
     # ================================================ ABA MONITOR
     def _pagina_monitor(self):
         raiz = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=22)
@@ -2228,7 +3253,8 @@ class App(Gtk.Application):
         jan = Janela(self)
         jan.show_all()
         if CAPTURA:
-            roteiro = ["otimizar", "monitor", "navegador", "inicializacao", "servicos", "espaco", "sistema"]
+            roteiro = ["otimizar", "monitor", "navegador", "inicializacao", "servicos", "espaco", "disco",
+                       "cpuram", "rede", "sistema"]
 
             def passo(i=0):
                 if i > 0:

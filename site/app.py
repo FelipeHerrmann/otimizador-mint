@@ -107,10 +107,16 @@ RECURSOS = [
     ("disk", "Desfragmentação e TRIM",
      "Detecta se o disco é HD ou SSD. No HD mede e desfragmenta (ext4, XFS, Btrfs); no SSD roda o TRIM. "
      "Os dois podem ser automáticos."),
+    ("chip", "CPU e RAM",
+     "Modo do processador (desempenho, equilibrado, economia) na hora ou fixo. /tmp, cache e apps "
+     "pré-carregados direto na RAM."),
+    ("wifi", "Central de rede",
+     "Mede latência, perda e MTU, acha o DNS mais rápido daqui, testa a velocidade e ajusta pacotes TCP "
+     "e o duplex da placa cabeada."),
     ("disk", "Espaço em disco",
      "Maiores pastas, arquivos grandes, cache de cada programa e kernels instalados."),
     ("shield", "Sistema",
-     "Limpeza automática semanal, histórico de tudo o que foi feito e desinstalação com um clique."),
+     "Limpeza semanal, histórico e desinstalação. Cada ajuste mostra se está ativo agora e desde quando."),
 ]
 
 PERFIS = [
@@ -139,6 +145,9 @@ PERGUNTAS = [
     ("Preciso desfragmentar o Linux?",
      "Num HD, às vezes: o ext4 evita a fragmentação, mas ela cresce com o disco cheio. A aba Disco mede e diz "
      "se vale a pena. Num SSD, nunca: ele usa o TRIM, que o app também mostra e deixa automático."),
+    ("Como sei se um ajuste está funcionando?",
+     "Cada interruptor mostra se está ativo agora, desde quando e o valor real lido do sistema. Depois de "
+     "aplicar, o app confere de novo e avisa se algo não ficou valendo."),
     ("Posso testar sem mudar nada?",
      "Pode. Rode otimizador-mint-gui --simular: a janela mostra tudo o que faria, sem aplicar nada."),
     ("Por que pede senha?",

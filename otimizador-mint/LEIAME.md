@@ -50,6 +50,17 @@ Se o perfil do navegador estiver na RAM, feche o navegador antes.
     semanal ou mensal, que só age se a pontuação passar de 30 e só com o PC na tomada.
   - SSD: nunca desfragmenta; roda o TRIM na hora e liga/desliga o TRIM automático semanal (fstrim.timer).
   - Discos externos (USB) e partições do Windows (NTFS) não são desfragmentados.
+- **CPU/RAM**:
+  - Processador: mostra governor, preferência de energia (EPP), turbo e frequência ao vivo. Três modos
+    (desempenho, equilibrado, economia) que valem na hora, e "manter ao reiniciar" (via TLP ou serviço).
+  - Pastas na RAM: /tmp (tmp.mount) e ~/.cache (unidade .mount do systemd, sem mexer no fstab). Valem no próximo boot.
+  - Apps na RAM: escolha os apps; o vmtouch lê os arquivos deles para a RAM 45 s depois do login.
+- **Rede**: placas (sinal, banda e taxa do Wi-Fi; velocidade, duplex e negociação do cabo), análise de
+  latência/variação/perda até o roteador e a internet, MTU do caminho, teste de 5 DNS + o do roteador
+  (com botão "Usar"), teste de velocidade (speed.cloudflare.com, ~30 MB), BBR, ajustes de pacotes TCP
+  (Fast Open, MTU automático, buffers) e negociação/duplex da placa cabeada.
+- **Status e confirmação**: cada ajuste mostra "ativo agora desde DD/MM", "configurado, vale depois de reiniciar"
+  ou "configurado, mas não está valendo". Depois de aplicar, o app lê o sistema de novo e confirma item a item.
 - **Sistema**: limpeza automática semanal (sem senha), diagnóstico do chaveiro (senha pedida ao abrir o navegador), o que mais atrasa o boot, atalhos, histórico das otimizações e o botão Desinstalar.
 
 ## Limpeza de cache seletiva
