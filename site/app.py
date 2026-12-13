@@ -26,6 +26,7 @@ PERMITIDOS = {
     "instalar.sh": "Instalador (coloca no menu)",
     "otimizador-mint.svg": "Ícone",
     "LEIAME.md": "Manual",
+    "NOVIDADES.md": "O que mudou em cada versão",
 }
 EXECUTAVEIS = {"otimizador-mint.sh", "otimizador-mint-gui.py", "instalar.sh"}
 
@@ -224,6 +225,30 @@ bash "$TMP/{PASTA_NO_ZIP}/instalar.sh"
 def saude():
     pacote.atualizar()
     return {"ok": True, "versao": pacote.versao, "sha256": pacote.sha256}
+
+
+def ler_novidades(limite=8):
+    """[{versao, itens}] a partir do NOVIDADES.md (a mais nova primeiro)."""
+    arq = ARQUIVOS / "NOVIDADES.md"
+    if not arq.is_file():
+        return []
+    novidades = []
+    for linha in arq.read_text(errors="ignore").splitlines():
+        if linha.startswith("## "):
+            novidades.append({"versao": linha[3:].split()[0], "itens": []})
+        elif linha.startswith("- ") and novidades:
+            novidades[-1]["itens"].append(linha[2:].strip())
+    return novidades[:limite]
+
+
+@app.route("/versao")
+def versao():
+    """Usado pelo próprio app para procurar atualizações."""
+    pacote.atualizar()
+    base = url_base()
+    resp = {"versao": pacote.versao, "sha256": pacote.sha256, "tamanho": len(pacote.dados),
+            "zip": f"{base}/baixar/{NOME_ZIP}", "novidades": ler_novidades()}
+    return resp, 200, {"Cache-Control": "no-cache"}
 
 
 @app.errorhandler(404)

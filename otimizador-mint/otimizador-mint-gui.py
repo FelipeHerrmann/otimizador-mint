@@ -772,6 +772,9 @@ stackswitcher button { padding: 4px 14px; }
 .barra-aplicar { background-color: alpha(@theme_fg_color, 0.06); border-top: 1px solid alpha(@theme_fg_color, 0.12);
                  padding: 10px 22px; }
 .botao-aplicar { font-weight: bold; padding: 6px 22px; border-radius: 10px; }
+.faixa-atualizacao { background-image: linear-gradient(90deg, alpha(#35a854, 0.30), alpha(#35a854, 0.12));
+                     border-bottom: 1px solid alpha(#35a854, 0.45); padding: 8px 22px; }
+.faixa-atualizacao image { color: #6fdc8c; }
 """
 
 
@@ -1628,6 +1631,120 @@ def modo_cpu_fixo(est, ativados):
     return "padrao"
 
 
+# ================================================================ atualizações
+SITE = os.environ.get("OTIMIZADOR_SITE", "https://otimizador-mint.onrender.com").rstrip("/")
+GITHUB_SCRIPT = ("https://raw.githubusercontent.com/FelipeHerrmann/otimizador-mint/main/"
+                 "otimizador-mint/otimizador-mint.sh")
+GITHUB_ZIP = "https://codeload.github.com/FelipeHerrmann/otimizador-mint/zip/refs/heads/main"
+APP_INSTALADO = os.path.join(CASA, ".local/share/otimizador-mint/app")
+CONFIG = os.path.join(CASA, ".config/otimizador-mint.json")
+
+
+def ler_config():
+    try:
+        return json.load(open(CONFIG))
+    except (OSError, ValueError):
+        return {}
+
+
+def gravar_config(**valores):
+    cfg = ler_config()
+    cfg.update(valores)
+    try:
+        os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+        with open(CONFIG, "w") as f:
+            json.dump(cfg, f)
+    except OSError:
+        pass
+
+
+def versao_tupla(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v or "")) or (0,)
+
+
+def versao_local():
+    m = re.search(r'^VERSAO="([^"]+)"', ler_arq(SCRIPT), re.M)
+    return m.group(1) if m else "0"
+
+
+def baixar(url, timeout=60):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": f"otimizador-mint/{versao_local()}"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def buscar_atualizacao():
+    """Pergunta ao site qual é a versão mais nova. Se o site não responder, olha o GitHub.
+    Devolve {versao, zip, sha256, novidades, fonte} ou None (sem internet)."""
+    try:      # o site grátis do Render "dorme": a primeira resposta pode levar ~30 s
+        info = json.loads(baixar(SITE + "/versao", timeout=75))
+        return {"versao": info["versao"], "zip": info["zip"], "sha256": info.get("sha256"),
+                "novidades": info.get("novidades", []), "fonte": "site"}
+    except Exception:
+        pass
+    try:
+        m = re.search(rb'^VERSAO="([^"]+)"', baixar(GITHUB_SCRIPT, timeout=30), re.M)
+        if m:
+            return {"versao": m.group(1).decode(), "zip": GITHUB_ZIP, "sha256": None, "novidades": [],
+                    "fonte": "GitHub"}
+    except Exception:
+        pass
+    return None
+
+
+def instalar_atualizacao(info):
+    """Baixa, confere e instala a versão nova (só na pasta do usuário, sem senha).
+    Devolve (ok, mensagem)."""
+    import hashlib
+    import io
+    import tempfile
+    import zipfile
+    try:
+        dados = baixar(info["zip"], timeout=180)
+    except Exception as e:
+        return False, f"Não consegui baixar: {e}"
+    if info.get("sha256") and hashlib.sha256(dados).hexdigest() != info["sha256"]:
+        return False, "O arquivo baixado não confere com o do site (SHA-256 diferente). Nada foi instalado."
+    tmp = tempfile.mkdtemp(prefix="otimizador-atualizacao-")
+    try:
+        with zipfile.ZipFile(io.BytesIO(dados)) as z:
+            # zip do site: otimizador-mint/...   zip do GitHub: otimizador-mint-main/otimizador-mint/...
+            alvo = next((n for n in z.namelist() if n.endswith("otimizador-mint/instalar.sh")), None)
+            if not alvo:
+                return False, "O pacote baixado não tem o instalador."
+            prefixo = alvo[:-len("instalar.sh")]
+            for n in z.namelist():
+                if n.startswith(prefixo) and not n.endswith("/"):
+                    z.extract(n, tmp)          # o zipfile já impede caminhos para fora da pasta
+        pasta = os.path.join(tmp, prefixo)
+        nova = re.search(r'^VERSAO="([^"]+)"', ler_arq(os.path.join(pasta, "otimizador-mint.sh")), re.M)
+        if not nova or not os.path.exists(os.path.join(pasta, "otimizador-mint-gui.py")):
+            return False, "O pacote baixado está incompleto. Nada foi instalado."
+        if versao_tupla(nova.group(1)) < versao_tupla(versao_local()):
+            return False, f"O pacote é mais antigo ({nova.group(1)}) que o instalado. Nada foi instalado."
+        r = subprocess.run(["bash", os.path.join(pasta, "instalar.sh")], capture_output=True, text=True,
+                           timeout=180)
+        if r.returncode != 0:
+            return False, "O instalador falhou: " + (r.stderr or r.stdout).strip()[-300:]
+        return True, nova.group(1)
+    except Exception as e:
+        return False, f"Erro ao instalar: {e}"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def texto_novidades(info, atual):
+    """Novidades das versões entre a instalada e a nova."""
+    linhas = []
+    for bloco in info.get("novidades", []):
+        if versao_tupla(bloco["versao"]) <= versao_tupla(atual):
+            continue
+        linhas.append(f"Versão {bloco['versao']}:")
+        linhas += [f"  • {item}" for item in bloco["itens"]]
+    return "\n".join(linhas)
+
+
 # ================================================================ janela
 class Janela(Gtk.ApplicationWindow):
     # ================================================ ABA OTIMIZAR
@@ -1737,6 +1854,7 @@ class Janela(Gtk.ApplicationWindow):
         self.barra.add(caixa)
 
         coluna = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        coluna.pack_start(self._aviso_atualizacao(), False, False, 0)
         coluna.pack_start(self.abas, True, True, 0)
         coluna.pack_end(self.barra, False, False, 0)
         self.conteudo = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=200)
@@ -1757,6 +1875,8 @@ class Janela(Gtk.ApplicationWindow):
         self.atualizar_cartoes()
         threading.Thread(target=self._carregar_boot, daemon=True).start()
         self._ir("inicio")
+        if ler_config().get("procurar_ao_abrir", True) and not CAPTURA:
+            GLib.timeout_add_seconds(3, lambda: (self._procurar_atualizacao(), False)[1])
 
     # ------------------------------------------------ cabeçalho e menu lateral
     def _montar_cabecalho(self):
@@ -1768,7 +1888,9 @@ class Janela(Gtk.ApplicationWindow):
         menu.add(Gtk.Image.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.BUTTON))
         pop = Gtk.Popover()
         caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin=8)
-        for texto, acao in (("Desfazer todas as otimizações…", self._desfazer),
+        for texto, acao in (("Procurar atualizações", lambda *_: (self._ir("sistema"),
+                                                                 self._procurar_atualizacao(manual=True))),
+                            ("Desfazer todas as otimizações…", self._desfazer),
                             ("Abrir a pasta de logs", lambda *_: abrir(LOG_DIR)),
                             ("Sobre o Otimizador Mint", self._sobre)):
             b = Gtk.ModelButton(text=texto)
@@ -1781,7 +1903,7 @@ class Janela(Gtk.ApplicationWindow):
 
     def _sobre(self, *_):
         d = Gtk.AboutDialog(transient_for=self, modal=True, program_name="Otimizador Mint",
-                            version=self._versao(), license_type=Gtk.License.MIT_X11,
+                            version=versao_local(), license_type=Gtk.License.MIT_X11,
                             comments="Limpeza e ajustes para o Linux Mint XFCE, com desfazer e confirmação.",
                             website="https://otimizador-mint.onrender.com", website_label="Site e download")
         d.set_logo_icon_name("otimizador-mint")
@@ -2372,6 +2494,133 @@ class Janela(Gtk.ApplicationWindow):
         if self.voltar_aba == "rede":
             self._ler_rede()
         self._ir(self.voltar_aba)
+
+    # ================================================ atualizações do app
+    def _secao_atualizacao(self, conteudo):
+        conteudo.pack_start(rotulo("Atualizações", "secao"), False, False, 0)
+        lista = nova_lista()
+        caixa = Gtk.Box(spacing=6)
+        self.atu_spin = Gtk.Spinner()
+        caixa.pack_start(self.atu_spin, False, False, 0)
+        self.atu_b_procurar = classe(Gtk.Button(label="Procurar agora"), "flat")
+        self.atu_b_procurar.connect("clicked", lambda *_: self._procurar_atualizacao(manual=True))
+        caixa.pack_start(self.atu_b_procurar, False, False, 0)
+        self.atu_b_atualizar = classe(Gtk.Button(label="Atualizar"), "suggested-action")
+        self.atu_b_atualizar.connect("clicked", self._atualizar_app)
+        self.atu_b_atualizar.set_no_show_all(True)
+        caixa.pack_start(self.atu_b_atualizar, False, False, 0)
+        row, self.atu_desc = linha_lista("software-update-available-symbolic",
+                                         f"Otimizador Mint {versao_local()}",
+                                         f"Procura a versão nova em {SITE.split('//')[-1]} (ou no GitHub). "
+                                         "Atualizar não pede senha e mantém todos os seus ajustes.", caixa)
+        lista.add(row)
+        self.atu_auto = Gtk.Switch(active=ler_config().get("procurar_ao_abrir", True))
+        self.atu_auto.connect("notify::active",
+                              lambda sw, _p: gravar_config(procurar_ao_abrir=sw.get_active()))
+        lista.add(linha_lista("alarm-symbolic", "Procurar atualizações ao abrir o app",
+                              "Uma consulta rápida ao site, em segundo plano. Nada é instalado sem você mandar.",
+                              self.atu_auto)[0])
+        conteudo.pack_start(lista, False, False, 0)
+        self.atu_novidades = rotulo("", "intro", wrap=True)
+        self.atu_novidades.set_no_show_all(True)
+        conteudo.pack_start(self.atu_novidades, False, False, 0)
+        self.atu_info = None
+
+    def _aviso_atualizacao(self):
+        """Faixa no topo de todas as páginas quando há versão nova (cores do app, não do tema)."""
+        self.info_atu = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN, transition_duration=200)
+        caixa = classe(Gtk.Box(spacing=12), "faixa-atualizacao")
+        caixa.pack_start(Gtk.Image.new_from_icon_name("software-update-available-symbolic", Gtk.IconSize.BUTTON),
+                         False, False, 0)
+        self.info_atu_txt = rotulo("", "linha-titulo")
+        caixa.pack_start(self.info_atu_txt, True, True, 0)
+        fechar = classe(Gtk.Button.new_from_icon_name("window-close-symbolic", Gtk.IconSize.BUTTON), "flat")
+        fechar.connect("clicked", lambda *_: self.info_atu.set_reveal_child(False))
+        atualizar = classe(Gtk.Button(label="Atualizar agora"), "suggested-action")
+        atualizar.connect("clicked", lambda *_: (self.info_atu.set_reveal_child(False), self._atualizar_app()))
+        novidades = Gtk.Button(label="Ver novidades")
+        novidades.connect("clicked", lambda *_: (self.info_atu.set_reveal_child(False), self._ir("sistema")))
+        caixa.pack_end(fechar, False, False, 0)
+        caixa.pack_end(atualizar, False, False, 0)
+        caixa.pack_end(novidades, False, False, 0)
+        self.info_atu.add(caixa)
+        return self.info_atu
+
+    def _procurar_atualizacao(self, manual=False):
+        self.atu_b_procurar.set_sensitive(False)
+        self.atu_spin.start()
+        if manual:
+            self.atu_desc.set_text("Procurando… (o site pode levar até 30 s para acordar)")
+
+        def trabalho():
+            GLib.idle_add(self._mostrar_atualizacao, buscar_atualizacao(), manual)
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _mostrar_atualizacao(self, info, manual):
+        self.atu_spin.stop()
+        self.atu_b_procurar.set_sensitive(True)
+        atual = versao_local()
+        quando = time.strftime("%d/%m às %H:%M")
+        gravar_config(ultima_busca=int(time.time()))
+        if info is None:
+            if manual:
+                self.atu_desc.set_text(f"Sem resposta do site nem do GitHub ({quando}). Confira a internet.")
+            return False
+        if versao_tupla(info["versao"]) <= versao_tupla(atual):
+            self.atu_desc.set_text(f"Você já tem a versão mais nova ({atual}). Conferido em {quando}"
+                                   + ("" if info["fonte"] == "site" else ", pelo GitHub") + ".")
+            self.atu_b_atualizar.hide()
+            self.atu_novidades.hide()
+            return False
+        self.atu_info = info
+        self.atu_desc.set_text(f"Versão {info['versao']} disponível (você tem a {atual}). "
+                               + ("O download é conferido pelo SHA-256 antes de instalar."
+                                  if info.get("sha256") else "Vem do GitHub, por HTTPS."))
+        self.atu_b_atualizar.set_label(f"Atualizar para {info['versao']}")
+        self.atu_b_atualizar.show()
+        nov = texto_novidades(info, atual)
+        if nov:
+            self.atu_novidades.set_text("O que tem de novo:\n" + nov)
+            self.atu_novidades.show()
+        self.info_atu_txt.set_text(f"A versão {info['versao']} do Otimizador Mint está disponível "
+                                   f"(você tem a {atual}).")
+        self.info_atu.set_reveal_child(True)
+        return False
+
+    def _atualizar_app(self, *_):
+        info = self.atu_info
+        if not info:
+            return
+        if SIMULAR:
+            self._confirmar("Modo simulação", "Na simulação nada é instalado. Abra o app normal para atualizar.")
+            return
+        nov = texto_novidades(info, versao_local())
+        if not self._confirmar(f"Atualizar para a versão {info['versao']}?",
+                               (nov + "\n\n" if nov else "") + "Leva alguns segundos. Seus ajustes continuam como "
+                               "estão, e o app reabre na versão nova."):
+            return
+        self.atu_b_atualizar.set_sensitive(False)
+        self.atu_b_procurar.set_sensitive(False)
+        self.atu_spin.start()
+        self.atu_desc.set_text(f"Baixando a versão {info['versao']}…")
+        self.info_atu.set_reveal_child(False)
+
+        def trabalho():
+            GLib.idle_add(self._atualizado, *instalar_atualizacao(info))
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _atualizado(self, ok, msg):
+        self.atu_spin.stop()
+        self.atu_b_procurar.set_sensitive(True)
+        self.atu_b_atualizar.set_sensitive(True)
+        if not ok:
+            self.atu_desc.set_text(msg)
+            return False
+        self.atu_desc.set_text(f"Atualizado para a versão {msg}. Reabrindo…")
+        nova_gui = os.path.join(APP_INSTALADO, "otimizador-mint-gui.py")
+        if self._confirmar(f"Atualizado para a versão {msg}", "Reabrir o app agora na versão nova?"):
+            os.execv(sys.executable, [sys.executable, nova_gui, "--pagina", "sistema"])
+        return False
 
     # ================================================ progresso (comum a todas as abas)
     def _pagina_progresso(self):
@@ -2967,6 +3216,7 @@ class Janela(Gtk.ApplicationWindow):
     # ================================================ ABA SISTEMA
     def _pagina_sistema(self):
         conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
+        self._secao_atualizacao(conteudo)
         lista = self._secao_ajustes(conteudo, "Ajustes do sistema", ["grub", "aptrapido"])
         b = classe(Gtk.Button(label="Instalar"), "flat")
         b.connect("clicked", lambda *_: self.iniciar(["apps"]))

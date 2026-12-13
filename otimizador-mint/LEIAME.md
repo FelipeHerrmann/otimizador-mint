@@ -51,6 +51,16 @@ otimizador-mint --desinstalar [--purgar] [--manter-ajustes]
 Saem o programa, o atalho do menu, o ícone, os logs, o histórico e a limpeza semanal.
 Se o perfil do navegador estiver na RAM, feche o navegador antes.
 
+## Atualizações (versão 1.7)
+- Ao abrir, o app pergunta ao site (otimizador-mint.onrender.com/versao) qual é a versão mais nova. Se houver,
+  aparece uma faixa verde no topo com **Ver novidades** e **Atualizar agora**. Dá para desligar essa busca em
+  Manutenção → Atualizações.
+- Atualizar baixa o .zip, confere o SHA-256 com o do site, instala na sua pasta de usuário (sem senha) e reabre
+  o app. Seus ajustes continuam como estão. Nunca instala uma versão mais antiga que a atual.
+- Se o site estiver fora do ar, usa o GitHub (por HTTPS).
+- Terminal: `otimizador-mint --atualizar`.
+- O que mudou em cada versão fica em NOVIDADES.md.
+
 ## Opções que trabalham juntas (versão 1.5)
 Tudo foi conferido para funcionar ligado ao mesmo tempo, sem um ajuste desfazer o outro:
 - **Processador**: o "Modo do processador" é o único controle quando está fixo. "Processador em modo

@@ -12,10 +12,11 @@
 #    ./otimizador-mint.sh --executar "apt cache zram"   # sem menu (usado pela janela gráfica)
 #    ./otimizador-mint.sh --reverter [--purgar]         # desfaz sem menu
 #    ./otimizador-mint.sh --desinstalar [--purgar] [--manter-ajustes]  # remove o app
+#    ./otimizador-mint.sh --atualizar                  # baixa e instala a versão nova
 # =====================================================================
 set -u
 
-VERSAO="1.6"
+VERSAO="1.7"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
@@ -26,6 +27,7 @@ REVERTER=0
 PURGAR=0
 AUTOMATICO=0        # 1 = rodado pelo agendamento semanal (avisa com notificação)
 DESINSTALAR=0
+ATUALIZAR=0
 MANTER_AJUSTES=0    # 1 = desinstala o app mas deixa as otimizações aplicadas
 CONFIRMADO=0        # 1 = o usuário já confirmou (não pergunta de novo)
 
@@ -40,9 +42,10 @@ while [ $# -gt 0 ]; do
         --servicos) SERVICOS="${2:-}"; SEM_MENU=1; shift 2 ;;
         --purgar) PURGAR=1; shift ;;
         --desinstalar) DESINSTALAR=1; SEM_MENU=1; shift ;;
+        --atualizar) ATUALIZAR=1; shift ;;
         --manter-ajustes) MANTER_AJUSTES=1; shift ;;
         --automatico) AUTOMATICO=1; shift ;;
-        -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
         *) echo "Opção desconhecida: $1"; exit 1 ;;
     esac
 done
@@ -51,6 +54,37 @@ if [ "$(id -u)" -eq 0 ]; then
     echo "Não rode com sudo. Rode como seu usuário: a senha será pedida quando precisar."
     exit 1
 fi
+
+# ---------- atualizar o próprio app (sem senha: ele fica na pasta do usuário) ----------
+atualizar_app() {
+    local site="${OTIMIZADOR_SITE:-https://otimizador-mint.onrender.com}" info nova sha zip tmp pasta
+    echo "Procurando atualização em ${site#*//} (o site pode levar até 30 s para acordar)..."
+    if info=$(curl -fsSL --max-time 90 "$site/versao" 2>/dev/null); then
+        nova=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["versao"])' <<<"$info")
+        sha=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["sha256"])' <<<"$info")
+        zip=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["zip"])' <<<"$info")
+    else
+        echo "O site não respondeu; olhando o GitHub..."
+        nova=$(curl -fsSL --max-time 30 "https://raw.githubusercontent.com/FelipeHerrmann/otimizador-mint/main/otimizador-mint/otimizador-mint.sh" 2>/dev/null \
+               | sed -n 's/^VERSAO="\([^"]*\)"/\1/p' | head -1)
+        sha=""; zip="https://codeload.github.com/FelipeHerrmann/otimizador-mint/zip/refs/heads/main"
+    fi
+    [ -n "$nova" ] || { echo "Sem resposta do site nem do GitHub. Confira a internet."; return 1; }
+    if [ "$(printf '%s\n%s\n' "$VERSAO" "$nova" | sort -V | tail -1)" = "$VERSAO" ]; then
+        echo "Você já tem a versão mais nova ($VERSAO)."; return 0
+    fi
+    echo "Versão $nova disponível (você tem a $VERSAO). Baixando..."
+    tmp=$(mktemp -d); trap 'rm -rf "$tmp"' RETURN
+    curl -fsSL --max-time 180 -o "$tmp/pacote.zip" "$zip" || { echo "Não consegui baixar."; return 1; }
+    if [ -n "$sha" ] && [ "$(sha256sum "$tmp/pacote.zip" | cut -d' ' -f1)" != "$sha" ]; then
+        echo "O arquivo baixado não confere com o do site (SHA-256). Nada foi instalado."; return 1
+    fi
+    python3 -m zipfile -e "$tmp/pacote.zip" "$tmp/x" || { echo "Pacote corrompido."; return 1; }
+    pasta=$(dirname "$(find "$tmp/x" -path '*otimizador-mint/instalar.sh' | head -1)")
+    [ -f "$pasta/otimizador-mint.sh" ] || { echo "Pacote incompleto. Nada foi instalado."; return 1; }
+    bash "$pasta/instalar.sh" && echo "Pronto: atualizado para a versão $nova."
+}
+if [ "$ATUALIZAR" -eq 1 ]; then atualizar_app; exit $?; fi
 
 DEPS="sudo"; [ "$SEM_MENU" -eq 0 ] && DEPS="whiptail sudo"
 for dep in $DEPS; do

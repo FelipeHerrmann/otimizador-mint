@@ -1,0 +1,33 @@
+# Novidades do Otimizador Mint
+
+## 1.7
+- Atualização pelo próprio app: procura versão nova ao abrir, mostra as novidades e se atualiza com um clique
+- O download é conferido (SHA-256) antes de instalar; se o site estiver fora do ar, usa o GitHub
+- No terminal: otimizador-mint --atualizar
+
+## 1.6
+- Perfil para 16 GB ou mais de RAM: zram 25%, swappiness 80 e gravação em disco sem travadas em cópias grandes
+- Agendador certo para HD, SSD SATA e NVMe, e TRIM semanal em SSD
+- NVMe sem economia de energia (APST)
+- Saúde e vida útil de cada disco: desgaste do SSD, dados gravados, horas e temperatura
+
+## 1.5
+- Todas as opções conferidas para funcionar juntas, sem uma desfazer a outra
+- "Desempenho máximo" deixa o processador descansar parado em Intel e AMD modernos
+- O DNS só é trocado se o teste mostrar um mais rápido que o atual
+- /tmp na RAM limitado a 25% e teto de RAM visível na página Memória
+
+## 1.4
+- Tudo continua valendo depois de reiniciar, até você desligar
+- Interface nova com menu lateral e barra "Aplicar" (uma senha para várias mudanças)
+- Aviso depois do login se algum ajuste parar de valer
+
+## 1.3
+- Status real de cada ajuste ("ativo desde...") e confirmação depois de aplicar
+- Página de processador e RAM, e central de rede com teste de DNS e velocidade
+
+## 1.2
+- Desfragmentação para HD e TRIM para SSD, com modo automático
+
+## 1.1
+- Botão para desinstalar

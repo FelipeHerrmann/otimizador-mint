@@ -6,6 +6,7 @@ DEST=~/.local/share/otimizador-mint/app
 mkdir -p "$DEST" ~/.local/bin ~/.local/share/applications
 install -m 755 otimizador-mint.sh otimizador-mint-gui.py "$DEST/"
 install -m 644 otimizador-mint.svg "$DEST/"
+[ -f NOVIDADES.md ] && install -m 644 NOVIDADES.md "$DEST/"
 mkdir -p ~/.local/share/icons/hicolor/scalable/apps
 install -m 644 otimizador-mint.svg ~/.local/share/icons/hicolor/scalable/apps/otimizador-mint.svg
 ln -sf "$DEST/otimizador-mint.sh" ~/.local/bin/otimizador-mint
