@@ -28,6 +28,17 @@ Actions=Terminal;
 Name=Abrir versão de terminal
 Exec=xfce4-terminal -e "$DEST/otimizador-mint.sh"
 DESK
+# confere 1 minuto depois do login se os ajustes ligados continuam valendo (só avisa, não muda nada)
+mkdir -p ~/.config/autostart
+cat > ~/.config/autostart/otimizador-mint-verificar.desktop <<AUTO
+[Desktop Entry]
+Type=Application
+Name=Otimizador Mint: verificar ajustes
+Comment=Avisa se algum ajuste ligado parou de valer depois de reiniciar
+Exec=sh -c "sleep 60; $DEST/otimizador-mint-gui.py --verificar"
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+AUTO
 update-desktop-database ~/.local/share/applications 2>/dev/null || true
 gtk-update-icon-cache -f -t ~/.local/share/icons/hicolor 2>/dev/null || true
 touch ~/.local/share/icons/hicolor ~/.local/share/applications

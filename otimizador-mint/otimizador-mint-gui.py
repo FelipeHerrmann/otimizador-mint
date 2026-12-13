@@ -676,6 +676,22 @@ progressbar progress { min-height: 12px; border-radius: 6px; background-color: #
 .tag-lento { background-color: alpha(#e05a4f, 0.22); color: #f08a80; }
 .status { opacity: 0.75; font-size: 9pt; }
 stackswitcher button { padding: 4px 14px; }
+.lateral { background-color: alpha(@theme_fg_color, 0.035); }
+.barra-lateral { background: transparent; padding: 6px 0 12px 0; }
+.barra-lateral row { padding: 8px 12px; margin: 1px 10px; border-radius: 10px; }
+.barra-lateral row:hover { background-color: alpha(@theme_fg_color, 0.06); }
+.barra-lateral row:selected { background-color: alpha(#35a854, 0.20); color: @theme_fg_color; }
+.barra-lateral row:selected image { color: #5fd17f; }
+.grupo-menu { font-size: 8pt; font-weight: bold; opacity: 0.5; letter-spacing: 1px; margin: 12px 0 2px 2px; }
+.badge { background-color: #e0a92e; color: #1d1d1d; border-radius: 9px; padding: 0 7px;
+         font-size: 8pt; font-weight: bold; }
+.titulo-pagina { font-size: 17pt; font-weight: 800; }
+.linha-titulo-grande { font-size: 12pt; font-weight: 800; }
+.destaque { background-image: linear-gradient(135deg, alpha(#35a854, 0.16), alpha(#35a854, 0.03));
+            border-color: alpha(#35a854, 0.35); }
+.barra-aplicar { background-color: alpha(@theme_fg_color, 0.06); border-top: 1px solid alpha(@theme_fg_color, 0.12);
+                 padding: 10px 22px; }
+.botao-aplicar { font-weight: bold; padding: 6px 22px; border-radius: 10px; }
 """
 
 
@@ -699,7 +715,8 @@ def tag(texto):
            "desativada": "tag-opc", "vale no próximo boot": "tag-opc", "HD": "tag-opc", "SSD": "tag-opc",
            "ótimo": "tag-pode", "um pouco fragmentado": "tag-imp", "fragmentado": "tag-lento",
            "recomendado": "tag-pode", "mais rápido": "tag-pode",
-           "instável": "tag-imp", "sem resposta": "tag-lento"}.get(texto, "tag-lento")
+           "instável": "tag-imp", "sem resposta": "tag-lento", "atenção": "tag-imp",
+           "apaga de vez": "tag-lento"}.get(texto, "tag-lento")
     t = rotulo(texto, "tag", cls)
     t.set_valign(Gtk.Align.CENTER)
     return t
@@ -1012,7 +1029,13 @@ def estado_ajustes(perfil, sis):
                 + ("" if na_tomada() else " (na bateria fica econômico)"))
     e["cpubat"] = (os.path.exists(CPU_BAT),) * 2 + ("",)
     fixo = os.path.exists(CPU_FIXO_TLP) or os.path.exists(CPU_FIXO_SERV)
-    e["cpufixo"] = (fixo, fixo, "")
+    modo = ler_ativados().get("cpufixo", (0, ""))[1] if fixo else ""
+    valendo = fixo
+    if fixo and modo in ("desempenho", "equilibrado", "economia"):
+        g, ep, _t = cpu_esperado(modo, cpu["govs"])
+        valendo = cpu["gov"] == g and (not cpu["epp"] or cpu["epp"] == ep)
+    e["cpufixo"] = (valendo, fixo, f"governor {cpu['gov']}" + (f", preferência {cpu['epp']}" if cpu["epp"] else "")
+                    if fixo else "")
     psd = psd_ligado()
     e["psd"] = (psd, psd, "")
     ff = firefox_ajustado()
@@ -1063,7 +1086,7 @@ def texto_status(chave, estado, ativados):
     if chave in LIMPEZAS:
         if chave in ativados:
             return f'<span foreground="{CINZA}">Última vez: {fmt_data(ativados[chave][0])}</span>'
-        return f'<span foreground="{CINZA}">Ainda não rodou por aqui</span>'
+        return f'<span foreground="{CINZA}">Última vez: sem registro ainda</span>'
     if estado is None:
         return ""
     agora, conf, det = estado
@@ -1306,7 +1329,9 @@ def nome_item(iid):
     if base == "cpumodo":
         return f"Processador: modo {arg}"
     if base == "cpufixo":
-        return f"Processador: manter o modo {arg} ao reiniciar"
+        return f"Processador: modo {arg} (fica depois de reiniciar)"
+    if base == "cpufixooff":
+        return "Processador: padrão do sistema"
     if base == "dnsusar":
         nome = next((n for n, ip in DNS_CANDIDATOS if ip == arg), "do roteador" if arg == "roteador" else arg)
         return f"DNS: usar {nome}"
@@ -1316,7 +1341,17 @@ def nome_item(iid):
             return f"Placa {ifc}: negociação automática"
         vel, _, dup = modo.partition(":")
         return f"Placa {ifc}: {vel} Mb/s {dup} duplex"
+    if iid not in NOMES and iid.endswith("off") and iid[:-3] in NOMES:
+        return f"Desligar: {NOMES[iid[:-3]]}"
     return NOMES.get(iid, iid)
+
+
+def nome_ajuste(chave):
+    extras = {"cpufixo": "Modo do processador", "desfragauto": "Desfragmentação automática",
+              "trimauto": "TRIM automático", "tmpram": "/tmp na RAM", "cacheram": "Cache na RAM",
+              "appsram": "Apps na RAM", "redeplus": "Ajustes de pacotes TCP", "dns": "DNS rápido",
+              "cpumodo": "Modo do processador"}
+    return extras.get(chave) or NOMES.get(chave, chave)
 
 
 def conferir_item(item, est, cpu):
@@ -1365,84 +1400,70 @@ def conferir_item(item, est, cpu):
     return "falha", "continua ligado"
 
 
+# ================================================================ organização da janela
+# (grupo, [(página, título, ícone, o que tem nela)])
+PAGINAS = [
+    ("Visão geral", [
+        ("inicio", "Início", "go-home-symbolic", "Resumo do computador e otimização em um clique"),
+    ]),
+    ("Otimizar", [
+        ("limpeza", "Limpeza", "edit-clear-all-symbolic", "Apaga só o que é lixo de verdade"),
+        ("memoria", "Memória", "media-flash-symbolic", "RAM, zram e o que roda direto na memória"),
+        ("processador", "Processador e energia", "power-profile-performance-symbolic",
+         "Modo de desempenho, bateria e efeitos visuais"),
+        ("disco", "Disco", "drive-harddisk-symbolic", "Agendador, desfragmentação e TRIM"),
+        ("rede", "Rede", "network-wireless-symbolic", "Análise, DNS mais rápido e ajustes de pacotes"),
+        ("navegador", "Navegador", "web-browser-symbolic", "Perfil na RAM, extensões e cache"),
+        ("inicializacao", "Inicialização", "system-run-symbolic", "Programas e serviços que abrem com o sistema"),
+    ]),
+    ("Ferramentas", [
+        ("monitor", "Monitor", "utilities-system-monitor-symbolic", "CPU, RAM, temperatura e disco ao vivo"),
+        ("espaco", "Espaço em disco", "folder-symbolic", "O que está ocupando o disco"),
+    ]),
+    ("Sistema", [
+        ("sistema", "Manutenção", "emblem-system-symbolic", "Ajustes do sistema, histórico e desinstalar"),
+    ]),
+]
+TITULOS = {n: (t, d) for _g, ps in PAGINAS for n, t, _i, d in ps}
+
+# página de cada ajuste (para o número de alertas no menu lateral)
+PAGINA_DO_AJUSTE = {
+    "zram": "memoria", "memoria": "memoria", "earlyoom": "memoria", "preload": "memoria",
+    "tmpram": "memoria", "cacheram": "memoria", "appsram": "memoria",
+    "cpufixo": "processador", "tlp": "processador", "cpu": "processador", "cpubat": "processador",
+    "compositor": "processador",
+    "disco": "disco", "lazytime": "disco", "desfragauto": "disco", "trimauto": "disco",
+    "rede": "rede", "redeplus": "rede", "wifi": "rede", "dns": "rede",
+    "psd": "navegador", "firefox": "navegador",
+    "grub": "sistema", "aptrapido": "sistema", "apps": "sistema",
+}
+
+# ajustes que não estão na lista ITENS: (ícone, título, descrição, etiquetas)
+EXTRA_AJUSTES = {
+    "tmpram": ("folder-symbolic", "/tmp na RAM",
+               "Temporários de instaladores, compactadores e programas deixam de gravar no disco. Usa só a RAM "
+               "que ocuparem (no máximo metade dela) e somem ao desligar.", ("vale no próximo boot",)),
+    "cacheram": ("folder-download-symbolic", "Cache dos programas (~/.cache) na RAM", "",
+                 ("vale no próximo boot",)),
+    "trimauto": ("alarm-symbolic", "TRIM automático toda semana", "", ("recomendado",)),
+}
+
+MODOS_CPU_UI = [("padrao", "Padrão do sistema",
+                 "Nenhum modo fixo: o Mint (e o TLP, se estiver ligado) decide sozinho.")] + MODOS_CPU
+AZUL = "#8fbff0"
+LIMPEZA_RAPIDA = ["apt", "cache", "journal", "flatpak", "temp"]
+
+
+def modo_cpu_fixo(est, ativados):
+    """Modo que o otimizador deixou fixo (ou 'padrao')."""
+    if est.get("cpufixo", (False, False, ""))[1]:
+        det = ativados.get("cpufixo", (0, ""))[1]
+        return det if det in ("desempenho", "equilibrado", "economia") else "equilibrado"
+    return "padrao"
+
+
 # ================================================================ janela
 class Janela(Gtk.ApplicationWindow):
-    def __init__(self, app):
-        super().__init__(application=app)
-        self.sis = detectar()
-        self.perfil = "4gb" if self.sis["mem_total"] <= 6_000_000 else "8gb"
-        self.switches, self.descs, self.passos = {}, {}, {}
-        self.status_lbl, self.sw_estado, self.estados = {}, {}, {}
-        self.lendo_estado = False
-        self.cpu_modo = None
-        self.processo = None
-        self.liberado = None
-        self.voltar_aba = "otimizar"
-        self.boot = None
-        self.espaco_carregado = False
-        self.disco_lido = False
-        self.cpu_ant = ler_cpu()
-        self.proc_ant = ler_processos()
-        GLib.timeout_add_seconds(3, self._tick_monitor)
-
-        area = Gdk.Display.get_default().get_monitor(0).get_workarea()
-        self.set_default_size(min(1040, area.width - 40), min(740, area.height - 50))
-        icone = os.path.join(AQUI, "otimizador-mint.svg")
-        if os.path.exists(icone):
-            self.set_icon_from_file(icone)
-        else:
-            self.set_icon_name("otimizador-mint")
-
-        self.abas = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, transition_duration=200)
-        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=250)
-        self.stack.add_named(self._pagina_inicio(), "inicio")
-        self.stack.add_named(self._pagina_progresso(), "progresso")
-        self.abas.add_titled(self.stack, "otimizar", "Otimizar")
-        self.abas.add_titled(self._pagina_monitor(), "monitor", "Monitor")
-        self.abas.add_titled(self._pagina_navegador(), "navegador", "Navegador")
-        self.abas.add_titled(self._pagina_inicializacao(), "inicializacao", "Inicialização")
-        self.abas.add_titled(self._pagina_servicos(), "servicos", "Serviços")
-        self.abas.add_titled(self._pagina_espaco(), "espaco", "Espaço")
-        self.abas.add_titled(self._pagina_disco(), "disco", "Disco")
-        self.abas.add_titled(self._pagina_cpuram(), "cpuram", "CPU/RAM")
-        self.abas.add_titled(self._pagina_rede(), "rede", "Rede")
-        self.abas.add_titled(self._pagina_sistema(), "sistema", "Sistema")
-        self.abas.connect("notify::visible-child-name", self._trocou_aba)
-        self.add(self.abas)
-        self._montar_cabecalho()
-
-        self._aplicar_perfil()
-        self.atualizar_cartoes()
-        threading.Thread(target=self._carregar_boot, daemon=True).start()
-
-    # ------------------------------------------------ cabeçalho
-    def _montar_cabecalho(self):
-        hb = Gtk.HeaderBar(show_close_button=True)
-        sw = Gtk.StackSwitcher(stack=self.abas)
-        hb.set_custom_title(sw)
-        self.set_titlebar(hb)
-        if SIMULAR:
-            hb.pack_start(classe(Gtk.Label(label="SIMULAÇÃO"), "aviso-sim"))
-
-    def _trocou_aba(self, *_):
-        aba = self.abas.get_visible_child_name()
-        if aba == "espaco" and not self.espaco_carregado:
-            self.analisar_espaco()
-        if aba == "monitor":
-            self._tick_monitor()
-            if not self.disco_lido:
-                self._ler_saude_disco()
-        if aba == "sistema":
-            self._mostrar_historico()
-        if aba == "navegador":
-            self._ler_navegadores()
-        if aba == "disco":
-            self._ler_discos()
-        if aba == "cpuram":
-            self._ler_cpuram()
-        if aba == "rede":
-            self._ler_rede()
-
     # ================================================ ABA OTIMIZAR
     def _cartao(self, titulo, icone, barra=True):
         c = classe(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6), "cartao")
@@ -1452,7 +1473,8 @@ class Janela(Gtk.ApplicationWindow):
         topo.pack_start(img, False, False, 0)
         topo.pack_start(rotulo(titulo.upper(), "cartao-titulo"), False, False, 0)
         valor = rotulo("", "cartao-valor")
-        sub = rotulo("", "cartao-sub")
+        valor.set_ellipsize(3)
+        sub = rotulo("", "cartao-sub", wrap=True, chars=24)
         c.pack_start(topo, False, False, 0)
         c.pack_start(valor, False, False, 0)
         b = None
@@ -1463,88 +1485,6 @@ class Janela(Gtk.ApplicationWindow):
             c.pack_start(b, False, False, 2)
         c.pack_start(sub, False, False, 0)
         return c, valor, sub, b
-
-    def _pagina_inicio(self):
-        raiz = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=22)
-        grade = Gtk.Grid(column_spacing=14, column_homogeneous=True)
-        c1, self.v_ram, self.s_ram, self.b_ram = self._cartao("Memória", "media-flash-symbolic")
-        c2, self.v_disco, self.s_disco, self.b_disco = self._cartao("Disco", "drive-harddisk-symbolic")
-        c3, self.v_lixo, self.s_lixo, _ = self._cartao("Lixo encontrado", "user-trash-symbolic", False)
-        c4, self.v_boot, self.s_boot, _ = self._cartao("Tempo de boot", "system-reboot-symbolic", False)
-        for i, c in enumerate((c1, c2, c3, c4)):
-            grade.attach(c, i, 0, 1, 1)
-        raiz.pack_start(grade, False, False, 0)
-
-        perfil = Gtk.Box(spacing=10)
-        perfil.pack_start(rotulo(f"{self.sis['distro']} · XFCE", "intro"), False, False, 0)
-        caixa = classe(Gtk.Box(), "linked")
-        self.bt4 = Gtk.RadioButton.new_with_label(None, "4 GB")
-        self.bt8 = Gtk.RadioButton.new_with_label_from_widget(self.bt4, "8 GB")
-        for b in (self.bt4, self.bt8):
-            b.set_mode(False)
-            b.connect("toggled", self._trocou_perfil)
-            caixa.pack_start(b, False, False, 0)
-        (self.bt4 if self.perfil == "4gb" else self.bt8).set_active(True)
-        perfil.pack_end(caixa, False, False, 0)
-        perfil.pack_end(rotulo("Perfil de RAM", "intro"), False, False, 0)
-        raiz.pack_start(perfil, False, False, 0)
-
-        colunas = Gtk.Box(spacing=18, homogeneous=True)
-        colunas.pack_start(self._lista_itens("Limpeza", "limpeza"), True, True, 0)
-        colunas.pack_start(self._lista_itens("Desempenho", "desempenho"), True, True, 0)
-        raiz.pack_start(pagina_rolavel(colunas), True, True, 0)
-
-        rodape = Gtk.Box(spacing=10)
-        desfazer = classe(Gtk.Button(label="Desfazer otimizações"), "flat")
-        desfazer.connect("clicked", self._desfazer)
-        rapida = classe(Gtk.Button(label="Só limpeza rápida"), "botao-secundario")
-        rapida.connect("clicked", lambda *_: self.iniciar(["apt", "cache", "journal", "flatpak", "temp"]))
-        otimizar = classe(Gtk.Button(), "botao-principal")
-        cb = Gtk.Box(spacing=8)
-        cb.pack_start(Gtk.Image.new_from_icon_name("starred-symbolic", Gtk.IconSize.BUTTON), False, False, 0)
-        cb.pack_start(Gtk.Label(label="Otimizar agora"), False, False, 0)
-        otimizar.add(cb)
-        otimizar.connect("clicked", lambda *_: self.iniciar([i for i, s in self.switches.items() if s.get_active()]))
-        rodape.pack_start(desfazer, False, False, 0)
-        rodape.pack_end(otimizar, False, False, 0)
-        rodape.pack_end(rapida, False, False, 0)
-        raiz.pack_end(rodape, False, False, 0)
-        return raiz
-
-    def _lista_itens(self, titulo, grupo):
-        caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        caixa.pack_start(rotulo(titulo, "secao"), False, False, 0)
-        lista = nova_lista()
-        for iid, g, icone, nome, _d, _p, visivel in ITENS:
-            if g != grupo or not visivel(self.sis):
-                continue
-            sw = Gtk.Switch()
-            row, d = linha_lista(icone, nome, "", sw, (REINICIO.get(iid, ""),))
-            self._status_label(iid, d)
-            row.set_activatable(True)
-            lista.add(row)
-            self.switches[iid] = sw
-            self.descs[iid] = d
-        lista.connect("row-activated", lambda _l, r: self._alternar(r))
-        caixa.pack_start(lista, False, False, 0)
-        return caixa
-
-    def _alternar(self, row):
-        for iid, sw in self.switches.items():
-            if sw.get_ancestor(Gtk.ListBoxRow) is row:
-                sw.set_active(not sw.get_active())
-
-    def _trocou_perfil(self, botao):
-        if botao.get_active():
-            self.perfil = "4gb" if botao is self.bt4 else "8gb"
-            self._aplicar_perfil()
-
-    def _aplicar_perfil(self):
-        for item in ITENS:
-            iid = item[0]
-            if iid in self.switches:
-                self.switches[iid].set_active(item[5](self.perfil, self.sis))
-                self.descs[iid].set_text(descricao(iid, self.perfil, self.sis))
 
     def atualizar_cartoes(self):
         s = detectar()
@@ -1561,6 +1501,643 @@ class Janela(Gtk.ApplicationWindow):
         threading.Thread(target=lambda: GLib.idle_add(self.v_lixo.set_text, humano(estimar_lixo())),
                          daemon=True).start()
         self._atualizar_status()
+
+    def __init__(self, app):
+        super().__init__(application=app)
+        self.sis = detectar()
+        self.perfil = "4gb" if self.sis["mem_total"] <= 6_000_000 else "8gb"
+        self.descs, self.passos = {}, {}
+        self.status_lbl, self.sw_estado, self.estados, self.ativados = {}, {}, {}, {}
+        self.acoes, self.pendentes, self.limpa_checks = {}, {}, {}
+        self.lendo_estado = False
+        self.cpu_modo = None
+        self.cpu_radios = {}
+        self.processo = None
+        self.liberado = None
+        self.voltar_aba = "inicio"
+        self.boot = None
+        self.espaco_carregado = False
+        self.disco_lido = False
+        self.cpu_ant = ler_cpu()
+        self.proc_ant = ler_processos()
+        GLib.timeout_add_seconds(3, self._tick_monitor)
+
+        area = Gdk.Display.get_default().get_monitor(0).get_workarea()
+        self.set_default_size(min(1120, area.width - 40), min(760, area.height - 50))
+        icone = os.path.join(AQUI, "otimizador-mint.svg")
+        if os.path.exists(icone):
+            self.set_icon_from_file(icone)
+        else:
+            self.set_icon_name("otimizador-mint")
+
+        # páginas (cada uma com título e descrição no topo)
+        self.abas = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=150)
+        construtores = {
+            "inicio": self._pagina_inicio, "limpeza": self._pagina_limpeza, "memoria": self._pagina_memoria,
+            "processador": self._pagina_processador, "disco": self._pagina_disco, "rede": self._pagina_rede,
+            "navegador": self._pagina_navegador, "inicializacao": self._pagina_inicializacao_completa,
+            "monitor": self._pagina_monitor, "espaco": self._pagina_espaco, "sistema": self._pagina_sistema,
+        }
+        for _g, paginas in PAGINAS:
+            for nome, titulo, _i, desc in paginas:
+                caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+                cab = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_start=24, margin_end=24,
+                              margin_top=18)
+                cab.pack_start(rotulo(titulo, "titulo-pagina"), False, False, 0)
+                cab.pack_start(rotulo(desc, "intro"), False, False, 0)
+                caixa.pack_start(cab, False, False, 0)
+                caixa.pack_start(construtores[nome](), True, True, 0)
+                self.abas.add_named(caixa, nome)
+        self.abas.connect("notify::visible-child-name", self._trocou_aba)
+
+        # barra que aparece quando há mudanças para aplicar
+        self.barra = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_UP, transition_duration=180)
+        caixa = classe(Gtk.Box(spacing=12), "barra-aplicar")
+        img = Gtk.Image.new_from_icon_name("document-edit-symbolic", Gtk.IconSize.BUTTON)
+        caixa.pack_start(img, False, False, 0)
+        textos = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.barra_titulo = rotulo("", "linha-titulo")
+        self.barra_lista = rotulo("", "linha-sub")
+        self.barra_lista.set_ellipsize(3)
+        textos.pack_start(self.barra_titulo, False, False, 0)
+        textos.pack_start(self.barra_lista, False, False, 0)
+        caixa.pack_start(textos, True, True, 0)
+        b = Gtk.Button(label="Descartar")
+        b.connect("clicked", self._descartar)
+        aplicar = classe(Gtk.Button(label="Aplicar"), "suggested-action", "botao-aplicar")
+        aplicar.connect("clicked", self._aplicar_pendentes)
+        caixa.pack_end(aplicar, False, False, 0)
+        caixa.pack_end(b, False, False, 0)
+        self.barra.add(caixa)
+
+        coluna = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        coluna.pack_start(self.abas, True, True, 0)
+        coluna.pack_end(self.barra, False, False, 0)
+        self.conteudo = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=200)
+        self.conteudo.add_named(coluna, "paginas")
+        self.conteudo.add_named(self._pagina_progresso(), "progresso")
+
+        corpo = Gtk.Box()
+        lateral = classe(Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER), "lateral")
+        lateral.set_size_request(224, -1)
+        lateral.add(self._montar_menu())
+        corpo.pack_start(lateral, False, False, 0)
+        corpo.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 0)
+        corpo.pack_start(self.conteudo, True, True, 0)
+        self.add(corpo)
+        self._montar_cabecalho()
+
+        self._aplicar_perfil()
+        self.atualizar_cartoes()
+        threading.Thread(target=self._carregar_boot, daemon=True).start()
+        self._ir("inicio")
+
+    # ------------------------------------------------ cabeçalho e menu lateral
+    def _montar_cabecalho(self):
+        self.hb = Gtk.HeaderBar(show_close_button=True, title="Otimizador Mint")
+        self.set_titlebar(self.hb)
+        if SIMULAR:
+            self.hb.pack_start(classe(Gtk.Label(label="SIMULAÇÃO"), "aviso-sim"))
+        menu = Gtk.MenuButton()
+        menu.add(Gtk.Image.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.BUTTON))
+        pop = Gtk.Popover()
+        caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin=8)
+        for texto, acao in (("Desfazer todas as otimizações…", self._desfazer),
+                            ("Abrir a pasta de logs", lambda *_: abrir(LOG_DIR)),
+                            ("Sobre o Otimizador Mint", self._sobre)):
+            b = Gtk.ModelButton(text=texto)
+            b.connect("clicked", acao)
+            caixa.pack_start(b, False, False, 0)
+        caixa.show_all()
+        pop.add(caixa)
+        menu.set_popover(pop)
+        self.hb.pack_end(menu)
+
+    def _sobre(self, *_):
+        d = Gtk.AboutDialog(transient_for=self, modal=True, program_name="Otimizador Mint",
+                            version=self._versao(), license_type=Gtk.License.MIT_X11,
+                            comments="Limpeza e ajustes para o Linux Mint XFCE, com desfazer e confirmação.",
+                            website="https://otimizador-mint.onrender.com", website_label="Site e download")
+        d.set_logo_icon_name("otimizador-mint")
+        d.run()
+        d.destroy()
+
+    @staticmethod
+    def _versao():
+        m = re.search(r'^VERSAO="([^"]+)"', ler_arq(SCRIPT), re.M)
+        return m.group(1) if m else ""
+
+    def _montar_menu(self):
+        self.menu = classe(Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE), "barra-lateral")
+        self.menu_rows, self.menu_badges = {}, {}
+        tema = Gtk.IconTheme.get_default()
+        for grupo, paginas in PAGINAS:
+            cab = Gtk.ListBoxRow(selectable=False, activatable=False)
+            cab.add(rotulo(grupo.upper(), "grupo-menu"))
+            self.menu.add(cab)
+            for nome, titulo, icone, _d in paginas:
+                row = Gtk.ListBoxRow()
+                caixa = Gtk.Box(spacing=11)
+                caixa.pack_start(Gtk.Image.new_from_icon_name(
+                    icone if tema.has_icon(icone) else "preferences-system-symbolic", Gtk.IconSize.MENU),
+                    False, False, 0)
+                caixa.pack_start(rotulo(titulo), True, True, 0)
+                badge = classe(rotulo(""), "badge")
+                badge.set_no_show_all(True)
+                caixa.pack_end(badge, False, False, 0)
+                row.add(caixa)
+                self.menu.add(row)
+                self.menu_rows[nome] = row
+                self.menu_badges[nome] = badge
+        self.menu.connect("row-selected", self._menu_selecionou)
+        return self.menu
+
+    def _menu_selecionou(self, _lb, row):
+        for nome, r in self.menu_rows.items():
+            if r is row:
+                self.abas.set_visible_child_name(nome)
+                self.hb.set_subtitle(TITULOS[nome][0])
+
+    def _ir(self, nome):
+        if nome in self.menu_rows:
+            self.menu.select_row(self.menu_rows[nome])
+
+    def _trocou_aba(self, *_):
+        aba = self.abas.get_visible_child_name()
+        if aba == "espaco" and not self.espaco_carregado:
+            self.analisar_espaco()
+        if aba == "monitor":
+            self._tick_monitor()
+            if not self.disco_lido:
+                self._ler_saude_disco()
+        if aba == "sistema":
+            self._mostrar_historico()
+        if aba == "navegador":
+            self._ler_navegadores()
+        if aba == "disco":
+            self._ler_discos()
+        if aba in ("memoria", "processador"):
+            self._ler_cpuram()
+        if aba == "rede":
+            self._ler_rede()
+
+    # ================================================ INÍCIO
+    def _pagina_inicio(self):
+        raiz = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16, margin=22, margin_top=14)
+        grade = Gtk.Grid(column_spacing=14, column_homogeneous=True)
+        c1, self.v_ram, self.s_ram, self.b_ram = self._cartao("Memória", "media-flash-symbolic")
+        c2, self.v_disco, self.s_disco, self.b_disco = self._cartao("Disco", "drive-harddisk-symbolic")
+        c3, self.v_lixo, self.s_lixo, _ = self._cartao("Lixo encontrado", "user-trash-symbolic", False)
+        c4, self.v_boot, self.s_boot, _ = self._cartao("Tempo de boot", "system-reboot-symbolic", False)
+        for i, c in enumerate((c1, c2, c3, c4)):
+            grade.attach(c, i, 0, 1, 1)
+        raiz.pack_start(grade, False, False, 0)
+
+        # otimização recomendada
+        rec = classe(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10), "cartao", "destaque")
+        topo = Gtk.Box(spacing=10)
+        img = classe(Gtk.Image.new_from_icon_name("starred-symbolic", Gtk.IconSize.LARGE_TOOLBAR), "icone-redondo")
+        topo.pack_start(img, False, False, 0)
+        t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        t.pack_start(rotulo("Otimização recomendada", "linha-titulo-grande"), False, False, 0)
+        hd = "HD" if self.sis["hd"] else "SSD"
+        t.pack_start(rotulo(f"{self.sis['distro']} · {gb(self.sis['mem_total'])} GB de RAM · {hd}"
+                            + (" · notebook" if self.sis["bateria"] else ""), "intro"), False, False, 0)
+        topo.pack_start(t, True, True, 0)
+        perfil = classe(Gtk.Box(), "linked")
+        self.bt4 = Gtk.RadioButton.new_with_label(None, "4 GB")
+        self.bt8 = Gtk.RadioButton.new_with_label_from_widget(self.bt4, "8 GB ou mais")
+        for b in (self.bt4, self.bt8):
+            b.set_mode(False)
+            b.connect("toggled", self._trocou_perfil)
+            perfil.pack_start(b, False, False, 0)
+        (self.bt4 if self.perfil == "4gb" else self.bt8).set_active(True)
+        perfil.set_valign(Gtk.Align.CENTER)
+        perfil.set_tooltip_text("Perfil de RAM: muda o tamanho do zram, o swappiness e outros ajustes")
+        topo.pack_end(perfil, False, False, 0)
+        rec.pack_start(topo, False, False, 0)
+        self.rec_desc = rotulo("", "intro", wrap=True)
+        rec.pack_start(self.rec_desc, False, False, 0)
+        rodape = Gtk.Box(spacing=10)
+        self.rec_timeshift = Gtk.CheckButton(label="Criar um ponto de restauração no Timeshift antes")
+        self.rec_timeshift.set_sensitive(self.sis["timeshift"])
+        if not self.sis["timeshift"]:
+            self.rec_timeshift.set_tooltip_text("Configure o Timeshift primeiro (Manutenção → Ferramentas)")
+        rodape.pack_start(self.rec_timeshift, False, False, 0)
+        otimizar = classe(Gtk.Button(), "botao-principal")
+        cb = Gtk.Box(spacing=8)
+        cb.pack_start(Gtk.Image.new_from_icon_name("starred-symbolic", Gtk.IconSize.BUTTON), False, False, 0)
+        cb.pack_start(Gtk.Label(label="Otimizar agora"), False, False, 0)
+        otimizar.add(cb)
+        otimizar.connect("clicked", self._otimizar_recomendado)
+        rapida = classe(Gtk.Button(label="Só limpeza rápida"), "botao-secundario")
+        rapida.connect("clicked", lambda *_: self.iniciar(LIMPEZA_RAPIDA))
+        rodape.pack_end(otimizar, False, False, 0)
+        rodape.pack_end(rapida, False, False, 0)
+        rec.pack_start(rodape, False, False, 0)
+        raiz.pack_start(rec, False, False, 0)
+
+        # saúde dos ajustes
+        topo = Gtk.Box(spacing=10)
+        topo.pack_start(rotulo("Seus ajustes", "secao"), False, False, 0)
+        self.saude_resumo = rotulo("", "intro")
+        topo.pack_end(self.saude_resumo, False, False, 0)
+        raiz.pack_start(topo, False, False, 0)
+        self.saude_lista = nova_lista()
+        raiz.pack_start(self.saude_lista, False, False, 0)
+        return pagina_rolavel(raiz)
+
+    def _recomendados(self):
+        """Ajustes de desempenho recomendados para este PC que ainda não estão ligados."""
+        rec = [i[0] for i in ITENS if i[1] == "desempenho" and i[0] not in ("timeshift", "apps")
+               and i[6](self.sis) and i[5](self.perfil, self.sis)]
+        if not self.sis["hd"]:
+            rec = [r for r in rec if r != "disco"] + ["trimauto"]
+        faltam = [r for r in rec if not self.estados.get(r, (False, False, ""))[1]]
+        return rec, faltam
+
+    def _otimizar_recomendado(self, *_):
+        _rec, faltam = self._recomendados()
+        itens = (["timeshift"] if self.rec_timeshift.get_active() else []) + \
+            [i[0] for i in ITENS if i[1] == "limpeza" and i[5](self.perfil, self.sis)] + faltam
+        self.iniciar(itens)
+
+    def _trocou_perfil(self, botao):
+        if botao.get_active():
+            self.perfil = "4gb" if botao is self.bt4 else "8gb"
+            self._aplicar_perfil()
+
+    def _aplicar_perfil(self):
+        for chave, d in self.descs.items():
+            if any(i[0] == chave for i in ITENS):
+                d.set_text(descricao(chave, self.perfil, self.sis))
+        self._descrever_recomendado()
+
+    def _descrever_recomendado(self):
+        if not hasattr(self, "rec_desc"):
+            return
+        rec, faltam = self._recomendados()
+        limpeza = [NOMES[i[0]].lower() for i in ITENS if i[1] == "limpeza" and i[5](self.perfil, self.sis)]
+        if faltam:
+            texto = (f"Liga {len(faltam)} ajuste{'s' if len(faltam) > 1 else ''} pensado{'s' if len(faltam) > 1 else ''}"
+                     f" para este PC: {', '.join(nome_ajuste(f) for f in faltam)}.")
+        else:
+            texto = f"Os {len(rec)} ajustes recomendados para este PC já estão ligados."
+        texto += f"\nE faz a limpeza: {', '.join(limpeza)}. Tudo pode ser desfeito depois."
+        self.rec_desc.set_text(texto)
+
+    # ================================================ LIMPEZA
+    def _pagina_limpeza(self):
+        raiz = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
+        raiz.pack_start(rotulo(
+            "Marque o que limpar e clique em “Limpar agora”. Do cache só sai o que está sem uso há mais de 30 "
+            "dias; senhas, histórico e arquivos seus não são tocados.", "intro", wrap=True), False, False, 0)
+        lista = nova_lista()
+        for iid, g, icone, nome, _d, padrao, visivel in ITENS:
+            if g != "limpeza" or not visivel(self.sis):
+                continue
+            ck = Gtk.CheckButton(active=padrao(self.perfil, self.sis))
+            row, d = linha_lista(icone, nome, descricao(iid, self.perfil, self.sis), ck,
+                                 ("apaga de vez",) if iid == "lixeira" else ())
+            self._status_label(iid, d)
+            row.set_activatable(True)
+            lista.add(row)
+            self.limpa_checks[iid] = ck
+        lista.connect("row-activated", lambda _l, r: [ck.set_active(not ck.get_active())
+                                                      for ck in self.limpa_checks.values()
+                                                      if ck.get_ancestor(Gtk.ListBoxRow) is r])
+        raiz.pack_start(lista, False, False, 0)
+        rodape = Gtk.Box(spacing=10)
+        self.limpa_info = rotulo("", "intro")
+        rodape.pack_start(self.limpa_info, False, False, 0)
+        b = classe(Gtk.Button(label="Limpar agora"), "botao-principal")
+        b.connect("clicked", lambda *_: self.iniciar([i for i, ck in self.limpa_checks.items() if ck.get_active()]))
+        rodape.pack_end(b, False, False, 0)
+        raiz.pack_start(rodape, False, False, 6)
+        return pagina_rolavel(raiz)
+
+    # ================================================ ajustes com interruptor (todas as páginas)
+    def _linha_ajuste(self, chave):
+        item = next((i for i in ITENS if i[0] == chave), None)
+        if item:
+            icone, titulo, desc, tags = item[2], item[3], descricao(chave, self.perfil, self.sis), \
+                (REINICIO.get(chave, ""),)
+        else:
+            icone, titulo, desc, tags = EXTRA_AJUSTES[chave]
+        sw = self._sw_ajuste(chave, chave, chave + "off")
+        row, d = linha_lista(icone, titulo, desc, sw, tags)
+        self.descs[chave] = d
+        self._status_label(chave, d)
+        return row
+
+    def _secao_ajustes(self, caixa, titulo, chaves, intro=None):
+        visiveis = []
+        for c in chaves:
+            item = next((i for i in ITENS if i[0] == c), None)
+            if item and not item[6](self.sis):
+                continue
+            if c == "disco" and not self.sis["hd"]:
+                continue
+            visiveis.append(c)
+        if not visiveis:
+            return None
+        caixa.pack_start(rotulo(titulo, "secao"), False, False, 0)
+        if intro:
+            caixa.pack_start(rotulo(intro, "intro", wrap=True), False, False, 0)
+        lista = nova_lista()
+        for c in visiveis:
+            lista.add(self._linha_ajuste(c))
+        caixa.pack_start(lista, False, False, 0)
+        return lista
+
+    def _sw_ajuste(self, chave, ligar, desligar):
+        """Interruptor que mostra o estado real; mudar só marca para aplicar (barra embaixo)."""
+        sw = Gtk.Switch()
+        self.sw_estado[chave] = sw
+        self.acoes[chave] = (ligar, desligar)
+        sw.connect("notify::active", lambda s, _p: self._mudou_ajuste(chave, s.get_active()))
+        return sw
+
+    def _mudou_ajuste(self, chave, quero):
+        if self.lendo_estado:
+            return
+        real = modo_cpu_fixo(self.estados, self.ativados) if chave == "cpumodo" else \
+            self.estados.get(chave, (False, False, ""))[1]
+        if quero == real:
+            self.pendentes.pop(chave, None)
+        else:
+            self.pendentes[chave] = quero
+        self._mostrar_pendencia(chave)
+        self._atualizar_barra()
+
+    def _texto_modo_cpu(self, est, ativados):
+        nomes = dict((m, n) for m, n, _t in MODOS_CPU_UI)
+        modo = modo_cpu_fixo(est, ativados)
+        if modo == "padrao":
+            return f'<span foreground="{CINZA}">○ Nenhum modo fixo: o sistema decide sozinho.</span>'
+        agora, _conf, det = est["cpufixo"]
+        quando = data_ativacao("cpufixo", ativados)
+        desde = f" desde {fmt_data(quando)}" if quando else ""
+        if agora:
+            return f'<span foreground="{VERDE}">● Modo “{nomes[modo]}” valendo{desde}</span> · {det}'
+        return (f'<span foreground="{AMARELO}">⚠ Modo “{nomes[modo]}” escolhido{desde}, mas o processador '
+                f'está em outro modo agora. Aplique de novo</span> · {det}')
+
+    def _mostrar_pendencia(self, chave):
+        if chave in self.pendentes:
+            q = self.pendentes[chave]
+            acao = (f"vai mudar para “{dict((m, n) for m, n, _t in MODOS_CPU_UI)[q]}”" if chave == "cpumodo"
+                    else "vai ser ligado" if q else "vai ser desligado")
+            texto = f'<span foreground="{AZUL}">→ {acao.capitalize()} quando você clicar em Aplicar</span>'
+        else:
+            texto = texto_status("cpufixo" if chave == "cpumodo" else chave,
+                                 self.estados.get("cpufixo" if chave == "cpumodo" else chave), self.ativados)
+        if chave == "cpumodo":
+            self.cpu_modo_status.set_markup(texto if chave in self.pendentes
+                                            else self._texto_modo_cpu(self.estados, self.ativados))
+            return
+        for lbl in self.status_lbl.get(chave, []):
+            lbl.set_markup(texto)
+            lbl.set_visible(bool(texto))
+
+    def _atualizar_barra(self):
+        n = len(self.pendentes)
+        self.barra.set_reveal_child(n > 0)
+        if n:
+            self.barra_titulo.set_text(f"{n} mudança{'s' if n > 1 else ''} para aplicar")
+            nomes = []
+            for chave, q in self.pendentes.items():
+                if chave == "cpumodo":
+                    nomes.append(f"processador: {dict((m, n_) for m, n_, _t in MODOS_CPU_UI)[q].lower()}")
+                else:
+                    n_ = nome_ajuste(chave)
+                    nomes.append(f"{'ligar' if q else 'desligar'} {n_[0].lower() + n_[1:]}")
+            self.barra_lista.set_text(", ".join(nomes) + ". Fica valendo até você mudar de novo.")
+
+    def _aplicar_pendentes(self, *_):
+        ordem = [i[0] for i in ITENS]
+        itens = []
+        for chave, q in sorted(self.pendentes.items(), key=lambda kv: ordem.index(kv[0]) if kv[0] in ordem else 99):
+            if chave == "cpumodo":
+                itens.append("cpufixooff" if q == "padrao" else f"cpufixo={q}")
+            else:
+                ligar, desligar = self.acoes[chave]
+                itens.append(ligar if q else desligar)
+        self.pendentes.clear()
+        self._atualizar_barra()
+        if itens:
+            self.iniciar(itens)
+
+    def _descartar(self, *_):
+        self.pendentes.clear()
+        self._atualizar_barra()
+        self._mostrar_status(self.estados, self.ativados)
+
+    def _mostrar_status(self, est, ativados):
+        self.estados, self.ativados = est, ativados
+        for chave, labels in self.status_lbl.items():
+            texto = texto_status(chave, est.get(chave), ativados)
+            for lbl in labels:
+                lbl.set_markup(texto)
+                lbl.set_visible(bool(texto))
+        self.lendo_estado = True
+        for chave, sw in self.sw_estado.items():
+            if chave in est:
+                sw.set_active(self.pendentes.get(chave, est[chave][1]))
+        modo = self.pendentes.get("cpumodo", modo_cpu_fixo(est, ativados))
+        if modo in self.cpu_radios:
+            self.cpu_radios[modo].set_active(True)
+        self.lendo_estado = False
+        for chave in self.pendentes:
+            self._mostrar_pendencia(chave)
+        if hasattr(self, "cpu_modo_status") and "cpumodo" not in self.pendentes:
+            self.cpu_modo_status.set_markup(self._texto_modo_cpu(est, ativados))
+
+        # alertas: configurado, mas sem efeito
+        alertas = [k for k, (a, c, _d) in est.items() if c and not a and k not in SO_NO_BOOT]
+        no_boot = [k for k, (a, c, _d) in est.items() if c and not a and k in SO_NO_BOOT]
+        ativos = [k for k, (a, c, _d) in est.items() if c and a and k in PAGINA_DO_AJUSTE]
+        for pagina, badge in self.menu_badges.items():
+            n = sum(1 for k in alertas if PAGINA_DO_AJUSTE.get(k) == pagina)
+            badge.set_text(str(n))
+            badge.set_visible(n > 0)
+        if hasattr(self, "saude_lista"):
+            for row in self.saude_lista.get_children():
+                self.saude_lista.remove(row)
+            partes = [f"{len(ativos)} ativos"]
+            if no_boot:
+                partes.append(f"{len(no_boot)} esperando reiniciar")
+            if alertas:
+                partes.append(f"{len(alertas)} precisa{'m' if len(alertas) > 1 else ''} de atenção")
+            self.saude_resumo.set_text(" · ".join(partes))
+            for k in alertas:
+                b = classe(Gtk.Button(label="Corrigir"), "flat")
+                b.connect("clicked", lambda _b, c=k: self.iniciar([c]))
+                ir = classe(Gtk.Button(label="Ver"), "flat")
+                ir.connect("clicked", lambda _b, p=PAGINA_DO_AJUSTE.get(k, "inicio"): self._ir(p))
+                cx = Gtk.Box(spacing=4)
+                cx.pack_start(ir, False, False, 0)
+                cx.pack_start(b, False, False, 0)
+                det = est[k][2]
+                self.saude_lista.add(linha_lista("dialog-warning-symbolic", nome_ajuste(k),
+                                                 "Está ligado, mas não está valendo agora. “Corrigir” aplica de novo."
+                                                 + (f" ({det})" if det else ""), cx, ("atenção",))[0])
+            for k in no_boot:
+                self.saude_lista.add(linha_lista("view-refresh-symbolic", nome_ajuste(k),
+                                                 "Configurado: começa a valer quando você reiniciar o PC.", None,
+                                                 ("vale no próximo boot",))[0])
+            if not alertas and not no_boot:
+                self.saude_lista.add(linha_lista(
+                    "emblem-ok-symbolic", "Tudo valendo",
+                    f"Os {len(ativos)} ajustes ligados foram conferidos agora no sistema e estão funcionando. "
+                    "Eles continuam depois de reiniciar, até você desligar.")[0])
+            self.saude_lista.show_all()
+        self._descrever_recomendado()
+        return False
+
+    # ================================================ MEMÓRIA
+    def _pagina_memoria(self):
+        conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
+        self._secao_ajustes(conteudo, "Memória e swap", ["zram", "memoria", "earlyoom", "preload"])
+        self._secao_ajustes(conteudo, "Pastas na memória RAM", ["tmpram", "cacheram"],
+                            "Ler e gravar na RAM é milhares de vezes mais rápido que num HD. Estas opções põem na "
+                            "RAM coisas que são temporárias de qualquer jeito. Valem a partir do próximo boot, porque "
+                            "trocar com o sistema rodando apagaria arquivos abertos.")
+        self.cache_ram_desc = self.descs["cacheram"]
+
+        conteudo.pack_start(rotulo("Apps pré-carregados na RAM", "secao"), False, False, 0)
+        conteudo.pack_start(rotulo(
+            "Marque os apps que você mais usa: os arquivos deles são lidos para a RAM 45 s depois do login, com "
+            "prioridade mínima, e eles abrem quase na hora. É o cache do Linux: se a memória apertar, o sistema "
+            "libera sozinho.", "intro", wrap=True), False, False, 0)
+        self.apps_lista = nova_lista()
+        conteudo.pack_start(self.apps_lista, False, False, 0)
+        rodape = Gtk.Box(spacing=10)
+        self.apps_total = rotulo("", "intro")
+        rodape.pack_start(self.apps_total, False, False, 0)
+        b_off = classe(Gtk.Button(label="Desligar"), "flat")
+        b_off.connect("clicked", lambda *_: self.iniciar(["appsramoff"]))
+        b_on = classe(Gtk.Button(label="Carregar na RAM"), "botao-secundario")
+        b_on.connect("clicked", self._aplicar_apps_ram)
+        rodape.pack_end(b_on, False, False, 0)
+        rodape.pack_end(b_off, False, False, 0)
+        conteudo.pack_start(rodape, False, False, 0)
+        self.apps_status = rotulo("", "linha-sub", wrap=True)
+        self.status_lbl.setdefault("appsram", []).append(self.apps_status)
+        conteudo.pack_start(self.apps_status, False, False, 0)
+        conteudo.pack_start(rotulo("O perfil do navegador na RAM fica na página Navegador.", "intro"),
+                            False, False, 0)
+        self.apps_checks = {}
+        return pagina_rolavel(conteudo)
+
+    # ================================================ PROCESSADOR E ENERGIA
+    def _pagina_processador(self):
+        conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
+        lista = nova_lista()
+        row, self.cpu_desc = linha_lista("utilities-system-monitor-symbolic", "…", "")
+        self.cpu_titulo = row.get_child().get_children()[1].get_children()[0].get_children()[0]
+        lista.add(row)
+        conteudo.pack_start(lista, False, False, 0)
+
+        conteudo.pack_start(rotulo("Modo do processador", "secao"), False, False, 0)
+        conteudo.pack_start(rotulo(
+            "O modo escolhido fica valendo também depois de reiniciar, na tomada e na bateria, até você trocar. "
+            "Por trás ele ajusta o governor, a preferência de energia (EPP) e o turbo.", "intro", wrap=True),
+            False, False, 0)
+        self.cpu_modo_status = rotulo("", "linha-sub", wrap=True)
+        conteudo.pack_start(self.cpu_modo_status, False, False, 0)
+        modos = nova_lista()
+        grupo = None
+        for modo, nome, texto in MODOS_CPU_UI:
+            r = Gtk.RadioButton.new_from_widget(grupo)
+            grupo = grupo or r
+            r.connect("toggled", lambda b, m=modo: b.get_active() and self._mudou_ajuste("cpumodo", m))
+            self.cpu_radios[modo] = r
+            icone = {"padrao": "emblem-default-symbolic", "desempenho": "power-profile-performance-symbolic",
+                     "equilibrado": "power-profile-balanced-symbolic",
+                     "economia": "power-profile-power-saver-symbolic"}[modo]
+            if not Gtk.IconTheme.get_default().has_icon(icone):
+                icone = "preferences-system-symbolic"
+            row, d = linha_lista(icone, nome, texto, r)
+            row.set_activatable(True)
+            modos.add(row)
+        modos.connect("row-activated", lambda _l, row: [r.set_active(True) for r in self.cpu_radios.values()
+                                                         if r.get_ancestor(Gtk.ListBoxRow) is row])
+        conteudo.pack_start(modos, False, False, 0)
+
+        self._secao_ajustes(conteudo, "Energia", ["tlp", "cpu", "cpubat"])
+        self._secao_ajustes(conteudo, "Aparência", ["compositor"])
+        return pagina_rolavel(conteudo)
+
+    def _mostrar_cpuram(self, cpu, apps, escolhidos, mem):
+        self.cpu_titulo.set_text(f"{cpu['modelo'] or 'Processador'} · {cpu['nucleos']} núcleos")
+        partes = [f"governor {cpu['gov']}"]
+        if cpu["epp"]:
+            partes.append(f"preferência {cpu['epp']}")
+        if cpu["turbo"]:
+            partes.append(f"turbo {cpu['turbo']}")
+        partes.append(f"{cpu['mhz']} MHz agora" + (f" (máx. {cpu['max_mhz']})" if cpu["max_mhz"] else ""))
+        self.cpu_desc.set_text("Agora: " + " · ".join(partes) + f"\nDriver {cpu['driver']}. "
+                               + ("Na tomada." if na_tomada() else "Na bateria."))
+        self.cpu_modo = cpu_modo_atual(cpu)
+
+        tam = "512 MB" if self.perfil == "4gb" else "1,5 GB"
+        cache = tamanho_dir(os.path.join(CASA, ".cache"))
+        self.cache_ram_desc.set_text(
+            f"Navegadores, miniaturas e outros programas guardam cache na RAM (até {tam}). Hoje o ~/.cache tem "
+            f"{humano(cache)} no disco. Começa vazio a cada boot e os programas refazem o que precisarem.")
+
+        for row in self.apps_lista.get_children():
+            self.apps_lista.remove(row)
+        self.apps_checks = {}
+        if not apps:
+            self.apps_lista.add(linha_lista(None, "Nenhum app grande conhecido encontrado", "")[0])
+        tema = Gtk.IconTheme.get_default()
+        for nome, icone, pasta, tam_b, pct in apps:
+            ck = Gtk.CheckButton(active=pasta in escolhidos)
+            ck.connect("toggled", lambda *_: self._somar_apps())
+            self.apps_checks[pasta] = (ck, tam_b)
+            sub = f"{pasta} · {humano(tam_b)}"
+            if pct is not None:
+                sub += f" · {pct:.0f}% já na RAM agora"
+            self.apps_lista.add(linha_lista(icone if tema.has_icon(icone) else "application-x-executable",
+                                            nome, sub, ck)[0])
+        self.apps_lista.show_all()
+        self.mem_total = mem["MemTotal"] * 1024
+        self._somar_apps()
+        return False
+
+    # ================================================ INICIALIZAÇÃO (programas + serviços)
+    def _pagina_inicializacao_completa(self):
+        caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        interna = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        interna.add_titled(self._pagina_inicializacao(), "programas", "Programas ao entrar")
+        interna.add_titled(self._pagina_servicos(), "servicos", "Serviços do sistema")
+        troca = Gtk.StackSwitcher(stack=interna, halign=Gtk.Align.START, margin_start=22, margin_top=12)
+        caixa.pack_start(troca, False, False, 0)
+        caixa.pack_start(interna, True, True, 0)
+        self.inicio_interna = interna
+        return caixa
+
+    # ================================================ voltar da tela de progresso
+    def _voltar(self, *_):
+        if getattr(self, "desinstalado", False):
+            self.get_application().quit()
+            return
+        self.conteudo.set_visible_child_name("paginas")
+        self.menu.set_sensitive(True)
+        self.atualizar_cartoes()
+        if self.voltar_aba == "inicializacao":
+            self._ler_servicos()
+        if self.voltar_aba == "navegador":
+            self._ler_navegadores()
+        if self.voltar_aba == "disco":
+            self._ler_discos()
+        if self.voltar_aba in ("memoria", "processador"):
+            self._ler_cpuram()
+        if self.voltar_aba == "rede":
+            self._ler_rede()
+        self._ir(self.voltar_aba)
 
     # ================================================ progresso (comum a todas as abas)
     def _pagina_progresso(self):
@@ -1660,8 +2237,8 @@ class Janela(Gtk.ApplicationWindow):
         self.atual = unico
         if unico:
             self.passos[unico].set_visible_child_name("rodando")
-        self.abas.set_visible_child_name("otimizar")
-        self.stack.set_visible_child_name("progresso")
+        self.conteudo.set_visible_child_name("progresso")
+        self.menu.set_sensitive(False)
 
         argv = [SCRIPT, "--perfil", self.perfil]
         if modo == "reverter":
@@ -1776,24 +2353,6 @@ class Janela(Gtk.ApplicationWindow):
             return f"Já está valendo. Só {quais} aparece no próximo boot: reinicie quando quiser."
         return "Já está valendo: não precisa reiniciar."
 
-    def _voltar(self, *_):
-        if getattr(self, "desinstalado", False):
-            self.get_application().quit()
-            return
-        self.stack.set_visible_child_name("inicio")
-        self.atualizar_cartoes()
-        if self.voltar_aba == "servicos":
-            self._ler_servicos()
-        if self.voltar_aba == "navegador":
-            self._ler_navegadores()
-        if self.voltar_aba == "disco":
-            self._ler_discos()
-        if self.voltar_aba == "cpuram":
-            self._ler_cpuram()
-        if self.voltar_aba == "rede":
-            self._ler_rede()
-        self.abas.set_visible_child_name(self.voltar_aba)
-
     def _confirmar(self, titulo, texto):
         d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
                               buttons=Gtk.ButtonsType.YES_NO, text=titulo)
@@ -1852,7 +2411,7 @@ class Janela(Gtk.ApplicationWindow):
         self.boot = (total, dict((u, t) for t, u in blame))
         self.v_boot.set_text(fmt_seg(total) if total else "—")
         lento = total > 45
-        self.s_boot.set_text(("Lento: veja as abas Serviços e\nInicialização" if lento else "Boot rápido")
+        self.s_boot.set_text(("Lento: veja a página Inicialização" if lento else "Boot rápido")
                              if total else "não foi possível medir")
         self.sis_boot_total.set_text(fmt_seg(total) if total else "—")
         for f in self.sis_boot_lista.get_children():
@@ -2173,7 +2732,14 @@ class Janela(Gtk.ApplicationWindow):
 
     # ================================================ ABA SISTEMA
     def _pagina_sistema(self):
-        conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22)
+        conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
+        lista = self._secao_ajustes(conteudo, "Ajustes do sistema", ["grub", "aptrapido"])
+        b = classe(Gtk.Button(label="Instalar"), "flat")
+        b.connect("clicked", lambda *_: self.iniciar(["apps"]))
+        row, d = linha_lista("utilities-system-monitor-symbolic", "Ferramentas extras",
+                             descricao("apps", self.perfil, self.sis), b)
+        self._status_label("apps", d)
+        lista.add(row)
         conteudo.pack_start(rotulo("Manutenção automática", "secao"), False, False, 0)
         auto = nova_lista()
         self.auto_sw = Gtk.Switch(active=os.path.exists(os.path.join(TIMER_DIR, TIMER)))
@@ -2324,7 +2890,7 @@ class Janela(Gtk.ApplicationWindow):
 
     # ================================================ ABA NAVEGADOR
     def _pagina_navegador(self):
-        conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22)
+        conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
         conteudo.pack_start(rotulo("Seus navegadores", "secao"), False, False, 0)
         self.nav_lista = nova_lista()
         conteudo.pack_start(self.nav_lista, False, False, 0)
@@ -2446,7 +3012,8 @@ class Janela(Gtk.ApplicationWindow):
 
     # ================================================ ABA DISCO
     def _pagina_disco(self):
-        conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22)
+        conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
+        self._secao_ajustes(conteudo, "Desempenho do disco", ["disco", "lazytime"])
         conteudo.pack_start(rotulo("Seus discos", "secao"), False, False, 0)
         self.dsk_lista = nova_lista()
         conteudo.pack_start(self.dsk_lista, False, False, 0)
@@ -2498,10 +3065,10 @@ class Janela(Gtk.ApplicationWindow):
         row, _d = linha_lista("media-flash-symbolic", "TRIM agora",
                               "Leva poucos segundos. Útil depois de apagar muitos arquivos grandes.", b)
         self.dsk_ssd.add(row)
-        self.dsk_trim_sw = Gtk.Switch()
-        self.dsk_trim_sw.connect("notify::active", self._mudou_trim_auto)
+        self.dsk_trim_sw = self._sw_ajuste("trimauto", "trimauto", "trimautooff")
         row, self.dsk_trim_desc = linha_lista("alarm-symbolic", "TRIM automático toda semana", "",
                                               self.dsk_trim_sw, ("recomendado",))
+        self._status_label("trimauto", self.dsk_trim_desc)
         self.dsk_ssd.add(row)
         conteudo.pack_start(self.dsk_ssd, False, False, 0)
         self.dsk_sem_ssd = rotulo("Este computador não tem SSD, então não precisa de TRIM.", "intro")
@@ -2561,7 +3128,6 @@ class Janela(Gtk.ApplicationWindow):
         self.dsk_lendo = True
         self.dsk_auto.set_active_id(freq if freq in ("weekly", "monthly") else "off")
         ligado, ult, prox = trim
-        self.dsk_trim_sw.set_active(ligado)
         self.dsk_lendo = False
         texto = ("Verifica a fragmentação sozinho e só desfragmenta quando a pontuação passa de 30. "
                  "Roda em segundo plano, com prioridade mínima e só com o PC na tomada.")
@@ -2590,11 +3156,6 @@ class Janela(Gtk.ApplicationWindow):
         self.iniciar([{"weekly": "desfragsemanal", "monthly": "desfragmensal"}.get(combo.get_active_id(),
                                                                                    "desfragautooff")])
 
-    def _mudou_trim_auto(self, sw, _p):
-        if self.dsk_lendo:
-            return
-        self.iniciar(["trimauto" if sw.get_active() else "trimautooff"])
-
     # ================================================ status dos ajustes (todas as abas)
     def _status_label(self, chave, desc):
         """Põe uma linha de status embaixo da descrição de um ajuste."""
@@ -2609,32 +3170,6 @@ class Janela(Gtk.ApplicationWindow):
             est = estado_ajustes(self.perfil, detectar())
             GLib.idle_add(self._mostrar_status, est, ler_ativados())
         threading.Thread(target=trabalho, daemon=True).start()
-
-    def _mostrar_status(self, est, ativados):
-        self.estados = est
-        for chave, labels in self.status_lbl.items():
-            texto = texto_status(chave, est.get(chave), ativados)
-            for lbl in labels:
-                lbl.set_markup(texto)
-                lbl.set_visible(bool(texto))
-        # interruptores das abas CPU/RAM e Rede mostram o estado real
-        self.lendo_estado = True
-        for chave, sw in self.sw_estado.items():
-            if chave in est:
-                sw.set_active(est[chave][1])
-        self.lendo_estado = False
-        return False
-
-    def _sw_ajuste(self, chave, ligar, desligar):
-        """Interruptor que liga/desliga um ajuste na hora (abas CPU/RAM e Rede)."""
-        sw = Gtk.Switch()
-        self.sw_estado[chave] = sw
-
-        def mudou(s, _p):
-            if not self.lendo_estado:
-                self.iniciar([ligar if s.get_active() else desligar])
-        sw.connect("notify::active", mudou)
-        return sw
 
     def _confirmar_resultado(self):
         itens = list(self.itens_rodando)
@@ -2679,139 +3214,12 @@ class Janela(Gtk.ApplicationWindow):
         return False
 
     # ================================================ ABA CPU/RAM
-    def _pagina_cpuram(self):
-        conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22)
-        conteudo.pack_start(rotulo("Processador", "secao"), False, False, 0)
-        lista = nova_lista()
-        row, self.cpu_desc = linha_lista("cpu-symbolic" if Gtk.IconTheme.get_default().has_icon("cpu-symbolic")
-                                         else "system-run-symbolic", "…", "")
-        self.cpu_titulo = row.get_child().get_children()[1].get_children()[0].get_children()[0]
-        lista.add(row)
-        conteudo.pack_start(lista, False, False, 0)
-
-        conteudo.pack_start(rotulo(
-            "O governor decide como a frequência do processador sobe e desce. A preferência de energia (EPP) diz "
-            "ao processador o quanto priorizar velocidade ou economia, e o turbo deixa ele passar da frequência "
-            "base por alguns segundos quando há carga. Trocar o modo vale na hora.", "intro", wrap=True),
-            False, False, 0)
-        modos = nova_lista()
-        self.cpu_botoes = {}
-        for modo, nome, texto in MODOS_CPU:
-            b = classe(Gtk.Button(label="Usar"), "flat")
-            b.connect("clicked", lambda _b, m=modo: self.iniciar([f"cpumodo={m}"]))
-            row, _d = linha_lista({"desempenho": "power-profile-performance-symbolic",
-                                   "equilibrado": "power-profile-balanced-symbolic",
-                                   "economia": "power-profile-power-saver-symbolic"}[modo]
-                                  if Gtk.IconTheme.get_default().has_icon("power-profile-balanced-symbolic")
-                                  else "preferences-system-symbolic", nome, texto, b)
-            self.cpu_botoes[modo] = (b, row)
-            modos.add(row)
-        sw = Gtk.Switch()
-        self.cpu_fixo_sw = sw
-        sw.connect("notify::active", self._mudou_cpu_fixo)
-        row, d = linha_lista("system-lock-screen-symbolic", "Manter o modo depois de reiniciar",
-                             "Sem isso, o modo escolhido vale até reiniciar (ou até o TLP trocar entre tomada "
-                             "e bateria). Ligado, o modo atual fica fixo na tomada e na bateria.", sw)
-        self._status_label("cpufixo", d)
-        modos.add(row)
-        conteudo.pack_start(modos, False, False, 0)
-
-        conteudo.pack_start(rotulo("Pastas na memória RAM", "secao"), False, False, 0)
-        conteudo.pack_start(rotulo(
-            "Ler e gravar na RAM é milhares de vezes mais rápido que num HD. Estas opções põem na RAM coisas que "
-            "são temporárias de qualquer jeito, então nada importante se perde. Elas valem a partir do próximo "
-            "boot, porque trocar com o sistema rodando apagaria arquivos abertos.", "intro", wrap=True),
-            False, False, 0)
-        ram = nova_lista()
-        row, d = linha_lista("folder-symbolic", "/tmp na RAM",
-                             "Temporários de instaladores, compactadores e programas deixam de gravar no disco. "
-                             "Usa só a RAM que ocuparem (no máximo metade dela) e somem ao desligar.",
-                             self._sw_ajuste("tmpram", "tmpram", "tmpramoff"), ("vale no próximo boot",))
-        self._status_label("tmpram", d)
-        ram.add(row)
-        row, self.cache_ram_desc = linha_lista(
-            "folder-download-symbolic", "Cache dos programas (~/.cache) na RAM", "",
-            self._sw_ajuste("cacheram", "cacheram", "cacheramoff"), ("vale no próximo boot",))
-        self._status_label("cacheram", self.cache_ram_desc)
-        ram.add(row)
-        conteudo.pack_start(ram, False, False, 0)
-
-        topo = Gtk.Box(spacing=10)
-        topo.pack_start(rotulo("Apps pré-carregados na RAM", "secao"), False, False, 0)
-        conteudo.pack_start(topo, False, False, 0)
-        conteudo.pack_start(rotulo(
-            "Marque os apps que você mais usa: os arquivos deles são lidos para a RAM logo depois do login, com "
-            "prioridade mínima. Quando você abrir, nada vem do disco, e eles abrem quase na hora. É o cache do "
-            "Linux, então se a memória apertar o sistema libera sozinho. Usa o vmtouch.", "intro", wrap=True),
-            False, False, 0)
-        self.apps_lista = nova_lista()
-        conteudo.pack_start(self.apps_lista, False, False, 0)
-        rodape = Gtk.Box(spacing=10)
-        self.apps_total = rotulo("", "intro")
-        rodape.pack_start(self.apps_total, False, False, 0)
-        b_off = classe(Gtk.Button(label="Desligar"), "flat")
-        b_off.connect("clicked", lambda *_: self.iniciar(["appsramoff"]))
-        b_on = classe(Gtk.Button(label="Carregar na RAM"), "botao-secundario")
-        b_on.connect("clicked", self._aplicar_apps_ram)
-        rodape.pack_end(b_on, False, False, 0)
-        rodape.pack_end(b_off, False, False, 0)
-        conteudo.pack_start(rodape, False, False, 0)
-        self.apps_status = rotulo("", "linha-sub", wrap=True)
-        self.status_lbl.setdefault("appsram", []).append(self.apps_status)
-        conteudo.pack_start(self.apps_status, False, False, 0)
-        conteudo.pack_start(rotulo("Também na RAM: o perfil do navegador (aba Navegador) e a memória comprimida "
-                                   "zram (aba Otimizar).", "intro", wrap=True), False, False, 0)
-        self.apps_checks = {}
-        return pagina_rolavel(conteudo)
-
     def _ler_cpuram(self):
         def trabalho():
             cpu = cpu_estado()
             apps = [(n, i, p, *residencia(p)) for n, i, p in listar_apps_ram()]
             GLib.idle_add(self._mostrar_cpuram, cpu, apps, apps_ram_escolhidos(), ler_meminfo())
         threading.Thread(target=trabalho, daemon=True).start()
-
-    def _mostrar_cpuram(self, cpu, apps, escolhidos, mem):
-        self.cpu_titulo.set_text(f"{cpu['modelo'] or 'Processador'} · {cpu['nucleos']} núcleos")
-        partes = [f"governor {cpu['gov']}"]
-        if cpu["epp"]:
-            partes.append(f"preferência {cpu['epp']}")
-        if cpu["turbo"]:
-            partes.append(f"turbo {cpu['turbo']}")
-        partes.append(f"{cpu['mhz']} MHz agora" + (f" (máx. {cpu['max_mhz']})" if cpu["max_mhz"] else ""))
-        self.cpu_desc.set_text("Agora: " + " · ".join(partes) + f"\nDriver {cpu['driver']}. "
-                               + ("Na tomada." if na_tomada() else "Na bateria."))
-        atual = cpu_modo_atual(cpu)
-        self.cpu_modo = atual
-        for modo, (b, _row) in self.cpu_botoes.items():
-            b.set_label("Em uso" if modo == atual else "Usar")
-            b.set_sensitive(modo != atual)
-
-        tam = "512 MB" if self.perfil == "4gb" else "1,5 GB"
-        cache = tamanho_dir(os.path.join(CASA, ".cache"))
-        self.cache_ram_desc.set_text(
-            f"Navegadores, miniaturas e outros programas guardam cache na RAM (até {tam}). Hoje o ~/.cache tem "
-            f"{humano(cache)} no disco. Começa vazio a cada boot e os programas refazem o que precisarem.")
-
-        for row in self.apps_lista.get_children():
-            self.apps_lista.remove(row)
-        self.apps_checks = {}
-        if not apps:
-            self.apps_lista.add(linha_lista(None, "Nenhum app grande conhecido encontrado", "")[0])
-        for nome, icone, pasta, tam_b, pct in apps:
-            ck = Gtk.CheckButton(active=pasta in escolhidos)
-            ck.connect("toggled", lambda *_: self._somar_apps())
-            self.apps_checks[pasta] = (ck, tam_b)
-            sub = f"{pasta} · {humano(tam_b)}"
-            if pct is not None:
-                sub += f" · {pct:.0f}% já na RAM agora"
-            tema = Gtk.IconTheme.get_default()
-            self.apps_lista.add(linha_lista(icone if tema.has_icon(icone) else "application-x-executable",
-                                            nome, sub, ck)[0])
-        self.apps_lista.show_all()
-        self.mem_total = mem["MemTotal"] * 1024
-        self._somar_apps()
-        return False
 
     def _somar_apps(self):
         total = sum(t for ck, t in self.apps_checks.values() if ck.get_active())
@@ -2828,17 +3236,9 @@ class Janela(Gtk.ApplicationWindow):
             f.write("\n".join(pastas) + "\n")
         self.iniciar(["appsram"])
 
-    def _mudou_cpu_fixo(self, sw, _p):
-        if self.lendo_estado:
-            return
-        if sw.get_active():
-            self.iniciar([f"cpufixo={self.cpu_modo or 'equilibrado'}"])
-        else:
-            self.iniciar(["cpufixooff"])
-
     # ================================================ ABA REDE
     def _pagina_rede(self):
-        conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22)
+        conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
         conteudo.pack_start(rotulo("Sua conexão", "secao"), False, False, 0)
         self.rede_placas = nova_lista()
         conteudo.pack_start(self.rede_placas, False, False, 0)
@@ -3252,15 +3652,16 @@ class App(Gtk.Application):
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         jan = Janela(self)
         jan.show_all()
+        if "--pagina" in sys.argv:
+            jan._ir(sys.argv[sys.argv.index("--pagina") + 1])
         if CAPTURA:
-            roteiro = ["otimizar", "monitor", "navegador", "inicializacao", "servicos", "espaco", "disco",
-                       "cpuram", "rede", "sistema"]
+            roteiro = [n for _g, ps in PAGINAS for n, *_r in ps]
 
             def passo(i=0):
                 if i > 0:
                     jan.capturar(f"{CAPTURA}-{i}-{roteiro[i - 1]}.png")
                 if i < len(roteiro):
-                    jan.abas.set_visible_child_name(roteiro[i])
+                    jan._ir(roteiro[i])
                     GLib.timeout_add(9000 if roteiro[i] == "espaco" else 2500, passo, i + 1)
                 else:
                     self.quit()
@@ -3268,8 +3669,36 @@ class App(Gtk.Application):
             GLib.timeout_add(3000, passo)
 
 
+def verificar_no_login():
+    """Roda sem janela, 1 minuto depois do login: avisa se algum ajuste ligado parou de valer."""
+    sis = detectar()
+    perfil = "4gb" if sis["mem_total"] <= 6_000_000 else "8gb"
+    est = estado_ajustes(perfil, sis)
+    problemas = [k for k, (agora, conf, _d) in est.items() if conf and not agora and k not in SO_NO_BOOT]
+    if not problemas:
+        print("Tudo valendo.")
+        return
+    nomes = ", ".join(nome_ajuste(k) for k in problemas)
+    print("Não está valendo:", nomes)
+    texto = f"{nomes}. Abra o app para aplicar de novo."
+    base = ["notify-send", "-i", "otimizador-mint", "-a", "Otimizador Mint",
+            "Um ajuste parou de valer" if len(problemas) == 1 else f"{len(problemas)} ajustes pararam de valer", texto]
+    try:
+        r = subprocess.run(base + ["-A", "abrir=Abrir e corrigir", "--wait"], capture_output=True, text=True,
+                           timeout=1800)
+        if r.returncode != 0:          # notify-send antigo, sem botões
+            subprocess.run(base)
+        elif r.stdout.strip() == "abrir":
+            os.execv(sys.executable, [sys.executable, os.path.realpath(__file__), "--pagina", "inicio"])
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 if __name__ == "__main__":
     if not os.path.exists(SCRIPT):
         print("Não achei o otimizador-mint.sh ao lado deste arquivo.")
         sys.exit(1)
+    if "--verificar" in sys.argv:
+        verificar_no_login()
+        sys.exit(0)
     App().run([sys.argv[0]])

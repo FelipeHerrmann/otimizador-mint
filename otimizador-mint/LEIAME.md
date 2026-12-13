@@ -37,7 +37,21 @@ otimizador-mint --desinstalar [--purgar] [--manter-ajustes]
 Saem o programa, o atalho do menu, o ícone, os logs, o histórico e a limpeza semanal.
 Se o perfil do navegador estiver na RAM, feche o navegador antes.
 
-## Abas da janela
+## Como a janela funciona (versão 1.4)
+- **Menu lateral** com 11 páginas, em 4 grupos: Visão geral (Início), Otimizar (Limpeza, Memória, Processador e
+  energia, Disco, Rede, Navegador, Inicialização), Ferramentas (Monitor, Espaço em disco) e Sistema (Manutenção).
+  Um número amarelo no menu indica ajustes que precisam de atenção naquela página.
+- **Início**: cartões de memória/disco/lixo/boot, a otimização recomendada (só liga o que ainda falta) e
+  "Seus ajustes", com o botão **Corrigir** para o que estiver ligado mas sem efeito.
+- **Interruptores = estado real.** Mudar um interruptor (ou o modo do processador) só marca a mudança; a barra
+  de baixo mostra o que vai mudar, com **Descartar** e **Aplicar** (uma senha para tudo).
+- **Permanência**: tudo fica valendo depois de reiniciar, até você desligar. O modo do processador é gravado no
+  TLP (ou num serviço). O DNS vai para todas as redes salvas, e um dispatcher do NetworkManager aplica nas redes
+  novas e mantém o Wi-Fi sem economia de energia. Um minuto depois do login, `otimizador-mint-gui --verificar`
+  confere tudo e mostra uma notificação se algum ajuste parou de valer.
+- Cada ajuste tem o seu "desligar" individual; "Desfazer todas as otimizações" fica no menu (☰).
+
+## Abas da janela (versões anteriores)
 - **Otimizar**: limpeza e ajustes de desempenho (perfil 4 GB / 8 GB), incluindo lazytime (menos gravações no disco, com cópia e verificação do fstab), BBR (internet), Wi-Fi sem economia de energia (menos picos de latência), DNS rápido na conexão atual, processador em modo desempenho na tomada, apt mais rápido e compactação dos bancos dos navegadores.
 - **Navegador**: perfil do Chrome/Firefox na RAM (profile-sync-daemon), Firefox com menos gravações no disco, atalhos para a Economia de memória e lista das extensões.
 - **Monitor**: CPU, temperatura, RAM, zram, saúde do disco (SMART) e programas que mais usam memória, ao vivo.

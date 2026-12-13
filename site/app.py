@@ -116,7 +116,8 @@ RECURSOS = [
     ("disk", "Espaço em disco",
      "Maiores pastas, arquivos grandes, cache de cada programa e kernels instalados."),
     ("shield", "Sistema",
-     "Limpeza semanal, histórico e desinstalação. Cada ajuste mostra se está ativo agora e desde quando."),
+     "Limpeza semanal, histórico e desinstalação. Cada ajuste mostra se está ativo agora e desde quando, "
+     "e você aplica várias mudanças de uma vez, com uma senha só."),
 ]
 
 PERFIS = [
@@ -145,6 +146,10 @@ PERGUNTAS = [
     ("Preciso desfragmentar o Linux?",
      "Num HD, às vezes: o ext4 evita a fragmentação, mas ela cresce com o disco cheio. A aba Disco mede e diz "
      "se vale a pena. Num SSD, nunca: ele usa o TRIM, que o app também mostra e deixa automático."),
+    ("Os ajustes continuam depois de reiniciar?",
+     "Sim. Tudo fica gravado no sistema (sysctl, systemd, TLP, NetworkManager) e vale até você desligar. "
+     "O DNS escolhido vale até em redes Wi-Fi novas, e 1 minuto depois do login o app confere tudo e avisa "
+     "se algum ajuste parou de valer."),
     ("Como sei se um ajuste está funcionando?",
      "Cada interruptor mostra se está ativo agora, desde quando e o valor real lido do sistema. Depois de "
      "aplicar, o app confere de novo e avisa se algo não ficou valendo."),

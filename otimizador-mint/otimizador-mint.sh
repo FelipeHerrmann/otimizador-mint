@@ -14,7 +14,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.3"
+VERSAO="1.4"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
@@ -619,6 +619,7 @@ otim_zram() {
     apt_update
     instalar zram-tools
     backup /etc/default/zramswap
+    [ -f /etc/default/zramswap ] && [ ! -f "$BACKUP_DIR/zramswap.orig" ] && root cp -a /etc/default/zramswap "$BACKUP_DIR/zramswap.orig"
     grava_root /etc/default/zramswap <<EOF
 # Gerado pelo $APP - perfil $PERFIL
 ALGO=zstd
@@ -1041,6 +1042,7 @@ WIFI_PWR_ON_AC="off"
 WIFI_PWR_ON_BAT="off"
 EOF
     fi
+    instalar_dispatcher
     root nmcli general reload conf
     for i in $ifs; do
         root iw dev "$i" set power_save off
@@ -1052,6 +1054,7 @@ otim_wifioff() {
     [ -f "$WIFI_NM" ] || [ -f "$WIFI_NM_ANTIGO" ] || [ -f "$WIFI_TLP" ] || return 0
     titulo "Wi-Fi: economia de energia de volta ao padrão"
     root rm -f "$WIFI_NM" "$WIFI_NM_ANTIGO" "$WIFI_TLP"
+    remover_dispatcher_se_sobrar
     root nmcli general reload conf
     command -v iw >/dev/null || return 0
     local i; for i in $(interfaces_wifi); do root iw dev "$i" set power_save on; done
@@ -1059,17 +1062,22 @@ otim_wifioff() {
 
 # ---- DNS rápido (só nas conexões em uso agora; as outras redes continuam com o DNS delas) ----
 otim_dns() {
-    titulo "DNS rápido (${DNS_NOME:-Cloudflare 1.1.1.1 e Quad9 9.9.9.9}) na conexão atual"
+    titulo "DNS rápido (${DNS_NOME:-Cloudflare 1.1.1.1 e Quad9 9.9.9.9}) em todas as redes"
     local linha uuid tipo dev nome feitas=""
+    # todas as redes salvas (não só a atual); as novas recebem pelo dispatcher
     while IFS=: read -r uuid tipo dev; do
         case "$tipo" in 802-11-wireless|802-3-ethernet) ;; *) continue ;; esac
         nome=$(nmcli -g connection.id con show "$uuid" 2>/dev/null)
-        log "  conexão: $nome ($dev)"
+        log "  conexão: $nome${dev:+ ($dev, ativa)}"
         root nmcli con mod "$uuid" ipv4.dns "$DNS4" ipv4.ignore-auto-dns yes ipv6.dns "$DNS6" ipv6.ignore-auto-dns yes
-        root nmcli dev reapply "$dev"
+        [ -n "$dev" ] && root nmcli dev reapply "$dev"
         feitas="$feitas $uuid"
-    done < <(nmcli -t -f UUID,TYPE,DEVICE con show --active 2>/dev/null)
-    [ -z "$feitas" ] && { log "  nenhuma conexão Wi-Fi ou cabo ativa"; return 0; }
+    done < <(nmcli -t -f UUID,TYPE,DEVICE con show 2>/dev/null)
+    [ -z "$feitas" ] && { log "  nenhuma conexão Wi-Fi ou cabo salva"; return 0; }
+    root mkdir -p "$ESCOLHAS"
+    printf 'DNS4="%s"\nDNS6="%s"\n' "$DNS4" "$DNS6" | grava_root "$DNS_ESCOLHA"
+    instalar_dispatcher
+    log "  redes Wi-Fi novas também vão usar esse DNS"
     if [ "$SIMULAR" -eq 0 ]; then
         { cat "$DNS_ESTADO" 2>/dev/null; printf '%s\n' $feitas; } | sort -u | grava_root "$DNS_ESTADO"
         sleep 2
@@ -1078,7 +1086,7 @@ otim_dns() {
 }
 otim_dnsoff() {
     local uuid dev
-    [ -s "$DNS_ESTADO" ] || return 0
+    [ -s "$DNS_ESTADO" ] || [ -f "$DNS_ESCOLHA" ] || return 0
     titulo "DNS de volta ao do roteador"
     while read -r uuid; do
         [ -n "$uuid" ] || continue
@@ -1086,8 +1094,10 @@ otim_dnsoff() {
         root nmcli con mod "$uuid" ipv4.dns "" ipv4.ignore-auto-dns no ipv6.dns "" ipv6.ignore-auto-dns no
         dev=$(nmcli -g GENERAL.DEVICES con show "$uuid" 2>/dev/null)
         [ -n "$dev" ] && root nmcli dev reapply "$dev"
-    done < "$DNS_ESTADO"
+    done < <(sort -u "$DNS_ESTADO" 2>/dev/null)
     [ "$SIMULAR" -eq 0 ] && root rm -f "$DNS_ESTADO"
+    root rm -f "$DNS_ESCOLHA"
+    remover_dispatcher_se_sobrar
 }
 
 # ---- processador: modo desempenho (na tomada, em notebook; sempre, em PC de mesa) ----
@@ -1181,7 +1191,7 @@ registrar_item() {   # registrar_item ITEM
         desfragsemanal|desfragmensal) detalhe=${chave#desfrag}; chave=desfragauto ;;
         dnsusar) chave=dns; [ "$detalhe" = roteador ] && apagar=dns ;;
         eth) chave="eth:${detalhe%%:*}"; detalhe=${detalhe#*:} ;;
-        redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|redeplusoff|cpufixooff)
+        zramoff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|redeplusoff|cpufixooff)
             apagar=${chave%off} ;;
     esac
     {
@@ -1274,13 +1284,16 @@ EOF
 }
 cpu_fixo_off() {
     [ -f "$CPU_FIXO_TLP" ] || [ -f "$CPU_FIXO_SERV" ] || return 0
-    titulo "Processador: modo fixo desligado (volta ao padrão no próximo boot)"
+    titulo "Processador: modo padrão do sistema"
     if [ -f "$CPU_FIXO_TLP" ]; then root rm -f "$CPU_FIXO_TLP"; command -v tlp >/dev/null && root tlp start; fi
     if [ -f "$CPU_FIXO_SERV" ]; then
         root systemctl disable otimizador-governor.service
         root rm -f "$CPU_FIXO_SERV"
         root systemctl daemon-reload
     fi
+    # volta já ao comportamento padrão (equilibrado), sem esperar reiniciar
+    cpu_valores equilibrado && root sh -c "$(cpu_script)"
+    cpu_mostrar
 }
 
 # ======================= PASTAS E APPS NA RAM =======================
@@ -1468,6 +1481,99 @@ rede_eth_reverter() {
     local i; while read -r i; do [ -n "$i" ] && rede_eth "$i:auto"; done < <(cat "$ETH_ESTADO")
 }
 
+# ======================= DESLIGAR CADA AJUSTE (um por um) =======================
+# Cada interruptor da janela liga com "item" e desliga com "itemoff".
+otim_zramoff() {
+    titulo "zram desligado (o swap volta a ser só o do disco)"
+    systemctl list-unit-files zramswap.service >/dev/null 2>&1 && root systemctl disable --now zramswap
+    [ -f "$BACKUP_DIR/zramswap.orig" ] && root cp -a "$BACKUP_DIR/zramswap.orig" /etc/default/zramswap
+}
+otim_earlyoomoff() {
+    titulo "Anti-travamento (earlyoom) desligado"
+    systemctl list-unit-files earlyoom.service >/dev/null 2>&1 && root systemctl disable --now earlyoom
+}
+otim_preloadoff() {
+    titulo "preload desligado"
+    systemctl list-unit-files preload.service >/dev/null 2>&1 && root systemctl disable --now preload
+}
+otim_tlpoff() {
+    titulo "TLP desligado (a economia de bateria volta ao padrão do sistema)"
+    systemctl list-unit-files tlp.service >/dev/null 2>&1 && root systemctl disable --now tlp
+}
+otim_memoriaoff() {
+    titulo "Memória virtual de volta ao padrão do Mint"
+    root rm -f "$SYSCTL_FILE" "$SYSCTL_ANTIGO"
+    # valores padrão do kernel do Ubuntu/Mint (o arquivo removido só some no próximo boot)
+    root sysctl -w vm.swappiness=60 vm.page-cluster=3 vm.vfs_cache_pressure=100 \
+        vm.dirty_background_ratio=10 vm.dirty_ratio=20
+    root sysctl --system
+}
+otim_discooff() {
+    titulo "Agendador do disco de volta ao padrão"
+    root rm -f "$UDEV_FILE" "$MODULO_FILE"
+    root udevadm control --reload-rules
+    local d
+    for d in /sys/block/sd*; do
+        [ "$(cat "$d/queue/rotational" 2>/dev/null)" = 1 ] && root sh -c "echo mq-deadline > $d/queue/scheduler"
+    done
+}
+otim_compositoroff() {
+    titulo "Efeitos visuais do XFCE de volta"
+    command -v xfconf-query >/dev/null && run xfconf-query -c xfwm4 -p /general/use_compositing -s true
+}
+otim_gruboff() {
+    if [ -f "$BACKUP_DIR/grub.orig" ]; then
+        titulo "Menu do GRUB de volta ao tempo original"
+        root cp -a "$BACKUP_DIR/grub.orig" /etc/default/grub
+        root update-grub
+    else
+        titulo "GRUB: o otimizador não mudou o tempo do menu (nada a desfazer)"
+    fi
+}
+otim_aptrapidooff() {
+    titulo "apt update volta a baixar as traduções"
+    root rm -f "$APT_FILE"
+}
+
+# ======================= PERMANÊNCIA NA REDE =======================
+# Um script de "dispatcher" do NetworkManager roda toda vez que uma conexão sobe:
+# reaplica o Wi-Fi sem economia e o DNS escolhido, inclusive em redes novas.
+DISPATCHER="/etc/NetworkManager/dispatcher.d/90-otimizador-mint"
+ESCOLHAS="/etc/otimizador-mint"
+DNS_ESCOLHA="$ESCOLHAS/dns"
+instalar_dispatcher() {
+    grava_root "$DISPATCHER" <<'EOF'
+#!/bin/sh
+# Gerado pelo Otimizador Mint: mantém os ajustes de rede em toda conexão nova.
+IFACE="$1"; ACAO="$2"
+[ "$ACAO" = up ] || exit 0
+# Wi-Fi sem economia de energia (se o ajuste estiver ligado)
+if [ -f /etc/NetworkManager/conf.d/zz-otimizador-wifi.conf ] && [ -d "/sys/class/net/$IFACE/wireless" ] \
+   && command -v iw >/dev/null; then
+    iw dev "$IFACE" set power_save off 2>/dev/null
+fi
+# DNS escolhido (se houver)
+if [ -f /etc/otimizador-mint/dns ] && [ -n "$CONNECTION_UUID" ]; then
+    . /etc/otimizador-mint/dns
+    tipo=$(nmcli -g connection.type con show "$CONNECTION_UUID" 2>/dev/null)
+    case "$tipo" in 802-11-wireless|802-3-ethernet) ;; *) exit 0 ;; esac
+    atual=$(nmcli -g ipv4.dns con show "$CONNECTION_UUID" 2>/dev/null | tr ',' ' ')
+    if [ "$atual" != "$DNS4" ]; then
+        nmcli con mod "$CONNECTION_UUID" ipv4.dns "$DNS4" ipv4.ignore-auto-dns yes \
+            ipv6.dns "$DNS6" ipv6.ignore-auto-dns yes
+        mkdir -p /var/backups/otimizador-mint
+        echo "$CONNECTION_UUID" >>/var/backups/otimizador-mint/dns-conexoes
+        nmcli dev reapply "$IFACE" >/dev/null 2>&1 &
+    fi
+fi
+exit 0
+EOF
+    root chmod 755 "$DISPATCHER"
+}
+remover_dispatcher_se_sobrar() {
+    [ -f "$WIFI_NM" ] || [ -f "$DNS_ESCOLHA" ] || root rm -f "$DISPATCHER"
+}
+
 otim_aptrapido() {
     titulo "Deixando o apt update mais rápido (sem baixar traduções das descrições)"
     grava_root "$APT_FILE" <<EOF
@@ -1566,6 +1672,8 @@ reverter() {
     ram_apps_off
     rede_pacotes_off
     rede_eth_reverter
+    root rm -f "$DISPATCHER"
+    root rm -rf "$ESCOLHAS"
     esquecer_ajustes
     for svc in zramswap earlyoom preload tlp; do
         systemctl list-unit-files "$svc.service" >/dev/null 2>&1 && root systemctl disable --now "$svc"
@@ -1611,6 +1719,7 @@ desinstalar() {
         "$HOME/.local/share/applications/otimizador-mint-4gb.desktop"
         "$HOME/.local/share/applications/otimizador-mint-8gb.desktop"
         "$HOME/.local/share/icons/hicolor/scalable/apps/otimizador-mint.svg"
+        "$HOME/.config/autostart/otimizador-mint-verificar.desktop"
     )
     local a
     for a in "${alvos[@]}"; do
@@ -1656,7 +1765,7 @@ executar() {
     antes=$(espaco_livre_mb)
     log "$APP $VERSAO - $(date) - perfil $PERFIL - simulação=$SIMULAR"
     local precisa_root=0 i
-    for i in $escolhas; do case "$i" in cache|lixeira|navegadores|compositor|psdoff|firefox|firefoxoff) ;; lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;; psd) dpkg-query -W -f='${Status}' profile-sync-daemon 2>/dev/null | grep -q " installed$" || precisa_root=1 ;; appsram) command -v vmtouch >/dev/null || precisa_root=1 ;; appsramoff) ;; *) precisa_root=1 ;; esac; done
+    for i in $escolhas; do case "$i" in cache|lixeira|navegadores|compositor|compositoroff|psdoff|firefox|firefoxoff) ;; lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;; psd) dpkg-query -W -f='${Status}' profile-sync-daemon 2>/dev/null | grep -q " installed$" || precisa_root=1 ;; appsram) command -v vmtouch >/dev/null || precisa_root=1 ;; appsramoff) ;; *) precisa_root=1 ;; esac; done
     if [ "$SIMULAR" -eq 0 ] && [ "$precisa_root" -eq 1 ] && [ -z "${SUDO_VIVO:-}" ]; then
         SUDO_VIVO=1
         [ "${SUDO[*]}" = "sudo" ] && echo "Digite sua senha (necessária para mexer no sistema):"
@@ -1718,6 +1827,15 @@ executar() {
             cpumodo=*) cpu_modo "${item#*=}" ;;
             cpufixo=*) cpu_fixo "${item#*=}" ;;
             cpufixooff) cpu_fixo_off ;;
+            zramoff) otim_zramoff ;;
+            earlyoomoff) otim_earlyoomoff ;;
+            preloadoff) otim_preloadoff ;;
+            tlpoff) otim_tlpoff ;;
+            memoriaoff) otim_memoriaoff ;;
+            discooff) otim_discooff ;;
+            compositoroff) otim_compositoroff ;;
+            gruboff) otim_gruboff ;;
+            aptrapidooff) otim_aptrapidooff ;;
             tmpram) ram_tmp ;;
             tmpramoff) ram_tmp_off ;;
             cacheram) ram_cache ;;
