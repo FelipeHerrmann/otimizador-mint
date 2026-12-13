@@ -14,7 +14,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.4"
+VERSAO="1.5"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
@@ -596,10 +596,16 @@ otim_memoria() {
     page_cluster=0
     titulo "Ajustando memória virtual (perfil $PERFIL: swappiness=$swappiness)"
     [ -f "$SYSCTL_ANTIGO" ] && root rm -f "$SYSCTL_ANTIGO"
-    local outro
-    for outro in $(grep -l '^ *vm.swappiness' /etc/sysctl.conf /etc/sysctl.d/*.conf 2>/dev/null); do
-        [ "$outro" = "$SYSCTL_FILE" ] || [ "$outro" = "$SYSCTL_ANTIGO" ] || \
-            log "  (havia outro ajuste em $outro; o do otimizador passa a valer, e volta ao desfazer)"
+    local outro chave
+    for outro in $(grep -lE '^ *vm\.(swappiness|vfs_cache_pressure|page-cluster|dirty_ratio|dirty_background_ratio)' \
+                   /etc/sysctl.conf /etc/sysctl.d/*.conf 2>/dev/null); do
+        [ "$outro" = "$SYSCTL_FILE" ] || [ "$outro" = "$SYSCTL_ANTIGO" ] && continue
+        # guarda o original e comenta só as linhas de memória: fica um ajuste só, e o desligar devolve o seu
+        chave="$BACKUP_DIR/sysctl-de-fora/$(echo "$outro" | tr / _)"
+        log "  $outro também mexia na memória: guardado em $BACKUP_DIR e desativado (volta ao desligar)"
+        root mkdir -p "$BACKUP_DIR/sysctl-de-fora"
+        [ -f "$chave" ] || root cp -a "$outro" "$chave"
+        root sed -i -E 's/^( *vm\.(swappiness|vfs_cache_pressure|page-cluster|dirty_ratio|dirty_background_ratio).*)/# desativado pelo Otimizador Mint: \1/' "$outro"
     done
     grava_root "$SYSCTL_FILE" <<EOF
 # Gerado pelo $APP - perfil $PERFIL
@@ -1104,6 +1110,11 @@ otim_dnsoff() {
 CPU_TLP="/etc/tlp.d/99-otimizador-cpu.conf"
 CPU_SERV="/etc/systemd/system/otimizador-cpu.service"
 otim_cpu() {
+    if [ -f "$CPU_FIXO_TLP" ] || [ -f "$CPU_FIXO_SERV" ]; then
+        titulo "Processador: já controlado pelo \"Modo do processador\""
+        log "  Para usar este ajuste, escolha \"Padrão do sistema\" no modo do processador."
+        return 0
+    fi
     if command -v tlp >/dev/null; then
         titulo "Processador: modo desempenho quando estiver na tomada (TLP)"
         grava_root "$CPU_TLP" <<EOF
@@ -1154,11 +1165,15 @@ otim_cpubat() {
     if ! command -v tlp >/dev/null; then
         log "  sem TLP: o processador já não economiza na bateria (ou este PC não tem bateria)"; return 0
     fi
+    local cpu_bat="CPU_ENERGY_PERF_POLICY_ON_BAT=performance
+PLATFORM_PROFILE_ON_BAT=performance
+CPU_BOOST_ON_BAT=1"
+    if [ -f "$CPU_FIXO_TLP" ] || [ -f "$CPU_FIXO_SERV" ]; then
+        cpu_bat="# processador: controlado pelo Modo do processador"
+    fi
     grava_root "$CPU_BAT" <<EOF
 # Gerado pelo $APP: na bateria o notebook trabalha como na tomada (a bateria dura menos)
-CPU_ENERGY_PERF_POLICY_ON_BAT=performance
-PLATFORM_PROFILE_ON_BAT=performance
-CPU_BOOST_ON_BAT=1
+$cpu_bat
 # HD: não desliga o motor para economizar (cada religada trava o PC por 1-2 s)
 DISK_APM_LEVEL_ON_BAT="254 254"
 SATA_LINKPWR_ON_BAT=max_performance
@@ -1215,10 +1230,19 @@ CPU_FIXO_TLP="/etc/tlp.d/99-zz-otimizador-governor.conf"
 CPU_DIR="/sys/devices/system/cpu"
 
 # traduz o modo para o que este processador aceita. Define G (governor), E (EPP) e T (turbo 1/0)
+cpu_tem_hwp() {   # driver que escolhe a frequência sozinho (Intel HWP / AMD EPP)
+    [ "$(cat $CPU_DIR/intel_pstate/status 2>/dev/null)" = active ] && return 0
+    [ "$(cat $CPU_DIR/cpu0/cpufreq/scaling_driver 2>/dev/null)" = amd-pstate-epp ]
+}
 cpu_valores() {
     local disp; disp=" $(cat $CPU_DIR/cpu0/cpufreq/scaling_available_governors 2>/dev/null) "
     case "$1" in
-        desempenho) G=performance; E=performance; T=1 ;;
+        desempenho)
+            # Com HWP/EPP, o governor "powersave" + preferência "performance" já sobe ao máximo na hora e
+            # deixa o processador descansar parado. O "performance" prende a frequência alta mesmo parado:
+            # esquenta, e num notebook o calor extra corta o turbo em carga longa.
+            if cpu_tem_hwp; then G=powersave; else G=performance; fi
+            E=performance; T=1 ;;
         equilibrado)
             # intel_pstate/amd_pstate: "powersave" já é dinâmico; nos outros drivers, schedutil
             case "$disp" in *" schedutil "*) G=schedutil ;; *" ondemand "*) G=ondemand ;; *) G=powersave ;; esac
@@ -1248,9 +1272,26 @@ cpu_mostrar() {
     [ -r $CPU_DIR/intel_pstate/no_turbo ] && t=$([ "$(cat $CPU_DIR/intel_pstate/no_turbo)" = 0 ] && echo ligado || echo desligado)
     log "  agora: governor $g${e:+, preferência $e}${t:+, turbo $t}"
 }
+cpu_tirar_outros_controles() {
+    # "Processador em modo desempenho" e a parte de CPU de "Desempenho máximo na bateria" mexiam nas mesmas
+    # chaves do TLP. Com um modo fixo, ele passa a ser o único a controlar o processador.
+    if [ -f "$CPU_TLP" ] || [ -f "$CPU_SERV" ]; then
+        log "  \"Processador em modo desempenho\" agora é controlado pelo modo escolhido"
+        [ -f "$CPU_TLP" ] && root rm -f "$CPU_TLP"
+        if [ -f "$CPU_SERV" ]; then
+            root systemctl disable otimizador-cpu.service
+            root rm -f "$CPU_SERV"
+        fi
+    fi
+    if [ -f "$CPU_BAT" ] && grep -q '^CPU_\|^PLATFORM_' "$CPU_BAT"; then
+        log "  \"Desempenho máximo na bateria\" continua cuidando do HD, SATA e som; o processador fica com o modo"
+        root sed -i '/^CPU_/d; /^PLATFORM_/d' "$CPU_BAT"
+    fi
+}
 cpu_fixo() {   # mantém o modo depois de reiniciar
     cpu_valores "$1" || return 1
     titulo "Processador: modo $1 fixo (vale também depois de reiniciar)"
+    cpu_tirar_outros_controles
     if command -v tlp >/dev/null; then
         # com TLP, é ele quem manda: o arquivo "zz" é lido por último e ganha dos outros
         grava_root "$CPU_FIXO_TLP" <<EOF
@@ -1293,6 +1334,7 @@ cpu_fixo_off() {
     fi
     # volta já ao comportamento padrão (equilibrado), sem esperar reiniciar
     cpu_valores equilibrado && root sh -c "$(cpu_script)"
+    [ -f "$CPU_BAT" ] && otim_cpubat
     cpu_mostrar
 }
 
@@ -1304,14 +1346,19 @@ APPS_RAM_LISTA="$LOG_DIR/apps-ram.txt"        # a janela grava aqui as pastas es
 APPS_RAM_AUTO="$HOME/.config/autostart/otimizador-apps-ram.desktop"
 
 ram_tmp() {
-    titulo "/tmp na RAM (tmpfs): temporários sem tocar no disco"
-    if findmnt -no FSTYPE /tmp 2>/dev/null | grep -q tmpfs; then log "  já está na RAM"; return 0; fi
+    # limite menor que o padrão (50%): somado ao zram, cache e perfil do navegador não passa da RAM
+    local lim=25; [ "$PERFIL" = "4gb" ] && lim=20
+    titulo "/tmp na RAM (tmpfs), até ${lim}% da memória"
     [ -f /usr/share/systemd/tmp.mount ] || { falhou "tmp.mount não encontrado no systemd"; return 1; }
-    root cp /usr/share/systemd/tmp.mount "$TMP_UNIT"
+    root sh -c "sed 's/size=[0-9]*%%/size=${lim}%%/' /usr/share/systemd/tmp.mount > $TMP_UNIT"
     root systemctl daemon-reload
     root systemctl enable tmp.mount
-    log "  Vale no próximo boot (trocar agora apagaria arquivos abertos em /tmp)."
-    log "  Usa só a RAM que os temporários ocuparem, até no máximo metade dela."
+    if findmnt -no FSTYPE /tmp 2>/dev/null | grep -q tmpfs; then
+        root mount -o remount,size=${lim}% /tmp && log "  já estava na RAM: limite ajustado agora para ${lim}%"
+    else
+        log "  Vale no próximo boot (trocar agora apagaria arquivos abertos em /tmp)."
+    fi
+    log "  Usa só a RAM que os temporários ocuparem, até ${lim}% dela."
 }
 ram_tmp_off() {
     [ -f "$TMP_UNIT" ] || return 0
@@ -1320,11 +1367,19 @@ ram_tmp_off() {
     root rm -f "$TMP_UNIT"
     root systemctl daemon-reload
 }
+# navegador instalado -> pasta de políticas dele
+CHROME_POLITICAS="/opt/google/chrome:/etc/opt/chrome/policies/managed /usr/lib/chromium:/etc/chromium/policies/managed /opt/brave.com:/etc/brave/policies/managed"
+CHROME_POLITICA_ARQ="otimizador-mint-cache.json"
 ram_cache() {
-    local tam="1536M"
-    [ "$PERFIL" = "4gb" ] && tam="512M"
+    local tam="1536M" d
+    if [ "$PERFIL" = "4gb" ]; then
+        titulo "Cache dos programas na RAM: não recomendado com 4 GB"
+        log "  Com 4 GB a RAM já fica apertada com o zram; o cache continua no disco."
+        return 0
+    fi
     titulo "Cache dos programas (~/.cache) na RAM, até $tam"
-    if findmnt -no FSTYPE "$HOME/.cache" 2>/dev/null | grep -q tmpfs; then log "  já está na RAM"; return 0; fi
+    # mesmo já montado, regrava a unidade e o limite do navegador (atualiza quem ativou numa versão antiga)
+    findmnt -no FSTYPE "$HOME/.cache" 2>/dev/null | grep -q tmpfs && log "  já está na RAM: conferindo a configuração"
     grava_root "$CACHE_UNIT" <<EOF
 # Gerado pelo $APP: ~/.cache na RAM (é apagado a cada boot; os programas recriam)
 [Unit]
@@ -1341,18 +1396,30 @@ WantedBy=local-fs.target
 EOF
     root systemctl daemon-reload
     root systemctl enable "$(basename "$CACHE_UNIT")"
+    # o Chrome dimensiona o cache pelo espaço livre: sem limite, ele sozinho encheria o ~/.cache na RAM
+    for d in $CHROME_POLITICAS; do
+        [ -d "${d%%:*}" ] || continue
+        root mkdir -p "${d#*:}"
+        echo '{ "DiskCacheSize": 419430400 }' | grava_root "${d#*:}/$CHROME_POLITICA_ARQ"
+        log "  ${d%%:*}: cache do navegador limitado a 400 MB (nas configurações aparece \"gerenciado pela organização\")"
+    done
     log "  Vale no próximo boot. Navegadores, miniaturas e afins passam a usar a RAM para cache."
     log "  O cache começa vazio a cada boot (os primeiros acessos refazem o que precisarem)."
 }
 ram_cache_off() {
     [ -f "$CACHE_UNIT" ] || return 0
     titulo "Cache dos programas de volta ao disco (no próximo boot)"
+    local d; for d in $CHROME_POLITICAS; do [ -f "${d#*:}/$CHROME_POLITICA_ARQ" ] && root rm -f "${d#*:}/$CHROME_POLITICA_ARQ"; done
     root systemctl disable "$(basename "$CACHE_UNIT")"
     root rm -f "$CACHE_UNIT"
     root systemctl daemon-reload
 }
 ram_apps() {
     titulo "Apps pré-carregados na RAM (vmtouch)"
+    if [ "$PERFIL" = "4gb" ]; then
+        log "  Com 4 GB não sobra RAM para pré-carregar apps sem atrapalhar os que estão abertos."
+        return 0
+    fi
     [ -s "$APPS_RAM_LISTA" ] || { falhou "nenhum app escolhido"; return 1; }
     command -v vmtouch >/dev/null || { apt_update; instalar vmtouch; }
     local pastas=() p
@@ -1500,9 +1567,23 @@ otim_tlpoff() {
     titulo "TLP desligado (a economia de bateria volta ao padrão do sistema)"
     systemctl list-unit-files tlp.service >/dev/null 2>&1 && root systemctl disable --now tlp
 }
+restaurar_sysctl_de_fora() {
+    # devolve os arquivos de memória que eram seus (ou de outro programa) antes do otimizador
+    local b destino
+    for b in "$BACKUP_DIR"/sysctl-de-fora/*; do
+        [ -f "$b" ] || continue
+        destino=$(basename "$b" | tr _ /)
+        log "  restaurando $destino"
+        root cp -a "$b" "$destino" && root rm -f "$b"
+    done
+}
 otim_memoriaoff() {
     titulo "Memória virtual de volta ao padrão do Mint"
     root rm -f "$SYSCTL_FILE" "$SYSCTL_ANTIGO"
+    restaurar_sysctl_de_fora
+    if grep -qs zram /proc/swaps && grep -hsE '^ *vm\.swappiness *= *[0-5]?[0-9] *$' /etc/sysctl.d/*.conf /etc/sysctl.conf >/dev/null; then
+        aviso "O swappiness que voltou é baixo para quem usa zram (o recomendado é 100 ou mais)."
+    fi
     # valores padrão do kernel do Ubuntu/Mint (o arquivo removido só some no próximo boot)
     root sysctl -w vm.swappiness=60 vm.page-cluster=3 vm.vfs_cache_pressure=100 \
         vm.dirty_background_ratio=10 vm.dirty_ratio=20
@@ -1510,6 +1591,9 @@ otim_memoriaoff() {
 }
 otim_discooff() {
     titulo "Agendador do disco de volta ao padrão"
+    if [ -f "$APPS_RAM_AUTO" ] || [ -f "$DESFRAG_UNIT.timer" ]; then
+        aviso "Apps na RAM e desfragmentação automática usam prioridade mínima de disco, que só o BFQ respeita: sem ele, eles passam a disputar o HD com o que você estiver usando."
+    fi
     root rm -f "$UDEV_FILE" "$MODULO_FILE"
     root udevadm control --reload-rules
     local d
@@ -1639,6 +1723,7 @@ reverter() {
     [ "$SEM_MENU" -eq 1 ] || [ "$CONFIRMADO" -eq 1 ] || whiptail --title "Reverter" --yesno "Isso desfaz os ajustes do otimizador:\n\n- remove as configs de memória, journal e disco\n- restaura o GRUB original (se foi alterado)\n- religa o compositor\n- desliga zram, earlyoom, preload e TLP\n\nOs arquivos apagados na limpeza NÃO voltam.\n\nContinuar?" 18 70 || return
     titulo "Revertendo ajustes"
     root rm -f "$SYSCTL_FILE" "$SYSCTL_ANTIGO" "$UDEV_FILE" "$MODULO_FILE" "$REDE_FILE" "$REDE_MOD" "$APT_FILE" /etc/systemd/journald.conf.d/99-otimizador-mint.conf
+    restaurar_sysctl_de_fora
     root sysctl --system
     root systemctl restart systemd-journald
     if [ -f "$BACKUP_DIR/grub.orig" ]; then

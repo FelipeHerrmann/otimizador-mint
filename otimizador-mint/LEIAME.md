@@ -37,6 +37,22 @@ otimizador-mint --desinstalar [--purgar] [--manter-ajustes]
 Saem o programa, o atalho do menu, o ícone, os logs, o histórico e a limpeza semanal.
 Se o perfil do navegador estiver na RAM, feche o navegador antes.
 
+## Opções que trabalham juntas (versão 1.5)
+Tudo foi conferido para funcionar ligado ao mesmo tempo, sem um ajuste desfazer o outro:
+- **Processador**: o "Modo do processador" é o único controle quando está fixo. "Processador em modo
+  desempenho" fica travado e "Desempenho máximo na bateria" passa a cuidar só de HD, SATA e som.
+  Em Intel/AMD modernos (HWP/EPP), "Desempenho máximo" usa governor powersave + preferência performance:
+  sobe ao máximo na hora e descansa parado, sem esquentar (o governor performance prendia a frequência alta).
+- **DNS**: a otimização recomendada só troca o DNS se o teste da página Rede mostrou um público pelo menos
+  5 ms mais rápido que o atual. O DNS do roteador costuma ganhar por ter cache.
+- **Memória**: se outro arquivo de sysctl mexe em swappiness e afins, ele é guardado e desativado enquanto
+  o ajuste está ligado, e volta ao desligar (com aviso se o valor for baixo para quem usa zram).
+- **RAM**: /tmp limitado a 25% da RAM (20% no perfil 4 GB). No perfil 4 GB não há cache nem apps na RAM.
+  Com o cache na RAM, Chrome/Chromium/Brave têm o cache limitado a 400 MB (aparece "gerenciado pela
+  organização" nas configurações do navegador). A página Memória mostra o teto que tudo junto pode ocupar.
+- **Disco**: apps na RAM e desfragmentação usam prioridade mínima de disco, que só o BFQ respeita; desligar
+  "Otimizar o disco" mostra um aviso.
+
 ## Como a janela funciona (versão 1.4)
 - **Menu lateral** com 11 páginas, em 4 grupos: Visão geral (Início), Otimizar (Limpeza, Memória, Processador e
   energia, Disco, Rede, Navegador, Inicialização), Ferramentas (Monitor, Espaço em disco) e Sistema (Manutenção).

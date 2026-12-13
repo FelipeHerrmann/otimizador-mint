@@ -1043,7 +1043,7 @@ def estado_ajustes(perfil, sis):
     modo = ler_ativados().get("cpufixo", (0, ""))[1] if fixo else ""
     valendo = fixo
     if fixo and modo in ("desempenho", "equilibrado", "economia"):
-        g, ep, _t = cpu_esperado(modo, cpu["govs"])
+        g, ep, _t = cpu_esperado(modo, cpu["govs"], cpu["hwp"])
         valendo = cpu["gov"] == g and (not cpu["epp"] or cpu["epp"] == ep)
     e["cpufixo"] = (valendo, fixo, f"governor {cpu['gov']}" + (f", preferência {cpu['epp']}" if cpu["epp"] else "")
                     if fixo else "")
@@ -1054,7 +1054,13 @@ def estado_ajustes(perfil, sis):
     apps = bool(shutil.which("btop")) and bool(shutil.which("bleachbit"))
     e["apps"] = (apps, apps, "btop e BleachBit instalados" if apps else "")
     tmp_agora = tipo_montagem("/tmp") == "tmpfs"
-    e["tmpram"] = (tmp_agora, os.path.exists(TMP_UNIT), "/tmp em tmpfs" if tmp_agora else "")
+    unidade = ler_arq(TMP_UNIT)
+    lim = re.search(r"size=(\d+)%", unidade)
+    if lim and int(lim.group(1)) > 25:
+        e["tmpram"] = (False, True, f"limite antigo de {lim.group(1)}% da RAM: aplique de novo para 25%")
+    else:
+        e["tmpram"] = (tmp_agora, bool(unidade),
+                       ("/tmp em tmpfs" + (f", até {lim.group(1)}% da RAM" if lim else "")) if tmp_agora else "")
     cu = cache_unit()
     cache_agora = tipo_montagem(os.path.join(CASA, ".cache")) == "tmpfs"
     e["cacheram"] = (cache_agora, bool(cu) and os.path.exists(cu), "~/.cache em tmpfs" if cache_agora else "")
@@ -1092,6 +1098,18 @@ VERDE, AMARELO, CINZA = "#6fdc8c", "#f0c060", "#9a9a9a"
 SO_NO_BOOT = {"grub", "tmpram", "cacheram"}     # só passam a valer depois de reiniciar
 
 
+def espera_boot(chave, estado):
+    """Configurado e só falta reiniciar (não é problema)."""
+    agora, conf, det = estado
+    return conf and not agora and chave in SO_NO_BOOT and "aplique de novo" not in det
+
+
+def precisa_corrigir(chave, estado):
+    """Ligado, mas sem efeito: precisa aplicar de novo."""
+    agora, conf, _det = estado
+    return conf and not agora and not espera_boot(chave, estado)
+
+
 def texto_status(chave, estado, ativados):
     """Linha de status (com cores, em markup) mostrada embaixo de cada ajuste."""
     if chave in LIMPEZAS:
@@ -1106,7 +1124,7 @@ def texto_status(chave, estado, ativados):
     desde = f" desde {fmt_data(quando)}" if quando and conf else ""
     if agora and conf:
         return f'<span foreground="{VERDE}">● Ativo agora{desde}</span>' + (f" · {det}" if det else "")
-    if conf and chave in SO_NO_BOOT:
+    if espera_boot(chave, estado):
         return f'<span foreground="{AMARELO}">◐ Configurado{desde}: vale depois de reiniciar</span>'
     if conf:
         return (f'<span foreground="{AMARELO}">⚠ Configurado{desde}, mas não está valendo agora. '
@@ -1120,8 +1138,8 @@ def texto_status(chave, estado, ativados):
 CPU_DIR = "/sys/devices/system/cpu"
 MODOS_CPU = [
     ("desempenho", "Desempenho máximo",
-     "Frequência sobe na hora e o turbo fica livre. Programas, compilação e jogos respondem mais rápido; "
-     "esquenta mais e, no notebook, gasta mais bateria."),
+     "O processador sobe ao máximo na hora e o turbo fica livre. Programas, compilação e jogos respondem "
+     "mais rápido. Parado, ele ainda descansa (em Intel e AMD modernos), sem esquentar à toa."),
     ("equilibrado", "Equilibrado",
      "O padrão bom para o dia a dia: acelera quando precisa e desacelera parado. Turbo ligado."),
     ("economia", "Economia",
@@ -1154,13 +1172,16 @@ def cpu_estado():
         "epp": ler_arq(f"{base}/energy_performance_preference"), "turbo": turbo,
         "mhz": sum(freqs) // len(freqs) // 1000 if freqs else 0, "nucleos": NCPU, "modelo": modelo,
         "max_mhz": int(ler_arq(f"{base}/cpuinfo_max_freq", "0") or 0) // 1000,
+        "hwp": ler_arq(f"{CPU_DIR}/intel_pstate/status") == "active"
+        or ler_arq(f"{base}/scaling_driver") == "amd-pstate-epp",
     }
 
 
-def cpu_esperado(modo, govs):
+def cpu_esperado(modo, govs, hwp=False):
     """O mesmo cálculo do script: (governor, EPP, turbo)."""
     if modo == "desempenho":
-        g, e, t = "performance", "performance", "ligado"
+        # com HWP/EPP o "powersave" + EPP "performance" já sobe na hora e deixa descansar parado
+        g, e, t = ("powersave" if hwp else "performance"), "performance", "ligado"
     elif modo == "equilibrado":
         g = "schedutil" if "schedutil" in govs else "ondemand" if "ondemand" in govs else "powersave"
         e, t = "balance_performance", "ligado"
@@ -1173,7 +1194,7 @@ def cpu_esperado(modo, govs):
 
 def cpu_modo_atual(c):
     for modo, *_ in MODOS_CPU:
-        g, e, t = cpu_esperado(modo, c["govs"])
+        g, e, t = cpu_esperado(modo, c["govs"], c["hwp"])
         if c["gov"] == g and (not c["epp"] or c["epp"] == e) and (not c["turbo"] or c["turbo"] == t):
             return modo
     return None
@@ -1357,6 +1378,38 @@ def nome_item(iid):
     return NOMES.get(iid, iid)
 
 
+DNS_TESTE = os.path.join(LOG_DIR, "dns-teste.json")
+
+
+def guardar_teste_dns(validos, em_uso):
+    try:
+        os.makedirs(LOG_DIR, exist_ok=True)
+        with open(DNS_TESTE, "w") as f:
+            json.dump({"data": int(time.time()), "em_uso": list(em_uso),
+                       "resultados": [{"nome": n, "ip": ip, "ms": ms} for n, ip, ms, _f in validos]}, f)
+    except OSError:
+        pass
+
+
+def dns_recomendado():
+    """IP do DNS público que o último teste mostrou ser mais rápido que o atual, ou None.
+    Sem teste, ou se o roteador/atual já é o mais rápido, não recomenda trocar."""
+    try:
+        teste = json.load(open(DNS_TESTE))
+    except (OSError, ValueError):
+        return None
+    res = teste.get("resultados", [])
+    if not res or time.time() - teste.get("data", 0) > 30 * 86400:
+        return None
+    melhor = res[0]
+    if melhor["nome"].startswith("Roteador") or melhor["ip"] in teste.get("em_uso", []):
+        return None
+    atual = [r["ms"] for r in res if r["ip"] in teste.get("em_uso", []) or r["nome"].startswith("Roteador")]
+    if atual and min(atual) - melhor["ms"] < 5:          # diferença pequena: não vale trocar
+        return None
+    return melhor["ip"]
+
+
 def nome_ajuste(chave):
     extras = {"cpufixo": "Modo do processador", "desfragauto": "Desfragmentação automática",
               "trimauto": "TRIM automático", "tmpram": "/tmp na RAM", "cacheram": "Cache na RAM",
@@ -1369,7 +1422,7 @@ def conferir_item(item, est, cpu):
     """Confere no sistema se o item aplicado ficou valendo: ("ok"|"reinicio"|"falha", texto) ou None."""
     base, _, arg = item.partition("=")
     if base == "cpumodo":
-        g, e, t = cpu_esperado(arg, cpu["govs"])
+        g, e, t = cpu_esperado(arg, cpu["govs"], cpu["hwp"])
         ok = cpu["gov"] == g and (not cpu["epp"] or cpu["epp"] == e)
         return ("ok" if ok else "falha",
                 f"governor {cpu['gov']}" + (f", preferência {cpu['epp']}" if cpu["epp"] else "")
@@ -1400,7 +1453,7 @@ def conferir_item(item, est, cpu):
     if esperado:
         if conf and agora:
             return "ok", "ativo agora" + (f" ({det})" if det else "")
-        if conf and chave in SO_NO_BOOT:
+        if espera_boot(chave, (agora, conf, det)):
             return "reinicio", "configurado: vale depois de reiniciar"
         return "falha", ("configurado, mas não está valendo" if conf else "não ficou ativo") + \
             (f" ({det})" if det else "")
@@ -1760,11 +1813,16 @@ class Janela(Gtk.ApplicationWindow):
 
     def _recomendados(self):
         """Ajustes de desempenho recomendados para este PC que ainda não estão ligados."""
-        rec = [i[0] for i in ITENS if i[1] == "desempenho" and i[0] not in ("timeshift", "apps")
+        rec = [i[0] for i in ITENS if i[1] == "desempenho" and i[0] not in ("timeshift", "apps", "dns")
                and i[6](self.sis) and i[5](self.perfil, self.sis)]
         if not self.sis["hd"]:
             rec = [r for r in rec if r != "disco"] + ["trimauto"]
+        if modo_cpu_fixo(self.estados, self.ativados) != "padrao":
+            rec = [r for r in rec if r != "cpu"]      # o modo fixo já cuida do processador
         faltam = [r for r in rec if not self.estados.get(r, (False, False, ""))[1]]
+        dns = dns_recomendado()          # só troca o DNS se o teste mostrou um mais rápido
+        if dns:
+            faltam.append(f"dnsusar={dns}")
         return rec, faltam
 
     def _otimizar_recomendado(self, *_):
@@ -1778,11 +1836,59 @@ class Janela(Gtk.ApplicationWindow):
             self.perfil = "4gb" if botao is self.bt4 else "8gb"
             self._aplicar_perfil()
 
+    def _limites_perfil(self):
+        pouca = self.perfil == "4gb"
+        if "cacheram" in self.sw_estado:
+            row = self.sw_estado["cacheram"].get_ancestor(Gtk.ListBoxRow)
+            row.set_sensitive(not pouca or self.estados.get("cacheram", (False, False, ""))[1])
+            row.set_tooltip_text("Com 4 GB a RAM já fica apertada com o zram" if pouca else None)
+        if hasattr(self, "apps_botoes"):
+            for b in self.apps_botoes:
+                b.set_sensitive(not pouca)
+            self.apps_total.set_tooltip_text("Com 4 GB não sobra RAM para pré-carregar apps" if pouca else None)
+
+    def _teto_ram(self, apps_sel=0):
+        """Soma do máximo que zram, /tmp, cache, perfil do navegador e apps podem ocupar na RAM."""
+        total = self.sis["mem_total"] * 1024
+        est = self.estados
+        partes, soma = [], 0
+        if est.get("zram", (0, 0, ""))[1]:
+            z = int(ler_arq("/sys/block/zram0/disksize", "0") or 0) // 3      # zstd comprime ~3x
+            partes.append(f"zram ~{humano(z)}")
+            soma += z
+        if est.get("tmpram", (0, 0, ""))[1]:
+            m = re.search(r"size=(\d+)%", ler_arq(TMP_UNIT))
+            t = total * int(m.group(1)) // 100 if m else total // 2
+            partes.append(f"/tmp até {humano(t)}")
+            soma += t
+        if est.get("cacheram", (0, 0, ""))[1]:
+            c = 512 * 2**20 if self.perfil == "4gb" else 1536 * 2**20
+            partes.append(f"cache até {humano(c)}")
+            soma += c
+        if est.get("psd", (0, 0, ""))[1]:
+            u = re.search(r"(\d+)", sh("du", "-sb", f"/run/user/{os.getuid()}/psd") or "")
+            n = int(u.group(1)) if u else 0
+            if n:
+                partes.append(f"perfil do navegador {humano(n)}")
+                soma += n
+        if apps_sel:
+            partes.append(f"apps {humano(apps_sel)}")
+            soma += apps_sel
+        if not partes:
+            return ""
+        pct = soma / total
+        texto = (f"Teto do que esses recursos podem ocupar (não é o uso real): {', '.join(partes)}. "
+                 f"Total {humano(soma)} de {humano(total)} ({pct:.0%}).")
+        if pct > 0.75:
+            texto += " Se tudo enchesse junto, faltaria RAM para os programas: desligue algum."
+        return texto
+
     def _aplicar_perfil(self):
         for chave, d in self.descs.items():
             if any(i[0] == chave for i in ITENS):
                 d.set_text(descricao(chave, self.perfil, self.sis))
         self._descrever_recomendado()
+        self._limites_perfil()
 
     def _descrever_recomendado(self):
         if not hasattr(self, "rec_desc"):
@@ -1791,10 +1897,12 @@ class Janela(Gtk.ApplicationWindow):
         limpeza = [NOMES[i[0]].lower() for i in ITENS if i[1] == "limpeza" and i[5](self.perfil, self.sis)]
         if faltam:
             texto = (f"Liga {len(faltam)} ajuste{'s' if len(faltam) > 1 else ''} pensado{'s' if len(faltam) > 1 else ''}"
-                     f" para este PC: {', '.join(nome_ajuste(f) for f in faltam)}.")
+                     f" para este PC: {', '.join(nome_item(f) if '=' in f else nome_ajuste(f) for f in faltam)}.")
         else:
             texto = f"Os {len(rec)} ajustes recomendados para este PC já estão ligados."
         texto += f"\nE faz a limpeza: {', '.join(limpeza)}. Tudo pode ser desfeito depois."
+        if not os.path.exists(DNS_TESTE):
+            texto += "\nDNS: rode a análise na página Rede para saber se vale trocar o do roteador."
         self.rec_desc.set_text(texto)
 
     # ================================================ LIMPEZA
@@ -1963,10 +2071,22 @@ class Janela(Gtk.ApplicationWindow):
             self._mostrar_pendencia(chave)
         if hasattr(self, "cpu_modo_status") and "cpumodo" not in self.pendentes:
             self.cpu_modo_status.set_markup(self._texto_modo_cpu(est, ativados))
+        fixo = modo_cpu_fixo(est, ativados) != "padrao"
+        if "cpu" in self.sw_estado:
+            self.sw_estado["cpu"].get_ancestor(Gtk.ListBoxRow).set_sensitive(not fixo)
+            if fixo:
+                for lbl in self.status_lbl.get("cpu", []):
+                    lbl.set_markup(f'<span foreground="{CINZA}">Controlado pelo “Modo do processador” acima. '
+                                   'Para usar este, escolha “Padrão do sistema”.</span>')
+        if "cpubat" in self.descs:
+            self.descs["cpubat"].set_text(
+                "HD sem desligar o motor, SATA e som sem economia na bateria (o processador segue o modo "
+                "escolhido acima). A bateria dura menos" if fixo else descricao("cpubat", self.perfil, self.sis))
+        self._limites_perfil()
 
         # alertas: configurado, mas sem efeito
-        alertas = [k for k, (a, c, _d) in est.items() if c and not a and k not in SO_NO_BOOT]
-        no_boot = [k for k, (a, c, _d) in est.items() if c and not a and k in SO_NO_BOOT]
+        alertas = [k for k, v in est.items() if precisa_corrigir(k, v)]
+        no_boot = [k for k, v in est.items() if espera_boot(k, v)]
         ativos = [k for k, (a, c, _d) in est.items() if c and a and k in PAGINA_DO_AJUSTE]
         for pagina, badge in self.menu_badges.items():
             n = sum(1 for k in alertas if PAGINA_DO_AJUSTE.get(k) == pagina)
@@ -2030,12 +2150,15 @@ class Janela(Gtk.ApplicationWindow):
         b_off.connect("clicked", lambda *_: self.iniciar(["appsramoff"]))
         b_on = classe(Gtk.Button(label="Carregar na RAM"), "botao-secundario")
         b_on.connect("clicked", self._aplicar_apps_ram)
+        self.apps_botoes = (b_on,)
         rodape.pack_end(b_on, False, False, 0)
         rodape.pack_end(b_off, False, False, 0)
         conteudo.pack_start(rodape, False, False, 0)
         self.apps_status = rotulo("", "linha-sub", wrap=True)
         self.status_lbl.setdefault("appsram", []).append(self.apps_status)
         conteudo.pack_start(self.apps_status, False, False, 0)
+        self.ram_teto = rotulo("", "intro", wrap=True)
+        conteudo.pack_start(self.ram_teto, False, False, 0)
         conteudo.pack_start(rotulo("O perfil do navegador na RAM fica na página Navegador.", "intro"),
                             False, False, 0)
         self.apps_checks = {}
@@ -2116,6 +2239,7 @@ class Janela(Gtk.ApplicationWindow):
         self.apps_lista.show_all()
         self.mem_total = mem["MemTotal"] * 1024
         self._somar_apps()
+        self._limites_perfil()
         return False
 
     # ================================================ INICIALIZAÇÃO (programas + serviços)
@@ -3234,6 +3358,8 @@ class Janela(Gtk.ApplicationWindow):
 
     def _somar_apps(self):
         total = sum(t for ck, t in self.apps_checks.values() if ck.get_active())
+        if hasattr(self, "ram_teto"):
+            self.ram_teto.set_text(self._teto_ram(total))
         pct = total / self.mem_total if getattr(self, "mem_total", 0) else 0
         self.apps_total.set_text(f"Selecionado: {humano(total)} ({pct:.0%} da RAM)"
                                  + ("  ·  muito para a sua RAM: escolha menos" if pct > 0.25 else ""))
@@ -3470,6 +3596,7 @@ class Janela(Gtk.ApplicationWindow):
 
         validos = sorted([d for d in res["dns"] if d[2] is not None], key=lambda d: d[2])
         melhor = validos[0][1] if validos else None
+        guardar_teste_dns(validos, res["em_uso"])
         em_uso = set(res["em_uso"])
         for nome, ip, ms, falhas in validos + [d for d in res["dns"] if d[2] is None]:
             tags = []
@@ -3685,7 +3812,7 @@ def verificar_no_login():
     sis = detectar()
     perfil = "4gb" if sis["mem_total"] <= 6_000_000 else "8gb"
     est = estado_ajustes(perfil, sis)
-    problemas = [k for k, (agora, conf, _d) in est.items() if conf and not agora and k not in SO_NO_BOOT]
+    problemas = [k for k, v in est.items() if precisa_corrigir(k, v)]
     if not problemas:
         print("Tudo valendo.")
         return
