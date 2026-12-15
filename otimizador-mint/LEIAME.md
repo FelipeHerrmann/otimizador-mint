@@ -17,7 +17,7 @@ Rode como seu usuário (sem sudo): a senha de administrador é pedida numa janel
 ## O que muda entre os perfis
 | Ajuste | 4 GB | 8 GB | 16 GB ou mais |
 |---|---|---|---|
-| zram (swap comprimido na RAM) | 100% da RAM | 50% da RAM | 25% da RAM |
+| Memória comprimida | zram, 100% da RAM | zswap, até 25% (com swap no disco) | zswap, até 25% (com swap no disco) |
 | vm.swappiness | 180 | 100 | 80 |
 | vm.vfs_cache_pressure | 100 | 50 | 50 |
 | Escrita acumulada antes de gravar | 5–10% da RAM | 5–10% da RAM | 128–512 MB (sem travadas em cópias grandes) |

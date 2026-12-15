@@ -89,15 +89,17 @@ def detectar():
     except OSError:
         pass
     try:
-        zram = any("zram" in l for l in open("/proc/swaps"))
+        swaps = open("/proc/swaps").read().splitlines()[1:]
     except OSError:
-        zram = False
+        swaps = []
+    zram = any("zram" in l for l in swaps)
+    swap_disco = any(l.split()[0].find("zram") < 0 for l in swaps if l.split())
     ps = "/sys/class/power_supply"
     bateria = os.path.isdir(ps) and any(n.startswith("BAT") for n in os.listdir(ps))
     return {
         "mem_total": mem["MemTotal"], "mem_usada": mem["MemTotal"] - mem["MemAvailable"],
         "disco_total": st.f_blocks * st.f_frsize, "disco_livre": st.f_bavail * st.f_frsize,
-        "hd": hd, "distro": distro, "zram": zram, "bateria": bateria, "tipo_disco": tipo_disco,
+        "hd": hd, "distro": distro, "zram": zram, "swap_disco": swap_disco, "bateria": bateria, "tipo_disco": tipo_disco,
         "disco_raiz": disco, "nvme": bool(glob.glob("/sys/block/nvme*")),
         "wifi": any(os.path.isdir(f"/sys/class/net/{n}/wireless") for n in os.listdir("/sys/class/net")),
         "timeshift": os.path.exists("/etc/timeshift/timeshift.json"),
@@ -527,13 +529,19 @@ ITENS = [
     ("lixeira", "limpeza", "user-trash-symbolic", "Esvaziar a lixeira",
      "Apaga de vez o que está na lixeira (não dá para desfazer)", lambda p, s: False, SEMPRE),
     ("zram", "desempenho", "media-flash-symbolic", "zram — memória comprimida",
-     None, lambda p, s: True, SEMPRE),
+     None, lambda p, s: p == "4gb" or s["zram"] or not s.get("swap_disco"), SEMPRE),
+    ("zswap", "desempenho", "media-flash-symbolic", "zswap — memória comprimida com o swap do disco",
+     "Comprime na RAM o que iria para o swap do disco; o que está frio de verdade vai para o disco. "
+     "Recomendado a partir de 8 GB (não junto com o zram)",
+     lambda p, s: p != "4gb" and not s["zram"] and s.get("swap_disco"),
+     lambda s: s.get("swap_disco") or s["zram"]),
     ("memoria", "desempenho", "preferences-system-symbolic", "Ajuste de memória virtual",
      None, lambda p, s: True, SEMPRE),
     ("earlyoom", "desempenho", "dialog-warning-symbolic", "Anti-travamento (earlyoom)",
      "Fecha o app mais pesado antes de a RAM acabar e o PC congelar", lambda p, s: True, SEMPRE),
     ("preload", "desempenho", "system-run-symbolic", "Abrir apps mais rápido (preload)",
-     "Aprende quais apps você usa e deixa eles pré-carregados", lambda p, s: p != "4gb", SEMPRE),
+     "Aprende quais apps você usa e deixa eles pré-carregados (ajuda no HD; num SSD quase não muda)",
+     lambda p, s: p != "4gb" and s["hd"], SEMPRE),
     ("disco", "desempenho", "drive-harddisk-symbolic", "Otimizar o disco",
      None, lambda p, s: True, SEMPRE),
     ("nvmeapst", "desempenho", "drive-harddisk-solidstate-symbolic", "NVMe sem economia de energia",
@@ -1019,6 +1027,7 @@ UDEV_FILE = "/etc/udev/rules.d/60-otimizador-iosched.rules"
 WIFI_NM = "/etc/NetworkManager/conf.d/zz-otimizador-wifi.conf"
 WIFI_NM_ANTIGO = "/etc/NetworkManager/conf.d/99-otimizador-wifi.conf"
 WIFI_GUARDA = "/etc/systemd/system/otimizador-wifi.service"
+ZSWAP_GRUB = "/etc/default/grub.d/99-otimizador-zswap.cfg"
 CPU_TLP = "/etc/tlp.d/99-otimizador-cpu.conf"
 CPU_SERV = "/etc/systemd/system/otimizador-cpu.service"
 CPU_BAT = "/etc/tlp.d/99-otimizador-bateria-desempenho.conf"
@@ -1116,6 +1125,13 @@ def estado_ajustes(perfil, sis):
     else:
         e["zram"] = (sis.get("zram", False) or bool(z), ligado,
                      f"{humano(z[0])} comprimidos em {humano(z[1])} de RAM" if z else "")
+    zs_conf = os.path.exists(ZSWAP_GRUB)
+    zs_agora = ler_arq("/sys/module/zswap/parameters/enabled").strip() == "Y"
+    comp = ler_arq("/sys/module/zswap/parameters/compressor").strip()
+    usado = ler_arq("/sys/kernel/debug/zswap/stored_pages").strip()
+    e["zswap"] = (zs_agora, zs_conf, (f"{comp}, até {ler_arq('/sys/module/zswap/parameters/max_pool_percent').strip()}"
+                                      "% da RAM" + (f", {humano(int(usado) * 4096)} guardados" if usado.isdigit() else ""))
+                  if zs_agora else "")
     for s in ("earlyoom", "preload", "tlp"):
         a, l = servico(s)
         e[s] = (a, l, "serviço rodando" if a else "")
@@ -1254,7 +1270,7 @@ def estado_ajustes(perfil, sis):
 ARQ_DO_AJUSTE = {
     "memoria": [SYSCTL_FILE], "rede": [REDE_FILE], "redeplus": [PACOTES_FILE], "aptrapido": [APT_FILE],
     "cpu": [CPU_TLP, CPU_SERV], "cpubat": [CPU_BAT], "cpufixo": [CPU_FIXO_TLP, CPU_FIXO_SERV],
-    "zram": ["/etc/default/zramswap"], "earlyoom": ["/etc/default/earlyoom"],
+    "zram": ["/etc/default/zramswap"], "zswap": [ZSWAP_GRUB], "earlyoom": ["/etc/default/earlyoom"],
     "disco": [UDEV_FILE], "tmpram": [TMP_UNIT], "appsram": [APPS_RAM_AUTO], "wifi": [WIFI_NM, WIFI_NM_ANTIGO],
     "lazytime": [os.path.join(BACKUPS, "lazytime-pontos")], "dns": [os.path.join(BACKUPS, "dns-conexoes")],
     "desfragauto": [DESFRAG_TIMER],
@@ -1670,7 +1686,7 @@ TITULOS = {n: (t, d) for _g, ps in PAGINAS for n, t, _i, d in ps}
 
 # página de cada ajuste (para o número de alertas no menu lateral)
 PAGINA_DO_AJUSTE = {
-    "zram": "memoria", "memoria": "memoria", "earlyoom": "memoria", "preload": "memoria",
+    "zram": "memoria", "zswap": "memoria", "memoria": "memoria", "earlyoom": "memoria", "preload": "memoria",
     "tmpram": "memoria", "cacheram": "memoria", "appsram": "memoria",
     "cpufixo": "processador", "tlp": "processador", "cpu": "processador", "cpubat": "processador",
     "compositor": "processador",
@@ -1867,6 +1883,10 @@ class Janela(Gtk.ApplicationWindow):
         self.v_disco.set_text(f"{humano(s['disco_livre'])} livres")
         self.s_disco.set_text(f"de {humano(s['disco_total'])} · {'HD' if s['hd'] else 'SSD'}")
         self.b_disco.set_value(1 - s["disco_livre"] / s["disco_total"])
+        if s["disco_livre"] / s["disco_total"] < 0.15:
+            self.s_disco.set_markup(f'<span foreground="{AMARELO}">⚠ Pouco espaço: abaixo de 15% livre o ext4 '
+                                    f'fragmenta e fica lento. Veja Espaço em disco</span>')
+            self.s_disco.set_line_wrap(True)
         self.v_lixo.set_text("calculando…")
         self.s_lixo.set_text("caches, logs e lixeira\n(só o velho é apagado)")
         threading.Thread(target=lambda: GLib.idle_add(self.v_lixo.set_text, humano(estimar_lixo())),
@@ -2177,6 +2197,10 @@ class Janela(Gtk.ApplicationWindow):
             z = int(ler_arq("/sys/block/zram0/disksize", "0") or 0) // 3      # zstd comprime ~3x
             partes.append(f"zram ~{humano(z)}")
             soma += z
+        if est.get("zswap", (0, 0, ""))[1]:
+            z = total // 4
+            partes.append(f"zswap até {humano(z)}")
+            soma += z
         if est.get("tmpram", (0, 0, ""))[1]:
             m = re.search(r"size=(\d+)%", ler_arq(TMP_UNIT))
             t = total * int(m.group(1)) // 100 if m else total // 2
@@ -2306,6 +2330,9 @@ class Janela(Gtk.ApplicationWindow):
         else:
             self.pendentes[chave] = quero
         self._mostrar_pendencia(chave)
+        par = {"zram": "zswap", "zswap": "zram"}.get(chave)
+        if quero and par in self.sw_estado and self.sw_estado[par].get_active():
+            self.sw_estado[par].set_active(False)      # só um dos dois
         self._atualizar_barra()
 
     def _texto_modo_cpu(self, est, ativados):
@@ -2505,7 +2532,9 @@ class Janela(Gtk.ApplicationWindow):
     # ================================================ MEMÓRIA
     def _pagina_memoria(self):
         conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
-        self._secao_ajustes(conteudo, "Memória e swap", ["zram", "memoria", "earlyoom", "preload"])
+        self._secao_ajustes(conteudo, "Memória e swap", ["zram", "zswap", "memoria", "earlyoom", "preload"],
+                            "Use o zram ou o zswap, não os dois: ligar um desliga o outro. Com swap no disco e "
+                            "8 GB ou mais, o zswap é o melhor; com 4 GB ou sem swap no disco, o zram.")
         self._secao_ajustes(conteudo, "Ajustes finos da memória", ["mglru", "memfluida", "ksm"],
                             "Recursos do kernel que deixam a memória mais previsível: sem congelar quando ela acaba e "
                             "sem trabalho à toa em segundo plano.")

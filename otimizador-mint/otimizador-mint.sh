@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.11"
+VERSAO="1.12"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
@@ -626,6 +626,44 @@ user_pref(\"browser.cache.memory.capacity\", -1);"
     done < <(firefox_perfis)
 }
 
+# ======================= ZSWAP (versão 1.12) =======================
+# zswap: cache comprimido na RAM na frente do swap do disco. Páginas usadas ficam comprimidas na RAM, as frias
+# vão para o disco. zram e zswap juntos desperdiçam CPU e prendem páginas frias na RAM: só um dos dois.
+ZSWAP_GRUB="/etc/default/grub.d/99-otimizador-zswap.cfg"
+ZSWAP_P="/sys/module/zswap/parameters"
+swap_em_disco() { awk 'NR > 1 && $1 !~ /zram/ {print $1}' /proc/swaps; }
+otim_zswap() {
+    titulo "zswap: memória comprimida na frente do swap do disco (zstd, até 25% da RAM)"
+    [ -d "$ZSWAP_P" ] || { falhou "este kernel não tem zswap"; return 1; }
+    if [ -z "$(swap_em_disco)" ]; then
+        falhou "não há swap no disco (arquivo ou partição): o zswap precisa de um. Use o zram no lugar"
+        return 1
+    fi
+    local comp=zstd
+    grep -qw zstd /proc/crypto 2>/dev/null || modinfo zstd >/dev/null 2>&1 || comp=lz4
+    if systemctl is-enabled zramswap >/dev/null 2>&1 || grep -q zram /proc/swaps; then
+        log "  o zram sai: os dois juntos prendem páginas frias na RAM e gastam CPU à toa"
+        otim_zramoff
+        [ "$SIMULAR" -eq 0 ] && [ -f "$ATIVADOS" ] && sed -i '/^zram|/d' "$ATIVADOS"
+    fi
+    root mkdir -p /etc/default/grub.d
+    grava_root "$ZSWAP_GRUB" <<EOF
+# Gerado pelo $APP: zswap ligado em todo boot
+GRUB_CMDLINE_LINUX_DEFAULT="\$GRUB_CMDLINE_LINUX_DEFAULT zswap.enabled=1 zswap.compressor=$comp zswap.max_pool_percent=25"
+EOF
+    root update-grub
+    # vale já, sem reiniciar
+    root sh -c "echo $comp > $ZSWAP_P/compressor; echo 25 > $ZSWAP_P/max_pool_percent; echo Y > $ZSWAP_P/enabled"
+    [ "$SIMULAR" -eq 0 ] && log "  agora: zswap $(cat $ZSWAP_P/enabled), $(cat $ZSWAP_P/compressor), swap no disco: $(swap_em_disco | tr '\n' ' ')"
+}
+otim_zswapoff() {
+    [ -f "$ZSWAP_GRUB" ] || return 0
+    titulo "zswap de volta ao padrão (desligado)"
+    root rm -f "$ZSWAP_GRUB"
+    root update-grub
+    root sh -c "echo N > $ZSWAP_P/enabled"
+}
+
 # ======================= OTIMIZAÇÃO =======================
 otim_memoria() {
     # Com zram, swappiness alto é o recomendado: o kernel comprime páginas
@@ -670,6 +708,10 @@ EOF
 otim_zram() {
     local pct=50; [ "$PERFIL" = "4gb" ] && pct=100; [ "$PERFIL" = "16gb" ] && pct=25
     titulo "Ativando zram (swap comprimido na RAM, ${pct}% da memória, zstd)"
+    if [ -f "$ZSWAP_GRUB" ]; then
+        log "  o zswap sai: os dois juntos gastam CPU à toa"; otim_zswapoff
+        [ "$SIMULAR" -eq 0 ] && [ -f "$ATIVADOS" ] && sed -i '/^zswap|/d' "$ATIVADOS"
+    fi
     apt_update
     instalar zram-tools
     backup /etc/default/zramswap
@@ -1364,7 +1406,7 @@ registrar_item() {   # registrar_item ITEM
         dnsusar) chave=dns; [ "$detalhe" = roteador ] && apagar=dns ;;
         memoria|zram|earlyoom) detalhe=$PERFIL ;;       # lembra com qual perfil foi aplicado
         eth) chave="eth:${detalhe%%:*}"; detalhe=${detalhe#*:} ;;
-        initramfsoff|bootlimpooff|manutencaooff|hwpboostoff|mglruoff|memfluidaoff|ksmoff|preemptoff|videogpuoff|nvmeapstoff|zramoff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|redeplusoff|cpufixooff)
+        initramfsoff|bootlimpooff|manutencaooff|hwpboostoff|mglruoff|memfluidaoff|ksmoff|preemptoff|videogpuoff|nvmeapstoff|zramoff|zswapoff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|redeplusoff|cpufixooff)
             apagar=${chave%off} ;;
     esac
     {
@@ -2133,6 +2175,7 @@ reverter() {
     otim_memfluidaoff
     otim_ksmoff
     otim_preemptoff
+    otim_zswapoff
     otim_videogpuoff
     ram_tmp_off
     ram_cache_off
@@ -2295,6 +2338,8 @@ executar() {
             cpufixo=*) cpu_fixo "${item#*=}" ;;
             cpufixooff) cpu_fixo_off ;;
             zramoff) otim_zramoff ;;
+            zswap) otim_zswap ;;
+            zswapoff) otim_zswapoff ;;
             earlyoomoff) otim_earlyoomoff ;;
             preloadoff) otim_preloadoff ;;
             tlpoff) otim_tlpoff ;;

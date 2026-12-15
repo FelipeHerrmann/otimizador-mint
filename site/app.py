@@ -96,7 +96,7 @@ RECURSOS = [
     ("broom", "Limpeza segura",
      "APT, Flatpak, logs, temporários, lixeira e kernels antigos. Do cache, só sai o que não é usado há 30 dias ou mais."),
     ("bolt", "Desempenho",
-     "zram, ajuste de memória virtual, earlyoom contra travamentos, preload e o agendador de disco certo para HD ou SSD."),
+     "zram ou zswap (memória comprimida), ajuste de memória virtual, earlyoom contra travamentos, preload e o agendador de disco certo para HD ou SSD."),
     ("globe", "Navegador",
      "Perfil do Chrome/Firefox na RAM, menos gravações no disco e atalhos para economizar memória."),
     ("pulse", "Monitor ao vivo",
@@ -128,7 +128,7 @@ RECURSOS = [
 ]
 
 PERFIS = [
-    ("zram (memória comprimida)", "100% da RAM", "50% da RAM", "25% da RAM"),
+    ("Memória comprimida", "zram, 100% da RAM", "zswap, até 25%", "zswap, até 25%"),
     ("vm.swappiness", "180", "100", "80"),
     ("vm.vfs_cache_pressure", "100", "50", "50"),
     ("Escrita no disco acumulada", "5–10% da RAM", "5–10% da RAM", "128–512 MB"),

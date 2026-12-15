@@ -7,7 +7,7 @@ Limpa o lixo e deixa o **Linux Mint 22.x XFCE** mais rápido, com segurança e b
 ![Janela do Otimizador Mint](site/static/tela.png)
 
 - **Limpeza segura:** APT, Flatpak, logs, temporários e kernels antigos. Do cache, só sai o que está sem uso há 30 dias ou mais.
-- **Desempenho:** zram, ajuste de memória virtual, earlyoom contra travamentos, preload e o agendador de disco certo para HD ou SSD.
+- **Desempenho:** zram ou zswap (memória comprimida), ajuste de memória virtual, earlyoom contra travamentos, preload e o agendador de disco certo para HD ou SSD.
 - **Perfis de RAM:** 4 GB, 8 GB e 16 GB ou mais, detectados automaticamente.
 - **Boot e kernel:** boot sem serviços inúteis, manutenção fora do boot, initramfs enxuto, proteção contra
   travamento (MGLRU), HWP boost, preempção completa e vídeo pela GPU.

@@ -1,5 +1,11 @@
 # Novidades do Otimizador Mint
 
+## 1.12
+- zswap: memória comprimida na frente do swap do disco, agora a recomendada a partir de 8 GB (zram continua para 4 GB ou sem swap no disco). Ligar um desliga o outro: os dois juntos desperdiçam CPU e prendem páginas frias na RAM
+- Quem já usa zram não é trocado sozinho: dá para mudar na página Memória
+- Preload só é recomendado em HD (num SSD quase não ajuda)
+- Aviso no Início quando o disco passa de 85% cheio (o ext4 fragmenta e fica lento)
+
 ## 1.11
 - Wi-Fi sem economia de energia agora é forçado: um guarda leve confere a cada 15 s e desliga de novo se o driver, a suspensão, a bateria ou o pm-utils religarem
 - Ao voltar da suspensão a economia é desligada na hora, e cada rede Wi-Fi salva (e as novas) guarda o "desligado" no próprio perfil
