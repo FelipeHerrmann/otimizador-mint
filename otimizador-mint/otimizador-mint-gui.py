@@ -1018,6 +1018,7 @@ APT_FILE = "/etc/apt/apt.conf.d/99-otimizador-mint"
 UDEV_FILE = "/etc/udev/rules.d/60-otimizador-iosched.rules"
 WIFI_NM = "/etc/NetworkManager/conf.d/zz-otimizador-wifi.conf"
 WIFI_NM_ANTIGO = "/etc/NetworkManager/conf.d/99-otimizador-wifi.conf"
+WIFI_GUARDA = "/etc/systemd/system/otimizador-wifi.service"
 CPU_TLP = "/etc/tlp.d/99-otimizador-cpu.conf"
 CPU_SERV = "/etc/systemd/system/otimizador-cpu.service"
 CPU_BAT = "/etc/tlp.d/99-otimizador-bateria-desempenho.conf"
@@ -1183,8 +1184,15 @@ def estado_ajustes(perfil, sis):
         # configuração da versão antiga: o Ubuntu religa a economia; precisa aplicar de novo
         e["wifi"] = (False, True, "configuração antiga, que o Ubuntu desfaz: aplique de novo")
     else:
-        e["wifi"] = (wifi_off, os.path.exists(WIFI_NM),
-                     "economia de energia: " + ("desligada" if wifi_off else "ligada"))
+        guarda = servico("otimizador-wifi.service")[0]
+        if os.path.exists(WIFI_NM) and not os.path.exists(WIFI_GUARDA):
+            # 1.10 ou antes: sem o guarda, o driver e a suspensão religam a economia
+            e["wifi"] = (False, True, "versão antiga, sem o guarda: a economia volta sozinha · "
+                         "agora: " + ("desligada" if wifi_off else "ligada"))
+        else:
+            e["wifi"] = (wifi_off and guarda, os.path.exists(WIFI_NM),
+                         "economia de energia: " + ("desligada" if wifi_off else "ligada")
+                         + (" · guarda ativo" if guarda else ""))
     dns_manual, servs = False, []
     usados = dns_em_uso()
     for uuid, _t, dev in conexoes_ativas():

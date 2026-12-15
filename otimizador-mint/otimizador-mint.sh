@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.10"
+VERSAO="1.11"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
@@ -1100,6 +1100,13 @@ otim_lazytimeoff() {
 WIFI_NM="/etc/NetworkManager/conf.d/zz-otimizador-wifi.conf"
 WIFI_NM_ANTIGO="/etc/NetworkManager/conf.d/99-otimizador-wifi.conf"
 WIFI_TLP="/etc/tlp.d/99-otimizador-wifi.conf"
+# 1.11: a economia do Wi-Fi volta sozinha em vários momentos (driver, suspensão, reconexão, pm-utils).
+# Um guarda leve confere a cada 15 s, um gancho reaplica ao voltar da suspensão e cada rede salva
+# guarda o "desligado" no próprio perfil.
+WIFI_GUARDA="/etc/systemd/system/otimizador-wifi.service"
+WIFI_SONO="/usr/lib/systemd/system-sleep/otimizador-wifi"
+WIFI_PM="/etc/pm/power.d/wireless"
+WIFI_CONEXOES="/var/backups/otimizador-mint/wifi-conexoes"
 DNS_ESTADO="$BACKUP_DIR/dns-conexoes"
 DNS4="1.1.1.1 9.9.9.9"
 DNS6="2606:4700:4700::1111 2620:fe::fe"
@@ -1133,16 +1140,80 @@ EOF
     fi
     instalar_dispatcher
     root nmcli general reload conf
+    local iw_bin; iw_bin=$(command -v iw || echo /usr/sbin/iw)
+    # 1) guarda: confere a cada 15 s e desliga se algo religou (custa uma leitura do iw)
+    grava_root "$WIFI_GUARDA" <<EOF
+# Gerado pelo $APP: mantém a economia de energia do Wi-Fi desligada
+[Unit]
+Description=Otimizador Mint: Wi-Fi sem economia de energia
+After=NetworkManager.service
+
+[Service]
+Type=simple
+Nice=19
+ExecStart=/bin/sh -c 'while :; do for d in /sys/class/net/*/wireless; do [ -d "\$\$d" ] || continue; i=\$\${d%%/wireless}; i=\$\${i##*/}; $iw_bin dev "\$\$i" get power_save 2>/dev/null | grep -q ": on" && $iw_bin dev "\$\$i" set power_save off; done; sleep 15; done'
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    root systemctl daemon-reload
+    root systemctl enable --now otimizador-wifi.service
+    # 2) ao voltar da suspensão, desliga na hora (sem esperar o guarda)
+    grava_root "$WIFI_SONO" <<EOF
+#!/bin/sh
+# Gerado pelo $APP: Wi-Fi sem economia de energia depois de suspender
+[ "\$1" = post ] || exit 0
+sleep 2
+for d in /sys/class/net/*/wireless; do
+    [ -d "\$d" ] || continue
+    i=\${d%/wireless}; $iw_bin dev "\${i##*/}" set power_save off 2>/dev/null
+done
+exit 0
+EOF
+    root chmod 755 "$WIFI_SONO"
+    # 3) o pm-utils religa a economia na bateria: um arquivo de mesmo nome em /etc/pm desliga o dele
+    if [ -f /usr/lib/pm-utils/power.d/wireless ]; then
+        root mkdir -p /etc/pm/power.d
+        grava_root "$WIFI_PM" <<EOF
+# Gerado pelo $APP: sem permissão de execução, desliga o script do pm-utils que liga a economia do Wi-Fi
+EOF
+        root chmod 644 "$WIFI_PM"
+    fi
+    # 4) cada rede Wi-Fi salva guarda o "desligado" no próprio perfil (redes novas: o dispatcher faz)
+    local uuid n=0
+    root mkdir -p "$(dirname "$WIFI_CONEXOES")"
+    while IFS=: read -r uuid tipo; do
+        [ "$tipo" = 802-11-wireless ] || continue
+        [ "$(nmcli -g 802-11-wireless.powersave con show "$uuid" 2>/dev/null)" = disable ] && continue
+        root nmcli con mod "$uuid" 802-11-wireless.powersave 2 && n=$((n + 1))
+        [ "$SIMULAR" -eq 0 ] && echo "$uuid" | "${SUDO[@]}" tee -a "$WIFI_CONEXOES" >/dev/null
+    done < <(nmcli -t -f UUID,TYPE con show 2>/dev/null)
+    log "  $n redes Wi-Fi salvas com a economia desligada no próprio perfil"
     for i in $ifs; do
         root iw dev "$i" set power_save off
         [ "$SIMULAR" -eq 0 ] && log "  $i: $(iw dev "$i" get power_save 2>/dev/null)"
     done
+    log "  um guarda confere a cada 15 s e desliga de novo se o driver, a suspensão ou a bateria religarem"
     log "  (gasta um pouco mais de bateria; a conexão fica mais estável e responde mais rápido)"
 }
 otim_wifioff() {
-    [ -f "$WIFI_NM" ] || [ -f "$WIFI_NM_ANTIGO" ] || [ -f "$WIFI_TLP" ] || return 0
+    [ -f "$WIFI_NM" ] || [ -f "$WIFI_NM_ANTIGO" ] || [ -f "$WIFI_TLP" ] || [ -f "$WIFI_GUARDA" ] || return 0
     titulo "Wi-Fi: economia de energia de volta ao padrão"
-    root rm -f "$WIFI_NM" "$WIFI_NM_ANTIGO" "$WIFI_TLP"
+    if [ -f "$WIFI_GUARDA" ]; then
+        root systemctl disable --now otimizador-wifi.service
+        root rm -f "$WIFI_GUARDA"
+        root systemctl daemon-reload
+    fi
+    root rm -f "$WIFI_NM" "$WIFI_NM_ANTIGO" "$WIFI_TLP" "$WIFI_SONO" "$WIFI_PM"
+    if [ -f "$WIFI_CONEXOES" ]; then
+        local uuid
+        sort -u "$WIFI_CONEXOES" | while IFS= read -r uuid; do
+            root nmcli con mod "$uuid" 802-11-wireless.powersave 0 2>/dev/null
+        done
+        root rm -f "$WIFI_CONEXOES"
+    fi
     remover_dispatcher_se_sobrar
     root nmcli general reload conf
     command -v iw >/dev/null || return 0
@@ -1723,6 +1794,11 @@ IFACE="$1"; ACAO="$2"
 if [ -f /etc/NetworkManager/conf.d/zz-otimizador-wifi.conf ] && [ -d "/sys/class/net/$IFACE/wireless" ] \
    && command -v iw >/dev/null; then
     iw dev "$IFACE" set power_save off 2>/dev/null
+    if [ -n "$CONNECTION_UUID" ] && [ "$(nmcli -g 802-11-wireless.powersave con show "$CONNECTION_UUID" 2>/dev/null)" != disable ]; then
+        nmcli con mod "$CONNECTION_UUID" 802-11-wireless.powersave 2 2>/dev/null
+        mkdir -p /var/backups/otimizador-mint
+        echo "$CONNECTION_UUID" >>/var/backups/otimizador-mint/wifi-conexoes
+    fi
 fi
 # DNS escolhido (se houver)
 if [ -f /etc/otimizador-mint/dns ] && [ -n "$CONNECTION_UUID" ]; then

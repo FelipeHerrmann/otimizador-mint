@@ -101,7 +101,8 @@ Tudo foi conferido para funcionar ligado ao mesmo tempo, sem um ajuste desfazer 
   de baixo mostra o que vai mudar, com **Descartar** e **Aplicar** (uma senha para tudo).
 - **Permanência**: tudo fica valendo depois de reiniciar, até você desligar. O modo do processador é gravado no
   TLP (ou num serviço). O DNS vai para todas as redes salvas, e um dispatcher do NetworkManager aplica nas redes
-  novas e mantém o Wi-Fi sem economia de energia. Um minuto depois do login, `otimizador-mint-gui --verificar`
+  novas. O Wi-Fi sem economia de energia tem um guarda (`otimizador-wifi.service`) que confere a cada 15 s,
+  um gancho que reaplica ao voltar da suspensão e o ajuste gravado em cada rede salva. Um minuto depois do login, `otimizador-mint-gui --verificar`
   confere tudo e mostra uma notificação se algum ajuste parou de valer.
 - Cada ajuste tem o seu "desligar" individual; "Desfazer todas as otimizações" fica no menu (☰).
 

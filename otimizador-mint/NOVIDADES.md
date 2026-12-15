@@ -1,5 +1,10 @@
 # Novidades do Otimizador Mint
 
+## 1.11
+- Wi-Fi sem economia de energia agora é forçado: um guarda leve confere a cada 15 s e desliga de novo se o driver, a suspensão, a bateria ou o pm-utils religarem
+- Ao voltar da suspensão a economia é desligada na hora, e cada rede Wi-Fi salva (e as novas) guarda o "desligado" no próprio perfil
+- Quem já tinha o ajuste ligado vê "Corrigir" no Início para passar a usar o guarda
+
 ## 1.10
 - Modo do processador: instalações antigas mostravam o modo errado (ex.: "Equilibrado" no lugar de "Desempenho máximo") e diziam que estava valendo mesmo com ajustes antigos competindo. Agora aparece o modo certo, com "Corrigir"
 - Monitor: as barras de memória ficam alinhadas em todas as linhas
