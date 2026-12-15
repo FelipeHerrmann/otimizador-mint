@@ -543,7 +543,8 @@ ITENS = [
      "As datas de acesso dos arquivos ficam na RAM e vão ao disco em lote. Faz cópia e confere o fstab antes",
      lambda p, s: s["hd"], SEMPRE),
     ("compositor", "desempenho", "video-display-symbolic", "Desligar efeitos visuais",
-     "Tira sombras e transparências do XFCE: menos RAM e GPU", lambda p, s: p == "4gb", SEMPRE),
+     "Tira sombras e transparências do XFCE. Só vale em PCs bem fracos: em GPUs dos últimos 10 anos, deixar "
+     "ligado é melhor (a GPU desenha a tela, mais suave e sem “rasgos”)", lambda p, s: p == "4gb", SEMPRE),
     ("grub", "desempenho", "system-reboot-symbolic", "Boot mais rápido",
      "Menu de inicialização espera só 2 segundos", lambda p, s: True, SEMPRE),
     ("rede", "desempenho", "network-wireless-symbolic", "Internet mais estável (BBR)",
@@ -553,6 +554,36 @@ ITENS = [
      lambda p, s: True, lambda s: s["wifi"]),
     ("dns", "desempenho", "network-server-symbolic", "DNS rápido",
      "Cloudflare 1.1.1.1 e Quad9 na rede atual: sites começam a carregar mais rápido", lambda p, s: True, SEMPRE),
+    ("bootlimpo", "desempenho", "system-reboot-symbolic", "Boot sem serviços inúteis",
+     "Tira do boot o que não serve para este PC: a conferência do pendrive de instalação (falha em todo "
+     "boot) e o controle de duas placas de vídeo, quando só há uma", lambda p, s: True, SEMPRE),
+    ("manutencao", "desempenho", "alarm-symbolic", "Manutenção fora do boot",
+     "Atualização do apt, índices de busca, man-db e backups esperam 10 min depois de ligar e rodam com "
+     "prioridade mínima, sem disputar o disco com você", lambda p, s: True, SEMPRE),
+    ("initramfs", "desempenho", "drive-harddisk-symbolic", "Initramfs enxuto",
+     "O boot carrega só os módulos deste PC (de ~90 para ~30 MB): menos para o disco ler. Os kernels "
+     "antigos ficam completos, de reserva", lambda p, s: False,
+     lambda s: os.path.exists("/etc/initramfs-tools/initramfs.conf")),
+    ("hwpboost", "desempenho", "power-profile-performance-symbolic", "Acelerar depois de ler o disco",
+     "O processador sobe a frequência assim que um programa termina de esperar o disco (HWP boost). "
+     "Responde mais rápido em tarefas que leem muito", lambda p, s: True,
+     lambda s: os.path.exists("/sys/devices/system/cpu/intel_pstate/hwp_dynamic_boost")),
+    ("preempt", "desempenho", "system-run-symbolic", "Resposta com o processador cheio",
+     "Preempção completa: o kernel interrompe tarefas pesadas para atender o que você está usando. "
+     "Custo mínimo de desempenho bruto", lambda p, s: False,
+     lambda s: "PREEMPT_DYNAMIC=y" in ler_arq(f"/boot/config-{os.uname().release}")),
+    ("mglru", "desempenho", "dialog-warning-symbolic", "Proteção contra travamento (MGLRU)",
+     "O que você usou no último segundo nunca sai da memória; se não couber, o app mais pesado é fechado "
+     "em vez de o PC congelar", lambda p, s: True, lambda s: os.path.exists("/sys/kernel/mm/lru_gen/min_ttl_ms")),
+    ("memfluida", "desempenho", "media-flash-symbolic", "Memória sem travadinhas",
+     "O kernel libera memória com antecedência, em segundo plano, e para de reorganizá-la à toa",
+     lambda p, s: True, SEMPRE),
+    ("ksm", "desempenho", "edit-find-symbolic", "Desligar o KSM",
+     "O KSM procura páginas repetidas na memória o tempo todo. Só ajuda com máquinas virtuais",
+     lambda p, s: True, lambda s: os.path.exists("/sys/kernel/mm/ksm/run")),
+    ("videogpu", "desempenho", "video-x-generic-symbolic", "Vídeo pela GPU",
+     "Chrome/Chromium/Brave e o Celluloid (mpv) decodificam vídeo na placa de vídeo: o processador fica livre "
+     "e o notebook esquenta menos", lambda p, s: True, lambda s: os.path.exists("/dev/dri/renderD128")),
     ("aptrapido", "desempenho", "folder-download-symbolic", "apt update mais rápido",
      "Não baixa traduções das descrições dos pacotes (elas ficam em inglês)", lambda p, s: False, SEMPRE),
     ("tlp", "desempenho", "battery-good-symbolic", "Economia de bateria (TLP)",
@@ -583,9 +614,11 @@ NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinst
               "cpuoff": "Processador: modo padrão", "cpubatoff": "Bateria: economia de energia de volta",
               "cache": "Cache velho", "navegadores": "Compactar bancos dos navegadores"})
 # o que só vale depois de reiniciar (todo o resto já vale na hora)
-REINICIO = {"grub": "vale no próximo boot", "tmpram": "vale no próximo boot", "cacheram": "vale no próximo boot",
+REINICIO = {"grub": "vale no próximo boot", "preempt": "vale no próximo boot", "bootlimpo": "vale no próximo boot",
+            "initramfs": "vale no próximo boot", "tmpram": "vale no próximo boot", "cacheram": "vale no próximo boot",
             "nvmeapst": "vale no próximo boot"}
-SEM_SENHA = {"cache", "lixeira", "navegadores", "compositor", "psdoff", "firefox", "firefoxoff", "appsramoff"}
+SEM_SENHA = {"cache", "lixeira", "navegadores", "compositor", "psdoff", "firefox", "firefoxoff", "appsramoff",
+             "videogpu", "videogpuoff", "compositoroff"}
 
 
 def descricao(iid, perfil, sis):
@@ -1100,6 +1133,31 @@ def estado_ajustes(perfil, sis):
         _a, trim = servico("fstrim.timer")
         agora = agora and trim
     e["disco"] = (agora, conf, f"agendador: {agend}" + ("" if tipo == "HD" else ", TRIM semanal" if agora else ""))
+    # ---- 1.9: boot, kernel e vídeo
+    initrd = f"/boot/initrd.img-{os.uname().release}"
+    dep = bool(re.search(r"^MODULES=dep", ler_arq("/etc/initramfs-tools/initramfs.conf"), re.M))
+    tam = os.path.getsize(initrd) if os.path.exists(initrd) else 0
+    e["initramfs"] = (dep and 0 < tam < 60 * 2**20, dep, f"initramfs de {humano(tam)}" if tam else "")
+    boot_ok = os.path.exists(os.path.join(BACKUPS, "boot-limpo"))
+    casper = sh("systemctl", "is-enabled", "casper-md5check.service").strip()
+    e["bootlimpo"] = (boot_ok and casper in ("masked", ""), boot_ok, "")
+    dropins = glob.glob("/etc/systemd/system/*.service.d/zz-otimizador-mint.conf")
+    e["manutencao"] = (bool(dropins), bool(dropins), f"{len(dropins)} tarefas esperando 10 min" if dropins else "")
+    for chave, arq, valor, sysfs in (
+            ("hwpboost", "otimizador-hwpboost.conf", "1", "/sys/devices/system/cpu/intel_pstate/hwp_dynamic_boost"),
+            ("mglru", "otimizador-mglru.conf", "1000", "/sys/kernel/mm/lru_gen/min_ttl_ms"),
+            ("ksm", "otimizador-ksm.conf", "0", "/sys/kernel/mm/ksm/run")):
+        conf = os.path.exists(f"/etc/tmpfiles.d/{arq}")
+        e[chave] = (conf and ler_arq(sysfs) == valor, conf, "")
+    conf = os.path.exists("/etc/sysctl.d/99-zz-otimizador-reclaim.conf")
+    e["memfluida"] = (conf and ler_sysctl("vm.watermark_scale_factor") == "125", conf,
+                      f"watermark_scale_factor {ler_sysctl('vm.watermark_scale_factor')}")
+    conf = "preempt=full" in ler_arq("/etc/default/grub")
+    e["preempt"] = ("preempt=full" in ler_arq("/proc/cmdline"), conf, "")
+    marca = "otimizador-mint: video pela GPU"
+    video = any(marca in ler_arq(f) for f in glob.glob(os.path.join(CASA, ".local/share/applications/*.desktop"))) \
+        or marca in ler_arq(os.path.join(CASA, ".config/mpv/mpv.conf"))
+    e["videogpu"] = (video, video, "")
     apst = ler_arq("/sys/module/nvme_core/parameters/default_ps_max_latency_us")
     tem_conf = os.path.exists("/etc/modprobe.d/otimizador-nvme.conf")
     e["nvmeapst"] = (apst == "0", tem_conf, "APST desligado" if apst == "0" else "")
@@ -1200,7 +1258,7 @@ def data_ativacao(chave, ativados):
 
 
 VERDE, AMARELO, CINZA = "#6fdc8c", "#f0c060", "#9a9a9a"
-SO_NO_BOOT = {"grub", "tmpram", "cacheram", "nvmeapst"}     # só passam a valer depois de reiniciar
+SO_NO_BOOT = {"grub", "tmpram", "cacheram", "nvmeapst", "preempt"}     # só passam a valer depois de reiniciar
 
 
 def espera_boot(chave, estado):
@@ -1579,11 +1637,11 @@ PAGINAS = [
         ("limpeza", "Limpeza", "edit-clear-all-symbolic", "Apaga só o que é lixo de verdade"),
         ("memoria", "Memória", "media-flash-symbolic", "RAM, zram e o que roda direto na memória"),
         ("processador", "Processador e energia", "power-profile-performance-symbolic",
-         "Modo de desempenho, bateria e efeitos visuais"),
+         "Modo de desempenho, bateria, vídeo pela GPU e efeitos visuais"),
         ("disco", "Disco", "drive-harddisk-symbolic", "Agendador, desfragmentação e TRIM"),
         ("rede", "Rede", "network-wireless-symbolic", "Análise, DNS mais rápido e ajustes de pacotes"),
         ("navegador", "Navegador", "web-browser-symbolic", "Perfil na RAM, extensões e cache"),
-        ("inicializacao", "Inicialização", "system-run-symbolic", "Programas e serviços que abrem com o sistema"),
+        ("inicializacao", "Inicialização", "system-run-symbolic", "Boot, programas e serviços que abrem com o sistema"),
     ]),
     ("Ferramentas", [
         ("monitor", "Monitor", "utilities-system-monitor-symbolic", "CPU, RAM, temperatura e disco ao vivo"),
@@ -1604,7 +1662,10 @@ PAGINA_DO_AJUSTE = {
     "disco": "disco", "lazytime": "disco", "nvmeapst": "disco", "desfragauto": "disco", "trimauto": "disco",
     "rede": "rede", "redeplus": "rede", "wifi": "rede", "dns": "rede",
     "psd": "navegador", "firefox": "navegador",
-    "grub": "sistema", "aptrapido": "sistema", "apps": "sistema",
+    "grub": "inicializacao", "aptrapido": "sistema", "apps": "sistema",
+    "bootlimpo": "inicializacao", "manutencao": "inicializacao", "initramfs": "inicializacao",
+    "hwpboost": "processador", "preempt": "processador", "videogpu": "processador",
+    "mglru": "memoria", "memfluida": "memoria", "ksm": "memoria",
 }
 
 # ajustes que não estão na lista ITENS: (ícone, título, descrição, etiquetas)
@@ -2418,6 +2479,9 @@ class Janela(Gtk.ApplicationWindow):
     def _pagina_memoria(self):
         conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
         self._secao_ajustes(conteudo, "Memória e swap", ["zram", "memoria", "earlyoom", "preload"])
+        self._secao_ajustes(conteudo, "Ajustes finos da memória", ["mglru", "memfluida", "ksm"],
+                            "Recursos do kernel que deixam a memória mais previsível: sem congelar quando ela acaba e "
+                            "sem trabalho à toa em segundo plano.")
         self._secao_ajustes(conteudo, "Pastas na memória RAM", ["tmpram", "cacheram"],
                             "Ler e gravar na RAM é milhares de vezes mais rápido que num HD. Estas opções põem na "
                             "RAM coisas que são temporárias de qualquer jeito. Valem a partir do próximo boot, porque "
@@ -2488,7 +2552,18 @@ class Janela(Gtk.ApplicationWindow):
         conteudo.pack_start(modos, False, False, 0)
 
         self._secao_ajustes(conteudo, "Energia", ["tlp", "cpu", "cpubat"])
-        self._secao_ajustes(conteudo, "Aparência", ["compositor"])
+        self._secao_ajustes(conteudo, "Ajustes finos do processador", ["hwpboost", "preempt"])
+        lista = self._secao_ajustes(conteudo, "Vídeo e aparência", ["videogpu", "compositor"],
+                                    "A placa de vídeo tem um circuito só para vídeo: decodificar por ele gasta uma fração "
+                                    "do processador. Ela não acelera o resto do computador.")
+        if lista is not None:
+            b = classe(Gtk.Button(label="Abrir a extensão"), "flat")
+            b.connect("clicked", lambda *_: abrir(
+                "https://chromewebstore.google.com/detail/enhanced-h264ify/omkfmpieigblcllmkgbflkikinpkodlk"))
+            lista.add(linha_lista("dialog-information-symbolic", "Vídeos em AV1 no YouTube",
+                                  "GPUs Intel anteriores a 2020 não decodificam AV1, e o YouTube manda muito vídeo "
+                                  "nesse formato: aí o processador faz tudo. A extensão “enhanced-h264ify” pede "
+                                  "o vídeo em VP9/H.264, que a GPU decodifica.", b)[0])
         return pagina_rolavel(conteudo)
 
     def _mostrar_cpuram(self, cpu, apps, escolhidos, mem):
@@ -2531,9 +2606,18 @@ class Janela(Gtk.ApplicationWindow):
         return False
 
     # ================================================ INICIALIZAÇÃO (programas + serviços)
+    def _pagina_boot(self):
+        conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
+        self._secao_ajustes(conteudo, "Ligar mais rápido", ["bootlimpo", "manutencao", "initramfs", "grub"],
+                            "Num HD, o boot é quase todo espera de disco: quanto menos coisa ele lê e quanto menos "
+                            "tarefas disputam o disco, mais rápido o PC fica pronto. O tempo do último boot e o que "
+                            "mais atrasou ficam em Manutenção.")
+        return pagina_rolavel(conteudo)
+
     def _pagina_inicializacao_completa(self):
         caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         interna = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        interna.add_titled(self._pagina_boot(), "boot", "Boot")
         interna.add_titled(self._pagina_inicializacao(), "programas", "Programas ao entrar")
         interna.add_titled(self._pagina_servicos(), "servicos", "Serviços do sistema")
         troca = Gtk.StackSwitcher(stack=interna, halign=Gtk.Align.START, margin_start=22, margin_top=12)
@@ -3303,7 +3387,7 @@ class Janela(Gtk.ApplicationWindow):
     def _pagina_sistema(self):
         conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
         self._secao_atualizacao(conteudo)
-        lista = self._secao_ajustes(conteudo, "Ajustes do sistema", ["grub", "aptrapido"])
+        lista = self._secao_ajustes(conteudo, "Ajustes do sistema", ["aptrapido"])
         b = classe(Gtk.Button(label="Instalar"), "flat")
         b.connect("clicked", lambda *_: self.iniciar(["apps"]))
         row, d = linha_lista("utilities-system-monitor-symbolic", "Ferramentas extras",

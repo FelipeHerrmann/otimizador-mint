@@ -1,5 +1,10 @@
 # Novidades do Otimizador Mint
 
+## 1.9
+- Nova aba Boot (em Inicialização): boot sem serviços inúteis, manutenção do sistema 10 min depois de ligar e initramfs enxuto
+- Vídeo pela GPU no Chrome, Chromium, Brave e Celluloid, com dica para vídeos em AV1 no YouTube
+- Ajustes finos do kernel: aceleração depois de ler o disco (HWP boost), preempção completa, proteção contra travamento do MGLRU, memória sem travadinhas e KSM desligado
+
 ## 1.8
 - Botão "Reiniciar agora" no Início: aplica de uma vez tudo o que não está valendo (e as mudanças da barra) e reinicia o PC, com 10 s para cancelar
 - O "Corrigir" do modo do processador e da desfragmentação automática agora funciona

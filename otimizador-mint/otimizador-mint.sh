@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.8"
+VERSAO="1.9"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
@@ -1291,7 +1291,7 @@ registrar_item() {   # registrar_item ITEM
         dnsusar) chave=dns; [ "$detalhe" = roteador ] && apagar=dns ;;
         memoria|zram|earlyoom) detalhe=$PERFIL ;;       # lembra com qual perfil foi aplicado
         eth) chave="eth:${detalhe%%:*}"; detalhe=${detalhe#*:} ;;
-        nvmeapstoff|zramoff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|redeplusoff|cpufixooff)
+        initramfsoff|bootlimpooff|manutencaooff|hwpboostoff|mglruoff|memfluidaoff|ksmoff|preemptoff|videogpuoff|nvmeapstoff|zramoff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|redeplusoff|cpufixooff)
             apagar=${chave%off} ;;
     esac
     {
@@ -1744,6 +1744,214 @@ remover_dispatcher_se_sobrar() {
     [ -f "$WIFI_NM" ] || [ -f "$DNS_ESCOLHA" ] || root rm -f "$DISPATCHER"
 }
 
+# ======================= BOOT (versão 1.9) =======================
+INITRAMFS_CONF="/etc/initramfs-tools/initramfs.conf"
+otim_initramfs() {
+    titulo "Initramfs enxuto: o boot carrega só os módulos deste PC"
+    local kern; kern=$(uname -r)
+    local antes; antes=$(du -m "/boot/initrd.img-$kern" 2>/dev/null | cut -f1)
+    grep -q '^MODULES=dep' "$INITRAMFS_CONF" && { log "  já está enxuto (${antes:-?} MB)"; return 0; }
+    backup "$INITRAMFS_CONF"
+    root sed -i 's/^MODULES=.*/MODULES=dep/' "$INITRAMFS_CONF"
+    # só o kernel atual: os mais antigos continuam completos, de reserva
+    root update-initramfs -u -k "$kern"
+    [ "$SIMULAR" -eq 1 ] && return 0
+    # confere se o novo tem o que o boot precisa (sistema de arquivos e controlador do disco)
+    if ! lsinitramfs "/boot/initrd.img-$kern" 2>/dev/null | grep -qE '/(ext4|btrfs|xfs)(\.ko|/)' \
+       || ! lsinitramfs "/boot/initrd.img-$kern" 2>/dev/null | grep -qE '(ahci|nvme|sd_mod)'; then
+        aviso "O initramfs novo parece incompleto: voltando ao completo por segurança."
+        root sed -i 's/^MODULES=.*/MODULES=most/' "$INITRAMFS_CONF"
+        root update-initramfs -u -k "$kern"
+        falhou "initramfs enxuto desfeito"; return 1
+    fi
+    log "  $antes MB -> $(du -m "/boot/initrd.img-$kern" | cut -f1) MB (menos para o disco ler a cada boot)"
+    log "  Se um dia não ligar: segure Shift ao ligar e escolha o kernel anterior no menu do GRUB."
+}
+otim_initramfsoff() {
+    grep -q '^MODULES=dep' "$INITRAMFS_CONF" 2>/dev/null || return 0
+    titulo "Initramfs completo de volta"
+    root sed -i 's/^MODULES=.*/MODULES=most/' "$INITRAMFS_CONF"
+    root update-initramfs -u -k "$(uname -r)"
+}
+
+BOOT_ESTADO="$BACKUP_DIR/boot-limpo"
+gpus_no_pc() { ls -d /sys/class/drm/card[0-9]* 2>/dev/null | grep -cE 'card[0-9]+$'; }
+otim_bootlimpo() {
+    titulo "Boot sem serviços que não servem para este PC"
+    local feitos=""
+    if systemctl list-unit-files casper-md5check.service 2>/dev/null | grep -q casper; then
+        log "  casper-md5check: confere o pendrive de instalação, que não está aqui (falha todo boot)"
+        root systemctl mask casper-md5check.service; feitos+=" casper-md5check.service"
+    fi
+    if [ "$(gpus_no_pc)" -le 1 ] && systemctl list-unit-files switcheroo-control.service 2>/dev/null | grep -q enabled; then
+        log "  switcheroo-control: só serve para notebook com duas placas de vídeo (este tem uma)"
+        root systemctl disable --now switcheroo-control.service; feitos+=" switcheroo-control.service"
+    fi
+    [ -z "$feitos" ] && { log "  nada a tirar neste PC"; return 0; }
+    [ "$SIMULAR" -eq 0 ] && printf '%s\n' $feitos | grava_root "$BOOT_ESTADO"
+}
+otim_bootlimpooff() {
+    [ -f "$BOOT_ESTADO" ] || return 0
+    titulo "Serviços do boot de volta ao padrão"
+    local u
+    while read -r u; do
+        case "$u" in
+            casper-md5check.service) root systemctl unmask "$u" ;;
+            *) root systemctl enable "$u" ;;
+        esac
+    done <"$BOOT_ESTADO"
+    root rm -f "$BOOT_ESTADO"
+}
+
+# Tarefas de manutenção que "perderam o horário" rodam logo depois de ligar e disputam o HD.
+# Elas passam a esperar 10 min depois do boot e a usar prioridade mínima de processador e disco.
+MANUT_TAREFAS="apt-daily apt-daily-upgrade man-db plocate-updatedb dpkg-db-backup fwupd-refresh e2scrub_all logrotate"
+MANUT_DROPIN="zz-otimizador-mint.conf"
+otim_manutencao() {
+    titulo "Manutenção do sistema fora do boot (espera 10 min, prioridade mínima)"
+    local t feitos=0
+    for t in $MANUT_TAREFAS; do
+        systemctl list-unit-files "$t.service" >/dev/null 2>&1 || continue
+        systemctl cat "$t.service" >/dev/null 2>&1 || continue
+        root mkdir -p "/etc/systemd/system/$t.service.d"
+        grava_root "/etc/systemd/system/$t.service.d/$MANUT_DROPIN" <<'EOF'
+# Gerado pelo Otimizador Mint: não disputa o disco logo depois do boot
+[Service]
+Nice=19
+IOSchedulingClass=idle
+CPUSchedulingPolicy=idle
+# "$$" = "$" para o systemd (sem isso ele troca por variáveis dele)
+ExecStartPre=/bin/sh -c 'u=$$(cut -d. -f1 /proc/uptime); [ "$$u" -lt 600 ] && sleep $$((600 - u)); true'
+TimeoutStartSec=infinity
+EOF
+        feitos=$((feitos + 1))
+    done
+    root systemctl daemon-reload
+    log "  $feitos tarefas ajustadas (apt, man-db, plocate, fwupd, backup do dpkg, e2scrub, logrotate)"
+}
+otim_manutencaooff() {
+    ls /etc/systemd/system/*.service.d/$MANUT_DROPIN >/dev/null 2>&1 || return 0
+    titulo "Manutenção do sistema de volta ao horário padrão"
+    root sh -c "rm -f /etc/systemd/system/*.service.d/$MANUT_DROPIN; rmdir --ignore-fail-on-non-empty /etc/systemd/system/*.service.d 2>/dev/null; true"
+    root systemctl daemon-reload
+}
+
+# ======================= AJUSTES FINOS DO KERNEL (versão 1.9) =======================
+TMPF="/etc/tmpfiles.d"
+HWP_BOOST="/sys/devices/system/cpu/intel_pstate/hwp_dynamic_boost"
+otim_hwpboost() {
+    titulo "Processador acelera assim que um programa termina de esperar o disco (HWP boost)"
+    [ -e "$HWP_BOOST" ] || { log "  este processador não tem esse recurso (só Intel com HWP)"; return 0; }
+    echo "w $HWP_BOOST - - - - 1" | grava_root "$TMPF/otimizador-hwpboost.conf"
+    root sh -c "echo 1 > $HWP_BOOST"
+}
+otim_hwpboostoff() {
+    [ -f "$TMPF/otimizador-hwpboost.conf" ] || return 0
+    titulo "HWP boost de volta ao padrão"
+    root rm -f "$TMPF/otimizador-hwpboost.conf"
+    [ -e "$HWP_BOOST" ] && root sh -c "echo 0 > $HWP_BOOST"
+}
+MGLRU_TTL="/sys/kernel/mm/lru_gen/min_ttl_ms"
+otim_mglru() {
+    titulo "Proteção contra travamento quando a RAM acaba (MGLRU, 1 s)"
+    [ -e "$MGLRU_TTL" ] || { log "  este kernel não tem o MGLRU"; return 0; }
+    echo "w $MGLRU_TTL - - - - 1000" | grava_root "$TMPF/otimizador-mglru.conf"
+    root sh -c "echo 1000 > $MGLRU_TTL"
+    log "  O que você usou no último segundo nunca sai da memória; se não couber, o app mais pesado é fechado"
+}
+otim_mglruoff() {
+    [ -f "$TMPF/otimizador-mglru.conf" ] || return 0
+    titulo "Proteção do MGLRU desligada"
+    root rm -f "$TMPF/otimizador-mglru.conf"
+    [ -e "$MGLRU_TTL" ] && root sh -c "echo 0 > $MGLRU_TTL"
+}
+RECLAIM_FILE="/etc/sysctl.d/99-zz-otimizador-reclaim.conf"
+otim_memfluida() {
+    titulo "Memória sem travadinhas (libera com antecedência e não reorganiza à toa)"
+    grava_root "$RECLAIM_FILE" <<EOF
+# Gerado pelo $APP
+# o kernel começa a liberar memória mais cedo, em segundo plano, em vez de travar o app que pediu
+vm.watermark_scale_factor=125
+# não fica reorganizando a memória sem necessidade (gasta processador em segundo plano)
+vm.compaction_proactiveness=0
+EOF
+    root sysctl -p "$RECLAIM_FILE"
+}
+otim_memfluidaoff() {
+    [ -f "$RECLAIM_FILE" ] || return 0
+    titulo "Liberação de memória de volta ao padrão"
+    root rm -f "$RECLAIM_FILE"
+    root sysctl -w vm.watermark_scale_factor=10 vm.compaction_proactiveness=20
+}
+KSM_RUN="/sys/kernel/mm/ksm/run"
+otim_ksm() {
+    titulo "KSM desligado (procurava páginas repetidas na memória à toa)"
+    [ -e "$KSM_RUN" ] || { log "  este kernel não tem KSM"; return 0; }
+    log "  páginas compartilhadas hoje: $(cat /sys/kernel/mm/ksm/pages_sharing 2>/dev/null) (útil só com máquinas virtuais)"
+    echo "w $KSM_RUN - - - - 0" | grava_root "$TMPF/otimizador-ksm.conf"
+    root sh -c "echo 0 > $KSM_RUN"
+}
+otim_ksmoff() {
+    [ -f "$TMPF/otimizador-ksm.conf" ] || return 0
+    titulo "KSM de volta ao padrão"
+    root rm -f "$TMPF/otimizador-ksm.conf"
+}
+otim_preempt() {
+    titulo "Preempção completa: o sistema responde melhor com o processador 100% ocupado"
+    grep -q 'PREEMPT_DYNAMIC=y' "/boot/config-$(uname -r)" 2>/dev/null || { log "  este kernel não permite trocar"; return 0; }
+    grep -q 'preempt=full' /etc/default/grub && { log "  já configurado"; return 0; }
+    backup /etc/default/grub
+    root sed -i 's/^\(GRUB_CMDLINE_LINUX_DEFAULT="[^"]*\)"/\1 preempt=full"/' /etc/default/grub
+    root update-grub
+    log "  Vale no próximo boot."
+}
+otim_preemptoff() {
+    grep -q 'preempt=full' /etc/default/grub 2>/dev/null || return 0
+    titulo "Preempção de volta ao padrão (no próximo boot)"
+    root sed -i 's/ preempt=full//' /etc/default/grub
+    root update-grub
+}
+
+# ======================= VÍDEO PELA GPU (versão 1.9) =======================
+CHROME_FLAGS="--enable-features=AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL,AcceleratedVideoEncoder"
+MARCA_VIDEO="# otimizador-mint: video pela GPU"
+otim_videogpu() {
+    titulo "Vídeo pela GPU: o processador fica livre ao assistir vídeos"
+    if command -v vainfo >/dev/null && ! vainfo >/dev/null 2>&1; then
+        log "  a GPU deste PC não aceitou a decodificação de vídeo (VA-API): nada a fazer"; return 0
+    fi
+    command -v vainfo >/dev/null && [ "$SIMULAR" -eq 0 ] && \
+        log "  a GPU decodifica: $(vainfo 2>/dev/null | grep -oE 'VAProfile(H264|HEVC|VP9|AV1)[A-Za-z0-9]*' | sed 's/VAProfile//; s/Main.*//; s/Profile.*//' | sort -u | tr '\n' ' ')"
+    local f nome destino
+    mkdir -p "$HOME/.local/share/applications"
+    for f in /usr/share/applications/google-chrome.desktop /usr/share/applications/chromium*.desktop \
+             /usr/share/applications/brave-browser.desktop; do
+        [ -f "$f" ] || continue
+        nome=$(basename "$f"); destino="$HOME/.local/share/applications/$nome"
+        if [ -f "$destino" ] && ! grep -q "$MARCA_VIDEO" "$destino"; then
+            log "  $nome: você já tem um atalho próprio; não mexi"; continue
+        fi
+        if [ "$SIMULAR" -eq 1 ]; then log "  [simulação] criaria $destino com a decodificação pela GPU"; continue; fi
+        { echo "$MARCA_VIDEO"; sed -E "s#^(Exec=[^ ]+)#\\1 $CHROME_FLAGS#" "$f"; } >"$destino"
+        log "  $nome: decodificação pela GPU ligada (vale ao abrir pelo menu)"
+    done
+    # mpv e Celluloid (o player do Mint)
+    [ "$SIMULAR" -eq 0 ] && mkdir -p "$HOME/.config/mpv"
+    if ! grep -qs '^hwdec' "$HOME/.config/mpv/mpv.conf"; then
+        run sh -c "printf '%s\nhwdec=auto-safe\n' '$MARCA_VIDEO' >> '$HOME/.config/mpv/mpv.conf'"
+        log "  mpv/Celluloid: decodificação pela GPU ligada"
+    fi
+    log "  No YouTube, vídeos em AV1 continuam no processador (esta GPU não decodifica AV1)."
+}
+otim_videogpuoff() {
+    titulo "Vídeo pela GPU: de volta ao padrão"
+    local f
+    for f in "$HOME"/.local/share/applications/*.desktop; do
+        grep -q "$MARCA_VIDEO" "$f" 2>/dev/null && run rm -f "$f"
+    done
+    [ -f "$HOME/.config/mpv/mpv.conf" ] && run sed -i "/$MARCA_VIDEO/,+1d" "$HOME/.config/mpv/mpv.conf"
+}
+
 otim_aptrapido() {
     titulo "Deixando o apt update mais rápido (sem baixar traduções das descrições)"
     grava_root "$APT_FILE" <<EOF
@@ -1839,6 +2047,15 @@ reverter() {
     [ -f "$DESFRAG_UNIT.timer" ] && disco_desfrag_auto_off
     cpu_fixo_off
     otim_nvmeapstoff
+    otim_initramfsoff
+    otim_bootlimpooff
+    otim_manutencaooff
+    otim_hwpboostoff
+    otim_mglruoff
+    otim_memfluidaoff
+    otim_ksmoff
+    otim_preemptoff
+    otim_videogpuoff
     ram_tmp_off
     ram_cache_off
     ram_apps_off
@@ -1937,7 +2154,7 @@ executar() {
     antes=$(espaco_livre_mb)
     log "$APP $VERSAO - $(date) - perfil $PERFIL - simulação=$SIMULAR"
     local precisa_root=0 i
-    for i in $escolhas; do case "$i" in cache|lixeira|navegadores|compositor|compositoroff|psdoff|firefox|firefoxoff) ;; lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;; psd) dpkg-query -W -f='${Status}' profile-sync-daemon 2>/dev/null | grep -q " installed$" || precisa_root=1 ;; appsram) command -v vmtouch >/dev/null || precisa_root=1 ;; appsramoff) ;; *) precisa_root=1 ;; esac; done
+    for i in $escolhas; do case "$i" in cache|lixeira|navegadores|compositor|compositoroff|psdoff|firefox|firefoxoff|videogpu|videogpuoff) ;; lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;; psd) dpkg-query -W -f='${Status}' profile-sync-daemon 2>/dev/null | grep -q " installed$" || precisa_root=1 ;; appsram) command -v vmtouch >/dev/null || precisa_root=1 ;; appsramoff) ;; *) precisa_root=1 ;; esac; done
     if [ "$SIMULAR" -eq 0 ] && [ "$precisa_root" -eq 1 ] && [ -z "${SUDO_VIVO:-}" ]; then
         SUDO_VIVO=1
         [ "${SUDO[*]}" = "sudo" ] && echo "Digite sua senha (necessária para mexer no sistema):"
@@ -2008,6 +2225,24 @@ executar() {
             compositoroff) otim_compositoroff ;;
             gruboff) otim_gruboff ;;
             aptrapidooff) otim_aptrapidooff ;;
+            initramfs) otim_initramfs ;;
+            initramfsoff) otim_initramfsoff ;;
+            bootlimpo) otim_bootlimpo ;;
+            bootlimpooff) otim_bootlimpooff ;;
+            manutencao) otim_manutencao ;;
+            manutencaooff) otim_manutencaooff ;;
+            hwpboost) otim_hwpboost ;;
+            hwpboostoff) otim_hwpboostoff ;;
+            mglru) otim_mglru ;;
+            mglruoff) otim_mglruoff ;;
+            memfluida) otim_memfluida ;;
+            memfluidaoff) otim_memfluidaoff ;;
+            ksm) otim_ksm ;;
+            ksmoff) otim_ksmoff ;;
+            preempt) otim_preempt ;;
+            preemptoff) otim_preemptoff ;;
+            videogpu) otim_videogpu ;;
+            videogpuoff) otim_videogpuoff ;;
             nvmeapst) otim_nvmeapst ;;
             nvmeapstoff) otim_nvmeapstoff ;;
             tmpram) ram_tmp ;;

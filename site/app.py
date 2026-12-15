@@ -114,6 +114,9 @@ RECURSOS = [
     ("wifi", "Central de rede",
      "Mede latência, perda e MTU, acha o DNS mais rápido daqui, testa a velocidade e ajusta pacotes TCP "
      "e o duplex da placa cabeada."),
+    ("rocket", "Boot e kernel",
+     "Boot sem serviços inúteis, manutenção do sistema depois de ligar, initramfs enxuto e ajustes finos "
+     "do kernel 7: proteção contra travamento, HWP boost e preempção completa."),
     ("disk", "SSD e NVMe",
      "Agendador certo para HD, SSD SATA e NVMe, TRIM semanal, NVMe sem economia de energia (APST) e a "
      "saúde do disco: vida útil restante, quanto já gravou, horas ligado e temperatura."),

@@ -51,6 +51,20 @@ otimizador-mint --desinstalar [--purgar] [--manter-ajustes]
 Saem o programa, o atalho do menu, o ícone, os logs, o histórico e a limpeza semanal.
 Se o perfil do navegador estiver na RAM, feche o navegador antes.
 
+## Otimizações de hardware (versão 1.9)
+- **Inicialização → Boot**: "Boot sem serviços inúteis" (mascara o casper-md5check, que confere o pendrive de
+  instalação e falha em todo boot, e desliga o switcheroo-control quando há só uma GPU); "Manutenção fora do boot"
+  (apt, man-db, plocate, fwupd, dpkg-db-backup, e2scrub e logrotate esperam 10 min depois de ligar e rodam com
+  prioridade mínima); "Initramfs enxuto" (MODULES=dep só no kernel atual, com conferência e volta automática se
+  faltar o driver do disco; os kernels antigos ficam completos de reserva).
+- **Processador**: "Acelerar depois de ler o disco" (hwp_dynamic_boost=1) e "Resposta com o processador cheio"
+  (preempt=full no GRUB, vale no próximo boot).
+- **Memória**: proteção contra travamento do MGLRU (min_ttl_ms=1000), memória sem travadinhas
+  (watermark_scale_factor=125, compaction_proactiveness=0) e KSM desligado.
+- **Vídeo pela GPU**: atalhos do Chrome/Chromium/Brave com a decodificação VA-API ligada e hwdec=auto-safe no
+  mpv/Celluloid. GPUs Intel antes de 2020 não decodificam AV1: a extensão enhanced-h264ify resolve no YouTube.
+- Tudo com status, confirmação e desligar individual; o "Desfazer tudo" remove junto.
+
 ## Atualizações (versão 1.7)
 - Ao abrir, o app pergunta ao site (otimizador-mint.onrender.com/versao) qual é a versão mais nova. Se houver,
   aparece uma faixa verde no topo com **Ver novidades** e **Atualizar agora**. Dá para desligar essa busca em
