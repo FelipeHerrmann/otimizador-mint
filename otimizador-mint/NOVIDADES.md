@@ -1,5 +1,13 @@
 # Novidades do Otimizador Mint
 
+## 1.10
+- Modo do processador: instalações antigas mostravam o modo errado (ex.: "Equilibrado" no lugar de "Desempenho máximo") e diziam que estava valendo mesmo com ajustes antigos competindo. Agora aparece o modo certo, com "Corrigir"
+- Monitor: as barras de memória ficam alinhadas em todas as linhas
+- Navegador: o perfil na RAM e o ajuste do Firefox mostram o status (ativo ou inativo) como os outros ajustes
+- Disco: mostra o nome do agendador em uso (ex.: BFQ) em vez do texto técnico do kernel
+- Os logs antigos são apagados sozinhos (ficam os 40 mais recentes)
+- Textos acertados: velocidade do Wi-Fi com vírgula, "sem setores ruins", tempo do menu de boot e resumo sem "0 MB liberados"
+
 ## 1.9
 - Nova aba Boot (em Inicialização): boot sem serviços inúteis, manutenção do sistema 10 min depois de ligar e initramfs enxuto
 - Vídeo pela GPU no Chrome, Chromium, Brave e Celluloid, com dica para vídeos em AV1 no YouTube

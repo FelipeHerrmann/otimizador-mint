@@ -546,7 +546,7 @@ ITENS = [
      "Tira sombras e transparências do XFCE. Só vale em PCs bem fracos: em GPUs dos últimos 10 anos, deixar "
      "ligado é melhor (a GPU desenha a tela, mais suave e sem “rasgos”)", lambda p, s: p == "4gb", SEMPRE),
     ("grub", "desempenho", "system-reboot-symbolic", "Boot mais rápido",
-     "Menu de inicialização espera só 2 segundos", lambda p, s: True, SEMPRE),
+     "O menu de inicialização espera no máximo 2 segundos", lambda p, s: True, SEMPRE),
     ("rede", "desempenho", "network-wireless-symbolic", "Internet mais estável (BBR)",
      "Controle de tráfego moderno: melhor no Wi-Fi e em conexões ruins", lambda p, s: True, SEMPRE),
     ("wifi", "desempenho", "network-wireless-signal-excellent-symbolic", "Wi-Fi sem economia de energia",
@@ -1132,7 +1132,10 @@ def estado_ajustes(perfil, sis):
     if tipo != "HD":
         _a, trim = servico("fstrim.timer")
         agora = agora and trim
-    e["disco"] = (agora, conf, f"agendador: {agend}" + ("" if tipo == "HD" else ", TRIM semanal" if agora else ""))
+    em_uso = re.search(r"\[([^\]]+)\]", agend)
+    nome_ag = {"bfq": "BFQ", "mq-deadline": "mq-deadline", "none": "nenhum (o SSD organiza)"}.get(
+        em_uso.group(1), em_uso.group(1)) if em_uso else "?"
+    e["disco"] = (agora, conf, f"agendador em uso: {nome_ag}" + ("" if tipo == "HD" else ", TRIM semanal" if agora else ""))
     # ---- 1.9: boot, kernel e vídeo
     initrd = f"/boot/initrd.img-{os.uname().release}"
     dep = bool(re.search(r"^MODULES=dep", ler_arq("/etc/initramfs-tools/initramfs.conf"), re.M))
@@ -1203,13 +1206,17 @@ def estado_ajustes(perfil, sis):
                 + ("" if na_tomada() else " (na bateria fica econômico)"))
     e["cpubat"] = (os.path.exists(CPU_BAT),) * 2 + ("",)
     fixo = os.path.exists(CPU_FIXO_TLP) or os.path.exists(CPU_FIXO_SERV)
-    modo = ler_ativados().get("cpufixo", (0, ""))[1] if fixo else ""
+    modo = modo_do_arquivo_cpu() if fixo else ""
     valendo = fixo
     if fixo and modo in ("desempenho", "equilibrado", "economia"):
         g, ep, _t = cpu_esperado(modo, cpu["govs"], cpu["hwp"])
         valendo = cpu["gov"] == g and (not cpu["epp"] or cpu["epp"] == ep)
-    e["cpufixo"] = (valendo, fixo, f"governor {cpu['gov']}" + (f", preferência {cpu['epp']}" if cpu["epp"] else "")
-                    if fixo else "")
+    det = f"governor {cpu['gov']}" + (f", preferência {cpu['epp']}" if cpu["epp"] else "") if fixo else ""
+    # ajustes de versões antigas que mexem nas mesmas chaves do TLP: o Corrigir tira eles
+    if fixo and (tem_cpu or re.search(r"^(CPU_|PLATFORM_)", ler_arq(CPU_BAT), re.M)):
+        valendo = False
+        det = "ajustes de versões antigas competem com ele · " + det
+    e["cpufixo"] = (valendo, fixo, det)
     psd = psd_ligado()
     e["psd"] = (psd, psd, "")
     ff = firefox_ajustado()
@@ -1684,11 +1691,23 @@ AZUL = "#8fbff0"
 LIMPEZA_RAPIDA = ["apt", "cache", "journal", "flatpak", "temp"]
 
 
-def modo_cpu_fixo(est, ativados):
+def modo_do_arquivo_cpu():
+    """Modo registrado; sem registro (versões antigas), deduz pelo que está gravado no TLP."""
+    det = ler_ativados().get("cpufixo", (0, ""))[1]
+    if det in ("desempenho", "equilibrado", "economia"):
+        return det
+    m = re.search(r"^CPU_ENERGY_PERF_POLICY_ON_AC=(\S+)", ler_arq(CPU_FIXO_TLP), re.M)
+    epp = m.group(1) if m else ""
+    if not epp:   # sem TLP: o serviço grava o comando com o EPP
+        m = re.search(r"echo (performance|balance_performance|power) ", ler_arq(CPU_FIXO_SERV))
+        epp = m.group(1) if m else ""
+    return {"performance": "desempenho", "power": "economia"}.get(epp, "equilibrado")
+
+
+def modo_cpu_fixo(est, _ativados=None):
     """Modo que o otimizador deixou fixo (ou 'padrao')."""
     if est.get("cpufixo", (False, False, ""))[1]:
-        det = ativados.get("cpufixo", (0, ""))[1]
-        return det if det in ("desempenho", "equilibrado", "economia") else "equilibrado"
+        return modo_do_arquivo_cpu()
     return "padrao"
 
 
@@ -3556,12 +3575,16 @@ class Janela(Gtk.ApplicationWindow):
                                              ("maior ganho no HD",))
         ajustes.add(row)
         self.nav_psd_row = row
+        self.nav_psd_status = rotulo("", "linha-sub")
+        self.nav_psd_desc.get_parent().pack_start(self.nav_psd_status, False, False, 0)
         self.nav_ff = Gtk.Switch()
-        row, _ = linha_lista("firefox-symbolic", "Firefox: menos gravações no disco",
+        row, ff_desc = linha_lista("firefox-symbolic", "Firefox: menos gravações no disco",
                              "Salva a sessão a cada 1 minuto em vez de 15 segundos e guarda o cache na RAM. "
                              "Vale na próxima vez que o Firefox abrir.", self.nav_ff)
         ajustes.add(row)
         self.nav_ff_row = row
+        self.nav_ff_status = rotulo("", "linha-sub")
+        ff_desc.get_parent().pack_start(self.nav_ff_status, False, False, 0)
         b = classe(Gtk.Button(label="Limpar agora"), "flat")
         b.connect("clicked", lambda *_: self.iniciar(["cache", "navegadores"]))
         row, self.nav_limpa_desc = linha_lista("edit-clear-all-symbolic", "Cache velho e bancos de dados",
@@ -3628,10 +3651,11 @@ class Janela(Gtk.ApplicationWindow):
             self.nav_psd_desc.set_text(
                 f"{' e '.join(compat)} passa a rodar da memória ({humano(tam)}): abre e responde mais rápido "
                 "num HD. É salvo no disco a cada hora e ao desligar; numa queda de energia perde no máximo "
-                "a última hora de histórico." + (" Ligado." if psd_on else ""))
+                "a última hora de histórico.")
         else:
             self.nav_psd_desc.set_text("Nenhum navegador compatível (Chrome, Chromium ou Firefox em ~/.mozilla).")
-        self.nav_ff_row.set_visible(bool(firefox_perfis()))
+        self.nav_psd_status.set_markup(texto_status("psd", (psd_on, psd_on, ""), self.ativados))
+        self.nav_ff_status.set_markup(texto_status("firefox", (ff_on, ff_on, ""), self.ativados))
         self.nav_lista.show_all()
         self.nav_ext.show_all()
         self.nav_ff_row.set_visible(bool(firefox_perfis()))
@@ -4040,7 +4064,7 @@ class Janela(Gtk.ApplicationWindow):
                     if p.get("freq"):
                         banda = "5 GHz" if int(p["freq"]) > 4900 else "2,4 GHz"
                         banda = ("6 GHz" if int(p["freq"]) > 5900 else banda) + " · "
-                    sub = (f"{banda}sinal {p['sinal']} dBm ({sinal_texto(p['sinal'])}) · {p['taxa']} Mb/s · "
+                    sub = (f"{banda}sinal {p['sinal']} dBm ({sinal_texto(p['sinal'])}) · {p['taxa'].replace('.', ',')} Mb/s · "
                            f"economia de energia {'desligada' if p.get('economia') == 'off' else 'ligada'}\n{ip}")
                 titulo = f"Wi-Fi {p['nome']}" + (f" · {p['conexao']}" if p["conexao"] and p["estado"] == "up" else "")
                 self.rede_placas.add(linha_lista("network-wireless-symbolic", titulo, sub)[0])
@@ -4241,7 +4265,7 @@ class Janela(Gtk.ApplicationWindow):
         partes = [f"{d['horas']:,} h ligado".replace(",", ".")]
         if d["temp"] is not None:
             partes.append(f"{d['temp']:.0f} °C")
-        partes.append(f"{d['ruins']} setores ruins")
+        partes.append(f"{d['ruins']} setores ruins" if d["ruins"] else "sem setores ruins")
         self.m_hd_s.set_text(" · ".join(partes) + ("\nFaça backup e pense em trocar o disco" if ruim else ""))
         return False
 
@@ -4304,13 +4328,14 @@ class Janela(Gtk.ApplicationWindow):
             r.set_width_chars(9)
             caixa.pack_start(r, False, False, 0)
             if nome in ESSENCIAIS or nome.startswith("gvfs") or g.get("proprio"):
-                caixa.pack_start(rotulo("essencial", "status"), False, False, 0)
+                acao = rotulo("essencial", "status", xalign=0.5)
             elif g["meus"]:
-                b = classe(Gtk.Button(label="Fechar"), "flat")
-                b.connect("clicked", self._fechar, nome, list(g["pids"]))
-                caixa.pack_start(b, False, False, 0)
+                acao = classe(Gtk.Button(label="Fechar"), "flat")
+                acao.connect("clicked", self._fechar, nome, list(g["pids"]))
             else:
-                caixa.pack_start(rotulo("sistema", "status"), False, False, 0)
+                acao = rotulo("sistema", "status", xalign=0.5)
+            acao.set_size_request(78, -1)
+            caixa.pack_start(acao, False, False, 0)
             n = len(g["pids"])
             sub = f"CPU {cpu:.0f}%" + (f" · {n} processos" if n > 1 else "")
             self.m_lista.add(linha_lista(None, nome, sub, caixa)[0])

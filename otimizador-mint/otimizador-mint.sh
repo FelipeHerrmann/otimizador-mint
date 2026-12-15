@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.9"
+VERSAO="1.10"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
@@ -121,6 +121,8 @@ SYSCTL_ANTIGO="/etc/sysctl.d/99-otimizador-mint.conf"
 UDEV_FILE="/etc/udev/rules.d/60-otimizador-iosched.rules"
 MODULO_FILE="/etc/modules-load.d/otimizador-bfq.conf"
 mkdir -p "$LOG_DIR"
+# guarda só os 40 logs mais recentes (cada execução cria um)
+ls -1t "$LOG_DIR"/otimizador-*.log 2>/dev/null | tail -n +41 | while IFS= read -r velho; do rm -f -- "$velho"; done
 
 # ---------- utilidades ----------
 log()   { echo -e "$*" | tee -a "$LOG"; }
@@ -2262,7 +2264,8 @@ executar() {
     depois=$(espaco_livre_mb)
     resumo_falhas
     titulo "Concluído"
-    if [ $(( depois - antes )) -ge 0 ]; then log "  Espaço liberado no disco: $(( depois - antes )) MB"
+    if [ $(( depois - antes )) -eq 0 ]; then :    # nada mudou no disco (ex.: só ajustes): não polui o resumo
+    elif [ $(( depois - antes )) -gt 0 ]; then log "  Espaço liberado no disco: $(( depois - antes )) MB"
     else log "  Os programas instalados ocuparam $(( antes - depois )) MB (a limpeza compensou parte disso)"; fi
     log "  Log completo: $LOG"
     echo "@@LIBERADO $(( depois - antes ))"
