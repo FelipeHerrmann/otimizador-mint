@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.12"
+VERSAO="1.13"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
@@ -672,7 +672,9 @@ otim_memoria() {
     local escrita="vm.dirty_background_ratio=5
 vm.dirty_ratio=10"
     case "$PERFIL" in
-        4gb) swappiness=180; pressure=100 ;;
+        4gb) swappiness=180; pressure=100
+             # 180 só faz sentido com o zram (troca para a RAM); com zswap o swap vai ao disco: 100 no máximo
+             [ -f "$ZSWAP_GRUB" ] && swappiness=100 ;;
         8gb) swappiness=100; pressure=50 ;;
         # 16 GB: menos troca para o zram (sobra RAM) e limite de escrita em MB: 10% de 16 GB seriam
         # 1,6 GB acumulados antes de gravar, e o PC travaria por segundos ao copiar arquivos grandes
@@ -741,6 +743,12 @@ EARLYOOM_ARGS="$args"
 EOF
     root systemctl enable earlyoom
     root systemctl restart earlyoom
+    # dois "matadores" de processos disputariam quem fecha o quê
+    if systemctl is-enabled systemd-oomd.service >/dev/null 2>&1; then
+        log "  systemd-oomd desligado: ele e o earlyoom brigariam para fechar programas"
+        root systemctl disable --now systemd-oomd.service systemd-oomd.socket
+        [ "$SIMULAR" -eq 0 ] && { root mkdir -p "$BACKUP_DIR"; root touch "$BACKUP_DIR/systemd-oomd-desligado"; }
+    fi
 }
 
 otim_preload() {
@@ -1406,7 +1414,7 @@ registrar_item() {   # registrar_item ITEM
         dnsusar) chave=dns; [ "$detalhe" = roteador ] && apagar=dns ;;
         memoria|zram|earlyoom) detalhe=$PERFIL ;;       # lembra com qual perfil foi aplicado
         eth) chave="eth:${detalhe%%:*}"; detalhe=${detalhe#*:} ;;
-        initramfsoff|bootlimpooff|manutencaooff|hwpboostoff|mglruoff|memfluidaoff|ksmoff|preemptoff|videogpuoff|nvmeapstoff|zramoff|zswapoff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|redeplusoff|cpufixooff)
+        initramfsoff|bootlimpooff|manutencaooff|hwpboostoff|mglruoff|memfluidaoff|ksmoff|preemptoff|videogpuoff|nvmeapstoff|zramoff|zswapoff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|animacoesoff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|redeplusoff|cpufixooff)
             apagar=${chave%off} ;;
     esac
     {
@@ -1492,6 +1500,11 @@ cpu_fixo() {   # mantém o modo depois de reiniciar
     cpu_valores "$1" || return 1
     titulo "Processador: modo $1 fixo (vale também depois de reiniciar)"
     cpu_tirar_outros_controles
+    if [ "$1" = economia ] && [ -f "$TMPF/otimizador-hwpboost.conf" ]; then
+        log "  o HWP boost sai: ele acelera o processador e iria contra o modo Economia"
+        otim_hwpboostoff
+        [ "$SIMULAR" -eq 0 ] && [ -f "$ATIVADOS" ] && sed -i '/^hwpboost|/d' "$ATIVADOS"
+    fi
     if command -v tlp >/dev/null; then
         # com TLP, é ele quem manda: o arquivo "zz" é lido por último e ganha dos outros
         grava_root "$CPU_FIXO_TLP" <<EOF
@@ -1759,6 +1772,10 @@ otim_zramoff() {
 otim_earlyoomoff() {
     titulo "Anti-travamento (earlyoom) desligado"
     systemctl list-unit-files earlyoom.service >/dev/null 2>&1 && root systemctl disable --now earlyoom
+    if [ -f "$BACKUP_DIR/systemd-oomd-desligado" ]; then
+        root systemctl enable --now systemd-oomd.socket systemd-oomd.service
+        root rm -f "$BACKUP_DIR/systemd-oomd-desligado"
+    fi
 }
 otim_preloadoff() {
     titulo "preload desligado"
@@ -1800,6 +1817,61 @@ otim_discooff() {
     local d
     for d in /sys/block/sd*; do
         [ "$(cat "$d/queue/rotational" 2>/dev/null)" = 1 ] && root sh -c "echo mq-deadline > $d/queue/scheduler"
+    done
+}
+ANIM_ANTES="$LOG_DIR/animacoes-antes.txt"
+# canal|propriedade|tipo|valor desejado
+ANIM_PROPS="xsettings|/Gtk/EnableAnimations|bool|false
+xfwm4|/general/show_frame_shadow|bool|false
+xfwm4|/general/show_popup_shadow|bool|false
+xfwm4|/general/show_dock_shadow|bool|false
+xfwm4|/general/frame_opacity|int|100
+xfwm4|/general/inactive_opacity|int|100
+xfwm4|/general/move_opacity|int|100
+xfwm4|/general/resize_opacity|int|100
+xfwm4|/general/popup_opacity|int|100
+xfce4-notifyd|/do-fadeout|bool|false
+xfce4-notifyd|/do-slideout|bool|false"
+gtk_ini() {   # gtk_ini ARQUIVO VALOR: grava gtk-enable-animations sem mexer no resto do arquivo
+    local f="$1" v="$2"
+    [ "$SIMULAR" -eq 1 ] && { log "  [simulação] gtk-enable-animations=$v em ${f/#$HOME/\~}"; return 0; }
+    mkdir -p "$(dirname "$f")"
+    [ -f "$f" ] || printf '[Settings]\n' >"$f"
+    grep -q '^\[Settings\]' "$f" || printf '[Settings]\n' >>"$f"
+    if grep -q '^gtk-enable-animations' "$f"; then sed -i "s/^gtk-enable-animations.*/gtk-enable-animations=$v/" "$f"
+    else sed -i "/^\[Settings\]/a gtk-enable-animations=$v" "$f"; fi
+}
+otim_animacoes() {
+    titulo "Sem animações e efeitos: menus, abas e janelas aparecem na hora"
+    command -v xfconf-query >/dev/null || { aviso "xfconf-query não encontrado"; return; }
+    local canal prop tipo valor atual
+    if [ ! -f "$ANIM_ANTES" ] && [ "$SIMULAR" -eq 0 ]; then   # guarda como estava, para o desfazer
+        while IFS='|' read -r canal prop tipo valor; do
+            atual=$(xfconf-query -c "$canal" -p "$prop" 2>/dev/null) || atual="@vazio@"
+            echo "$canal|$prop|$tipo|$atual"
+        done <<<"$ANIM_PROPS" >"$ANIM_ANTES"
+    fi
+    while IFS='|' read -r canal prop tipo valor; do
+        run xfconf-query -c "$canal" -p "$prop" -n -t "$tipo" -s "$valor"
+    done <<<"$ANIM_PROPS"
+    gtk_ini "$HOME/.config/gtk-3.0/settings.ini" 0
+    gtk_ini "$HOME/.config/gtk-4.0/settings.ini" 0
+    log "  GTK sem animações, janelas e menus sem sombra nem transparência, notificações sem esmaecer"
+    log "  o tema, os ícones e o compositor continuam como estão; programas já abertos mudam na hora"
+}
+otim_animacoesoff() {
+    [ -f "$ANIM_ANTES" ] || grep -qs '^gtk-enable-animations=0' "$HOME/.config/gtk-3.0/settings.ini" || return 0
+    titulo "Animações e efeitos de volta"
+    local canal prop tipo valor
+    if [ -f "$ANIM_ANTES" ]; then
+        while IFS='|' read -r canal prop tipo valor; do
+            if [ "$valor" = "@vazio@" ]; then run xfconf-query -c "$canal" -p "$prop" -r
+            else run xfconf-query -c "$canal" -p "$prop" -n -t "$tipo" -s "$valor"; fi
+        done <"$ANIM_ANTES"
+        [ "$SIMULAR" -eq 0 ] && rm -f "$ANIM_ANTES"
+    fi
+    local f; for f in "$HOME/.config/gtk-3.0/settings.ini" "$HOME/.config/gtk-4.0/settings.ini"; do
+        [ -f "$f" ] && { [ "$SIMULAR" -eq 1 ] || sed -i '/^gtk-enable-animations=0$/d' "$f"; }
     done
 }
 otim_compositoroff() {
@@ -1959,9 +2031,15 @@ otim_manutencaooff() {
 # ======================= AJUSTES FINOS DO KERNEL (versão 1.9) =======================
 TMPF="/etc/tmpfiles.d"
 HWP_BOOST="/sys/devices/system/cpu/intel_pstate/hwp_dynamic_boost"
+modo_economia() { grep -q '^CPU_ENERGY_PERF_POLICY_ON_AC=power$' "$CPU_FIXO_TLP" 2>/dev/null || \
+                  grep -q 'echo power ' "$CPU_FIXO_SERV" 2>/dev/null; }
 otim_hwpboost() {
     titulo "Processador acelera assim que um programa termina de esperar o disco (HWP boost)"
     [ -e "$HWP_BOOST" ] || { log "  este processador não tem esse recurso (só Intel com HWP)"; return 0; }
+    if modo_economia; then
+        log "  pulado: o modo do processador está em Economia, e o boost iria contra ele (esquenta e gasta bateria)"
+        return 0
+    fi
     echo "w $HWP_BOOST - - - - 1" | grava_root "$TMPF/otimizador-hwpboost.conf"
     root sh -c "echo 1 > $HWP_BOOST"
 }
@@ -2176,6 +2254,7 @@ reverter() {
     otim_ksmoff
     otim_preemptoff
     otim_zswapoff
+    otim_animacoesoff
     otim_videogpuoff
     ram_tmp_off
     ram_cache_off
@@ -2275,7 +2354,7 @@ executar() {
     antes=$(espaco_livre_mb)
     log "$APP $VERSAO - $(date) - perfil $PERFIL - simulação=$SIMULAR"
     local precisa_root=0 i
-    for i in $escolhas; do case "$i" in cache|lixeira|navegadores|compositor|compositoroff|psdoff|firefox|firefoxoff|videogpu|videogpuoff) ;; lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;; psd) dpkg-query -W -f='${Status}' profile-sync-daemon 2>/dev/null | grep -q " installed$" || precisa_root=1 ;; appsram) command -v vmtouch >/dev/null || precisa_root=1 ;; appsramoff) ;; *) precisa_root=1 ;; esac; done
+    for i in $escolhas; do case "$i" in cache|lixeira|navegadores|compositor|compositoroff|animacoes|animacoesoff|psdoff|firefox|firefoxoff|videogpu|videogpuoff) ;; lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;; psd) dpkg-query -W -f='${Status}' profile-sync-daemon 2>/dev/null | grep -q " installed$" || precisa_root=1 ;; appsram) command -v vmtouch >/dev/null || precisa_root=1 ;; appsramoff) ;; *) precisa_root=1 ;; esac; done
     if [ "$SIMULAR" -eq 0 ] && [ "$precisa_root" -eq 1 ] && [ -z "${SUDO_VIVO:-}" ]; then
         SUDO_VIVO=1
         [ "${SUDO[*]}" = "sudo" ] && echo "Digite sua senha (necessária para mexer no sistema):"
@@ -2307,6 +2386,7 @@ executar() {
             disco) otim_disco ;;
             tlp) otim_tlp ;;
             compositor) otim_compositor ;;
+            animacoes) otim_animacoes ;;
             grub) otim_grub ;;
             apps) apps_extras ;;
             navegadores) limpa_navegadores ;;
@@ -2346,6 +2426,7 @@ executar() {
             memoriaoff) otim_memoriaoff ;;
             discooff) otim_discooff ;;
             compositoroff) otim_compositoroff ;;
+            animacoesoff) otim_animacoesoff ;;
             gruboff) otim_gruboff ;;
             aptrapidooff) otim_aptrapidooff ;;
             initramfs) otim_initramfs ;;

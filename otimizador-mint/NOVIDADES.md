@@ -1,5 +1,12 @@
 # Novidades do Otimizador Mint
 
+## 1.13
+- Nova opção "Sem animações e efeitos" (Processador e energia → Vídeo e aparência): tira as animações do GTK, as sombras e transparências das janelas e o esmaecer das notificações, sem mudar tema, ícones nem compositor. Não pede senha e o desligar volta tudo como estava
+- Conflito corrigido: o HWP boost acelerava o processador mesmo no modo Economia. Agora escolher Economia desliga o boost, e o boost não liga com o Economia
+- Conflito corrigido: no perfil 4 GB com zswap, o swappiness 180 (feito para o zram) mandava memória demais para o disco. Com zswap fica 100
+- Conflito corrigido: se o systemd-oomd estiver ligado, o earlyoom desliga ele (os dois brigavam para fechar programas). Desligar o earlyoom religa o systemd-oomd
+- "Desligar efeitos visuais" passa a se chamar "Desligar o compositor", que é o que ele faz
+
 ## 1.12
 - zswap: memória comprimida na frente do swap do disco, agora a recomendada a partir de 8 GB (zram continua para 4 GB ou sem swap no disco). Ligar um desliga o outro: os dois juntos desperdiçam CPU e prendem páginas frias na RAM
 - Quem já usa zram não é trocado sozinho: dá para mudar na página Memória

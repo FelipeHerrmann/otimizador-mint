@@ -550,8 +550,12 @@ ITENS = [
     ("lazytime", "desempenho", "document-save-symbolic", "Menos gravações no disco (lazytime)",
      "As datas de acesso dos arquivos ficam na RAM e vão ao disco em lote. Faz cópia e confere o fstab antes",
      lambda p, s: s["hd"], SEMPRE),
-    ("compositor", "desempenho", "video-display-symbolic", "Desligar efeitos visuais",
-     "Tira sombras e transparências do XFCE. Só vale em PCs bem fracos: em GPUs dos últimos 10 anos, deixar "
+    ("animacoes", "desempenho", "preferences-desktop-display-symbolic", "Sem animações e efeitos",
+     "Menus, abas e janelas aparecem na hora: tira as animações do GTK, as sombras e transparências das janelas "
+     "e o esmaecer das notificações. O tema, os ícones e o compositor ficam como estão. Não pede senha",
+     lambda p, s: False, lambda s: bool(shutil.which("xfconf-query"))),
+    ("compositor", "desempenho", "video-display-symbolic", "Desligar o compositor",
+     "Desliga quem desenha a tela com a GPU (e junto as sombras e transparências). Só vale em PCs bem fracos: em GPUs dos últimos 10 anos, deixar "
      "ligado é melhor (a GPU desenha a tela, mais suave e sem “rasgos”)", lambda p, s: p == "4gb", SEMPRE),
     ("grub", "desempenho", "system-reboot-symbolic", "Boot mais rápido",
      "O menu de inicialização espera no máximo 2 segundos", lambda p, s: True, SEMPRE),
@@ -574,7 +578,8 @@ ITENS = [
      lambda s: os.path.exists("/etc/initramfs-tools/initramfs.conf")),
     ("hwpboost", "desempenho", "power-profile-performance-symbolic", "Acelerar depois de ler o disco",
      "O processador sobe a frequência assim que um programa termina de esperar o disco (HWP boost). "
-     "Responde mais rápido em tarefas que leem muito", lambda p, s: True,
+     "Responde mais rápido em tarefas que leem muito. Não liga com o modo Economia (iria contra ele)",
+     lambda p, s: modo_do_arquivo_cpu() != "economia" or not os.path.exists(CPU_FIXO_TLP),
      lambda s: os.path.exists("/sys/devices/system/cpu/intel_pstate/hwp_dynamic_boost")),
     ("preempt", "desempenho", "system-run-symbolic", "Resposta com o processador cheio",
      "Preempção completa: o kernel interrompe tarefas pesadas para atender o que você está usando. "
@@ -626,7 +631,7 @@ REINICIO = {"grub": "vale no próximo boot", "preempt": "vale no próximo boot",
             "initramfs": "vale no próximo boot", "tmpram": "vale no próximo boot", "cacheram": "vale no próximo boot",
             "nvmeapst": "vale no próximo boot"}
 SEM_SENHA = {"cache", "lixeira", "navegadores", "compositor", "psdoff", "firefox", "firefoxoff", "appsramoff",
-             "videogpu", "videogpuoff", "compositoroff"}
+             "videogpu", "videogpuoff", "compositoroff", "animacoes", "animacoesoff"}
 
 
 def descricao(iid, perfil, sis):
@@ -642,7 +647,9 @@ def descricao(iid, perfil, sis):
         if perfil == "16gb":
             return ("swappiness 80 e gravação em disco em blocos de até 512 MB (sem travadas ao copiar "
                     "arquivos grandes)")
-        return f"swappiness {'180' if perfil == '4gb' else '100'}, ideal junto com o zram"
+        if perfil == "4gb" and os.path.exists(ZSWAP_GRUB):
+            return "swappiness 100, o certo para o zswap (o 180 é só para o zram)"
+        return f"swappiness {'180' if perfil == '4gb' else '100'}, ideal junto com o zram ou o zswap"
     if iid == "disco":
         return {"HD": "HD detectado: agendador BFQ, mais fluido com o disco ocupado",
                 "SSD": "SSD detectado: agendador mq-deadline e TRIM toda semana",
@@ -1112,6 +1119,8 @@ def estado_ajustes(perfil, sis):
     nomes_perfil = {"4gb": "4 GB", "8gb": "8 GB", "16gb": "16 GB"}
     outro = f"feito para outro perfil: aplique de novo para usar o de {nomes_perfil[perfil]}"
     esperado_sw = {"4gb": "180", "8gb": "100", "16gb": "80"}[perfil]
+    if perfil == "4gb" and os.path.exists(ZSWAP_GRUB):
+        esperado_sw = "100"       # 180 é só para o zram
     if conf and sw in ("80", "100", "180") and sw != esperado_sw:
         e["memoria"] = (False, True, f"swappiness {sw}, {outro}")
     else:
@@ -1184,7 +1193,17 @@ def estado_ajustes(perfil, sis):
     lazy = "lazytime" in sh("findmnt", "-no", "OPTIONS", "/")
     e["lazytime"] = (lazy, lazy, "/ montado com lazytime" if lazy else "")
     comp = sh("xfconf-query", "-c", "xfwm4", "-p", "/general/use_compositing").strip()
-    e["compositor"] = (comp == "false", comp == "false", "efeitos do xfwm4 desligados" if comp == "false" else "")
+    e["compositor"] = (comp == "false", comp == "false", "compositor do xfwm4 desligado" if comp == "false" else "")
+    def xq(canal, prop):
+        return sh("xfconf-query", "-c", canal, "-p", prop).strip()
+    gtk_anim = xq("xsettings", "/Gtk/EnableAnimations")
+    sombra = xq("xfwm4", "/general/show_frame_shadow")
+    ini = ler_arq(os.path.join(CASA, ".config/gtk-3.0/settings.ini"))
+    anim_conf = os.path.exists(os.path.join(CASA, ".local/share/otimizador-mint/animacoes-antes.txt")) or \
+        "gtk-enable-animations=0" in ini
+    anim_agora = gtk_anim == "false" and sombra == "false"
+    e["animacoes"] = (anim_agora, anim_conf, "animações do GTK, sombras e transparências desligadas" if anim_agora
+                      else ("algum programa religou parte dos efeitos: aplique de novo" if anim_conf else ""))
     grub = re.search(r"^GRUB_TIMEOUT=(\S+)", ler_arq("/etc/default/grub"), re.M)
     g = grub.group(1).strip('"') if grub else "?"
     rapido = g.isdigit() and int(g) <= 2
@@ -1270,7 +1289,8 @@ def estado_ajustes(perfil, sis):
 ARQ_DO_AJUSTE = {
     "memoria": [SYSCTL_FILE], "rede": [REDE_FILE], "redeplus": [PACOTES_FILE], "aptrapido": [APT_FILE],
     "cpu": [CPU_TLP, CPU_SERV], "cpubat": [CPU_BAT], "cpufixo": [CPU_FIXO_TLP, CPU_FIXO_SERV],
-    "zram": ["/etc/default/zramswap"], "zswap": [ZSWAP_GRUB], "earlyoom": ["/etc/default/earlyoom"],
+    "zram": ["/etc/default/zramswap"], "zswap": [ZSWAP_GRUB],
+    "animacoes": [os.path.join(CASA, ".local/share/otimizador-mint/animacoes-antes.txt")], "earlyoom": ["/etc/default/earlyoom"],
     "disco": [UDEV_FILE], "tmpram": [TMP_UNIT], "appsram": [APPS_RAM_AUTO], "wifi": [WIFI_NM, WIFI_NM_ANTIGO],
     "lazytime": [os.path.join(BACKUPS, "lazytime-pontos")], "dns": [os.path.join(BACKUPS, "dns-conexoes")],
     "desfragauto": [DESFRAG_TIMER],
@@ -1689,7 +1709,7 @@ PAGINA_DO_AJUSTE = {
     "zram": "memoria", "zswap": "memoria", "memoria": "memoria", "earlyoom": "memoria", "preload": "memoria",
     "tmpram": "memoria", "cacheram": "memoria", "appsram": "memoria",
     "cpufixo": "processador", "tlp": "processador", "cpu": "processador", "cpubat": "processador",
-    "compositor": "processador",
+    "compositor": "processador", "animacoes": "processador",
     "disco": "disco", "lazytime": "disco", "nvmeapst": "disco", "desfragauto": "disco", "trimauto": "disco",
     "rede": "rede", "redeplus": "rede", "wifi": "rede", "dns": "rede",
     "psd": "navegador", "firefox": "navegador",
@@ -2609,7 +2629,7 @@ class Janela(Gtk.ApplicationWindow):
 
         self._secao_ajustes(conteudo, "Energia", ["tlp", "cpu", "cpubat"])
         self._secao_ajustes(conteudo, "Ajustes finos do processador", ["hwpboost", "preempt"])
-        lista = self._secao_ajustes(conteudo, "Vídeo e aparência", ["videogpu", "compositor"],
+        lista = self._secao_ajustes(conteudo, "Vídeo e aparência", ["videogpu", "animacoes", "compositor"],
                                     "A placa de vídeo tem um circuito só para vídeo: decodificar por ele gasta uma fração "
                                     "do processador. Ela não acelera o resto do computador.")
         if lista is not None:
