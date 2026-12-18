@@ -80,7 +80,16 @@ def detectar():
         hd = open(f"/sys/block/{disco}/queue/rotational").read().strip() == "1"
     except Exception:
         disco, hd = "", False
-    tipo_disco = "HD" if hd else "NVMe" if disco.startswith("nvme") else "SSD"
+    tipo_disco = "HD" if hd else "NVMe" if disco.startswith("nvme") else "eMMC" if disco.startswith("mmcblk") \
+        else "SSD"
+    vm = sh("systemd-detect-virt").strip() or "none"
+    if vm != "none" or disco.startswith(("vd", "xvd")):
+        tipo_disco, hd = "Virtual", False
+    gpu_fab, gpu_drv = set(), set()
+    for card in glob.glob("/sys/class/drm/card[0-9]*/device"):
+        gpu_fab.add({"0x8086": "Intel", "0x1002": "AMD", "0x10de": "NVIDIA"}.get(ler_arq(card + "/vendor").strip(),
+                                                                              "outra"))
+        gpu_drv.add(os.path.basename(os.path.realpath(card + "/driver")))
     distro = "Linux Mint"
     try:
         for linha in open("/etc/os-release"):
@@ -100,6 +109,8 @@ def detectar():
         "mem_total": mem["MemTotal"], "mem_usada": mem["MemTotal"] - mem["MemAvailable"],
         "disco_total": st.f_blocks * st.f_frsize, "disco_livre": st.f_bavail * st.f_frsize,
         "hd": hd, "distro": distro, "zram": zram, "swap_disco": swap_disco, "bateria": bateria, "tipo_disco": tipo_disco,
+        "vm": vm != "none", "virt": vm, "gpu_fab": sorted(gpu_fab), "gpu_drv": sorted(gpu_drv),
+        "cpufreq": os.path.isdir("/sys/devices/system/cpu/cpu0/cpufreq"), "xfce": bool(shutil.which("xfwm4")),
         "disco_raiz": disco, "nvme": bool(glob.glob("/sys/block/nvme*")),
         "wifi": any(os.path.isdir(f"/sys/class/net/{n}/wireless") for n in os.listdir("/sys/class/net")),
         "timeshift": os.path.exists("/etc/timeshift/timeshift.json"),
@@ -541,7 +552,7 @@ ITENS = [
      "Fecha o app mais pesado antes de a RAM acabar e o PC congelar", lambda p, s: True, SEMPRE),
     ("preload", "desempenho", "system-run-symbolic", "Abrir apps mais rápido (preload)",
      "Aprende quais apps você usa e deixa eles pré-carregados (ajuda no HD; num SSD quase não muda)",
-     lambda p, s: p != "4gb" and s["hd"], SEMPRE),
+     lambda p, s: p != "4gb" and s["hd"], lambda s: not s["vm"]),
     ("disco", "desempenho", "drive-harddisk-symbolic", "Otimizar o disco",
      None, lambda p, s: True, SEMPRE),
     ("nvmeapst", "desempenho", "drive-harddisk-solidstate-symbolic", "NVMe sem economia de energia",
@@ -549,14 +560,15 @@ ITENS = [
      "Gasta um pouco mais de bateria", lambda p, s: False, lambda s: s.get("nvme", False)),
     ("lazytime", "desempenho", "document-save-symbolic", "Menos gravações no disco (lazytime)",
      "As datas de acesso dos arquivos ficam na RAM e vão ao disco em lote. Faz cópia e confere o fstab antes",
-     lambda p, s: s["hd"], SEMPRE),
+     lambda p, s: not s["vm"], SEMPRE),
     ("animacoes", "desempenho", "preferences-desktop-display-symbolic", "Sem animações e efeitos",
      "Menus, abas e janelas aparecem na hora: tira as animações do GTK, as sombras e transparências das janelas "
      "e o esmaecer das notificações. O tema, os ícones e o compositor ficam como estão. Não pede senha",
-     lambda p, s: False, lambda s: bool(shutil.which("xfconf-query"))),
+     lambda p, s: False, lambda s: s["xfce"] and bool(shutil.which("xfconf-query"))),
     ("compositor", "desempenho", "video-display-symbolic", "Desligar o compositor",
      "Desliga quem desenha a tela com a GPU (e junto as sombras e transparências). Só vale em PCs bem fracos: em GPUs dos últimos 10 anos, deixar "
-     "ligado é melhor (a GPU desenha a tela, mais suave e sem “rasgos”)", lambda p, s: p == "4gb", SEMPRE),
+     "ligado é melhor (a GPU desenha a tela, mais suave e sem “rasgos”)", lambda p, s: p == "4gb" and not s["vm"],
+     lambda s: s["xfce"]),
     ("grub", "desempenho", "system-reboot-symbolic", "Boot mais rápido",
      "O menu de inicialização espera no máximo 2 segundos", lambda p, s: True, SEMPRE),
     ("rede", "desempenho", "network-wireless-symbolic", "Internet mais estável (BBR)",
@@ -596,16 +608,22 @@ ITENS = [
      lambda p, s: True, lambda s: os.path.exists("/sys/kernel/mm/ksm/run")),
     ("videogpu", "desempenho", "video-x-generic-symbolic", "Vídeo pela GPU",
      "Chrome/Chromium/Brave e o Celluloid (mpv) decodificam vídeo na placa de vídeo: o processador fica livre "
-     "e o notebook esquenta menos", lambda p, s: True, lambda s: os.path.exists("/dev/dri/renderD128")),
+     "e o computador esquenta e gasta menos. Instala o driver de vídeo certo para Intel ou AMD",
+     lambda p, s: not s["vm"] and ("Intel" in s["gpu_fab"] or "AMD" in s["gpu_fab"]) and "nvidia" not in s["gpu_drv"],
+     lambda s: os.path.exists("/dev/dri/renderD128") and not s["vm"]),
     ("aptrapido", "desempenho", "folder-download-symbolic", "apt update mais rápido",
      "Não baixa traduções das descrições dos pacotes (elas ficam em inglês)", lambda p, s: False, SEMPRE),
     ("tlp", "desempenho", "battery-good-symbolic", "Economia de bateria (TLP)",
-     "Bateria dura mais e o notebook esquenta menos", lambda p, s: True, lambda s: s["bateria"]),
+     "Bateria dura mais e o notebook esquenta menos", lambda p, s: True, lambda s: s["bateria"] and not s["vm"]),
     ("cpu", "desempenho", "system-run-symbolic", "Processador em modo desempenho",
-     None, lambda p, s: True, SEMPRE),
+     None, lambda p, s: True, lambda s: s["cpufreq"]),
     ("cpubat", "desempenho", "battery-full-charging-symbolic", "Desempenho máximo também na bateria",
      "Processador, HD e som sem economia na bateria. A bateria dura menos e o notebook esquenta mais",
-     lambda p, s: False, lambda s: s["bateria"]),
+     lambda p, s: False, lambda s: s["bateria"] and not s["vm"]),
+    ("guardiao", "desempenho", "security-high-symbolic", "Manter os ajustes sempre aplicados",
+     "Um guardião confere no boot e a cada 20 minutos e reaplica sozinho, sem pedir senha, o que parou de valer "
+     "(depois de uma atualização do sistema, por exemplo). Os ajustes do seu usuário são reaplicados no login",
+     lambda p, s: True, SEMPRE),
     ("apps", "desempenho", "utilities-system-monitor-symbolic", "Ferramentas extras",
      "Instala o btop (monitor) e o BleachBit (limpeza)", lambda p, s: False, SEMPRE),
 ]
@@ -654,7 +672,9 @@ def descricao(iid, perfil, sis):
         return {"HD": "HD detectado: agendador BFQ, mais fluido com o disco ocupado",
                 "SSD": "SSD detectado: agendador mq-deadline e TRIM toda semana",
                 "NVMe": "SSD NVMe detectado: sem fila extra no Linux (none) e TRIM toda semana",
-                }[sis.get("tipo_disco", "HD" if sis["hd"] else "SSD")]
+                "eMMC": "Memória eMMC detectada: agendador mq-deadline e TRIM toda semana",
+                "Virtual": "Máquina virtual: sem fila extra (quem organiza o disco é o hospedeiro)",
+                }.get(sis.get("tipo_disco"), "Agendador certo para cada disco")
     if iid == "timeshift":
         return "Cria um backup do sistema no Timeshift antes de mexer" if sis["timeshift"] \
             else "Timeshift não configurado: abra ele na aba Sistema primeiro"
@@ -1134,6 +1154,17 @@ def estado_ajustes(perfil, sis):
     else:
         e["zram"] = (sis.get("zram", False) or bool(z), ligado,
                      f"{humano(z[0])} comprimidos em {humano(z[1])} de RAM" if z else "")
+    g_ativo = sh("systemctl", "is-active", "otimizador-mint-guardiao.timer").strip() == "active"
+    g = ler_guardiao()
+    det_g = ""
+    if g.get("ultima"):
+        det_g = f"última conferência {fmt_data(g['ultima'])}"
+        hist = g.get("historico", [])
+        if hist:
+            u = hist[-1]
+            det_g += (f" · reaplicou {', '.join(nome_ajuste(k) for k in u['itens'])} em {fmt_data(u['quando'])}"
+                      + ("" if u.get("ok") else " (com falhas)"))
+    e["guardiao"] = (g_ativo, os.path.exists(GUARDIAO_TIMER), det_g)
     zs_conf = os.path.exists(ZSWAP_GRUB)
     zs_agora = ler_arq("/sys/module/zswap/parameters/enabled").strip() == "Y"
     comp = ler_arq("/sys/module/zswap/parameters/compressor").strip()
@@ -1151,17 +1182,19 @@ def estado_ajustes(perfil, sis):
     raiz = sis.get("disco_raiz", "")
     agend = ler_arq(f"/sys/block/{raiz}/queue/scheduler") if raiz else ""
     tipo = sis.get("tipo_disco", "HD" if sis.get("hd") else "SSD")
-    esperado = {"HD": "[bfq]", "SSD": "[mq-deadline]", "NVMe": "[none]"}[tipo]
+    esperado = {"HD": "[bfq]", "SSD": "[mq-deadline]", "NVMe": "[none]", "eMMC": "[mq-deadline]",
+                "Virtual": "[none]"}.get(tipo, "[")
     regra = ler_arq(UDEV_FILE)
     conf = bool(regra) and (tipo == "HD" or "nvme" in regra)     # regra antiga só tinha o HD
+    conf = conf and (tipo not in ("eMMC", "Virtual") or "mmcblk" in regra)   # antes da 1.14 não tinha eMMC/virtual
     agora = esperado in agend
-    if tipo != "HD":
+    if tipo not in ("HD", "Virtual"):
         _a, trim = servico("fstrim.timer")
         agora = agora and trim
     em_uso = re.search(r"\[([^\]]+)\]", agend)
     nome_ag = {"bfq": "BFQ", "mq-deadline": "mq-deadline", "none": "nenhum (o SSD organiza)"}.get(
         em_uso.group(1), em_uso.group(1)) if em_uso else "?"
-    e["disco"] = (agora, conf, f"agendador em uso: {nome_ag}" + ("" if tipo == "HD" else ", TRIM semanal" if agora else ""))
+    e["disco"] = (agora, conf, f"agendador em uso: {nome_ag}" + ("" if tipo in ("HD", "Virtual") else ", TRIM semanal" if agora else ""))
     # ---- 1.9: boot, kernel e vídeo
     initrd = f"/boot/initrd.img-{os.uname().release}"
     dep = bool(re.search(r"^MODULES=dep", ler_arq("/etc/initramfs-tools/initramfs.conf"), re.M))
@@ -1713,7 +1746,7 @@ PAGINA_DO_AJUSTE = {
     "disco": "disco", "lazytime": "disco", "nvmeapst": "disco", "desfragauto": "disco", "trimauto": "disco",
     "rede": "rede", "redeplus": "rede", "wifi": "rede", "dns": "rede",
     "psd": "navegador", "firefox": "navegador",
-    "grub": "inicializacao", "aptrapido": "sistema", "apps": "sistema",
+    "grub": "inicializacao", "aptrapido": "sistema", "guardiao": "sistema", "apps": "sistema",
     "bootlimpo": "inicializacao", "manutencao": "inicializacao", "initramfs": "inicializacao",
     "hwpboost": "processador", "preempt": "processador", "videogpu": "processador",
     "mglru": "memoria", "memfluida": "memoria", "ksm": "memoria",
@@ -1901,7 +1934,7 @@ class Janela(Gtk.ApplicationWindow):
         self.s_ram.set_text(f"{uso:.0%} em uso" + (" · zram ativo" if s["zram"] else ""))
         self.b_ram.set_value(uso)
         self.v_disco.set_text(f"{humano(s['disco_livre'])} livres")
-        self.s_disco.set_text(f"de {humano(s['disco_total'])} · {'HD' if s['hd'] else 'SSD'}")
+        self.s_disco.set_text(f"de {humano(s['disco_total'])} · {s.get('tipo_disco', 'HD' if s['hd'] else 'SSD')}")
         self.b_disco.set_value(1 - s["disco_livre"] / s["disco_total"])
         if s["disco_livre"] / s["disco_total"] < 0.15:
             self.s_disco.set_markup(f'<span foreground="{AMARELO}">⚠ Pouco espaço: abaixo de 15% livre o ext4 '
@@ -2116,9 +2149,12 @@ class Janela(Gtk.ApplicationWindow):
         topo.pack_start(img, False, False, 0)
         t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         t.pack_start(rotulo("Otimização recomendada", "linha-titulo-grande"), False, False, 0)
-        hd = "HD" if self.sis["hd"] else "SSD"
-        t.pack_start(rotulo(f"{self.sis['distro']} · {gb(self.sis['mem_total'])} GB de RAM · {hd}"
-                            + (" · notebook" if self.sis["bateria"] else ""), "intro"), False, False, 0)
+        hd = self.sis.get("tipo_disco", "HD" if self.sis["hd"] else "SSD")
+        maquina = f"máquina virtual ({self.sis['virt']})" if self.sis["vm"] else \
+            "notebook" if self.sis["bateria"] else "computador de mesa"
+        gpu = "/".join(f for f in self.sis["gpu_fab"] if f != "outra")
+        t.pack_start(rotulo(f"{self.sis['distro']} · {gb(self.sis['mem_total'])} GB de RAM · {hd} · {maquina}"
+                            + (f" · vídeo {gpu}" if gpu else ""), "intro"), False, False, 0)
         topo.pack_start(t, True, True, 0)
         perfil = classe(Gtk.Box(), "linked")
         self.bt4 = Gtk.RadioButton.new_with_label(None, "4 GB")
@@ -2369,17 +2405,7 @@ class Janela(Gtk.ApplicationWindow):
                 f'está em outro modo agora. Aplique de novo</span> · {det}')
 
     def _item_corrigir(self, chave):
-        """Comando que aplica de novo um ajuste do jeito que ele foi ligado."""
-        if chave == "cpufixo":
-            modo = modo_cpu_fixo(self.estados, self.ativados)
-            return f"cpufixo={modo}" if modo != "padrao" else "cpufixooff"
-        if chave == "desfragauto":
-            return "desfragmensal" if self.ativados.get("desfragauto", (0, ""))[1] == "mensal" else "desfragsemanal"
-        if chave == "dns":
-            usados = re.findall(r"\d+\.\d+\.\d+\.\d+", self.estados.get("dns", (0, 0, ""))[2])
-            ip = next((u for u in usados if any(u == c for _n, c in DNS_CANDIDATOS)), None)
-            return f"dnsusar={ip}" if ip else "dns"
-        return chave
+        return comando_corrigir(chave, self.estados, self.ativados)
 
     def _itens_pendentes(self):
         """Mudanças da barra Aplicar, no formato de comandos."""
@@ -2601,6 +2627,7 @@ class Janela(Gtk.ApplicationWindow):
         lista.add(row)
         conteudo.pack_start(lista, False, False, 0)
 
+        modo_inicio = len(conteudo.get_children())
         conteudo.pack_start(rotulo("Modo do processador", "secao"), False, False, 0)
         conteudo.pack_start(rotulo(
             "O modo escolhido fica valendo também depois de reiniciar, na tomada e na bateria, até você trocar. "
@@ -2626,6 +2653,14 @@ class Janela(Gtk.ApplicationWindow):
         modos.connect("row-activated", lambda _l, row: [r.set_active(True) for r in self.cpu_radios.values()
                                                          if r.get_ancestor(Gtk.ListBoxRow) is row])
         conteudo.pack_start(modos, False, False, 0)
+        if not self.sis.get("cpufreq", True):
+            # máquina virtual ou processador sem controle de frequência: quem decide é o hospedeiro
+            for w in conteudo.get_children()[modo_inicio:]:
+                w.set_no_show_all(True)
+                w.hide()
+            aviso = rotulo("Este sistema não controla a frequência do processador (máquina virtual ou driver sem "
+                           "suporte): os modos não se aplicam aqui.", "intro", wrap=True)
+            conteudo.pack_start(aviso, False, False, 0)
 
         self._secao_ajustes(conteudo, "Energia", ["tlp", "cpu", "cpubat"])
         self._secao_ajustes(conteudo, "Ajustes finos do processador", ["hwpboost", "preempt"])
@@ -3463,7 +3498,7 @@ class Janela(Gtk.ApplicationWindow):
     def _pagina_sistema(self):
         conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
         self._secao_atualizacao(conteudo)
-        lista = self._secao_ajustes(conteudo, "Ajustes do sistema", ["aptrapido"])
+        lista = self._secao_ajustes(conteudo, "Ajustes do sistema", ["guardiao", "aptrapido"])
         b = classe(Gtk.Button(label="Instalar"), "flat")
         b.connect("clicked", lambda *_: self.iniciar(["apps"]))
         row, d = linha_lista("utilities-system-monitor-symbolic", "Ferramentas extras",
@@ -3629,7 +3664,7 @@ class Janela(Gtk.ApplicationWindow):
         ajustes = nova_lista()
         self.nav_psd = Gtk.Switch()
         row, self.nav_psd_desc = linha_lista("media-flash-symbolic", "Perfil do navegador na RAM", "", self.nav_psd,
-                                             ("maior ganho no HD",))
+                                             ("maior ganho no HD",) if self.sis.get("hd") else ())
         ajustes.add(row)
         self.nav_psd_row = row
         self.nav_psd_status = rotulo("", "linha-sub")
@@ -4453,17 +4488,91 @@ class App(Gtk.Application):
             GLib.timeout_add(3000, passo)
 
 
-def verificar_no_login():
-    """Roda sem janela, 1 minuto depois do login: avisa se algum ajuste ligado parou de valer."""
+def comando_corrigir(chave, estados, ativados):
+    """Comando que aplica de novo um ajuste do jeito que ele foi ligado."""
+    if chave == "cpufixo":
+        modo = modo_cpu_fixo(estados, ativados)
+        return f"cpufixo={modo}" if modo != "padrao" else "cpufixooff"
+    if chave == "desfragauto":
+        return "desfragmensal" if ativados.get("desfragauto", (0, ""))[1] == "mensal" else "desfragsemanal"
+    if chave == "dns":
+        usados = re.findall(r"\d+\.\d+\.\d+\.\d+", estados.get("dns", (0, 0, ""))[2])
+        ip = next((u for u in usados if any(u == c for _n, c in DNS_CANDIDATOS)), None)
+        return f"dnsusar={ip}" if ip else "dns"
+    return chave
+
+
+# o guardião (root) só reaplica o que é do sistema; o que é do usuário o login reaplica sem senha
+GUARDIAO_REAPLICA = {"zram", "zswap", "memoria", "earlyoom", "preload", "disco", "tlp", "cpu", "cpubat", "cpufixo",
+                     "wifi", "rede", "redeplus", "dns", "bootlimpo", "manutencao", "hwpboost", "mglru", "memfluida",
+                     "ksm", "trimauto", "desfragauto", "aptrapido", "nvmeapst"}
+USUARIO_REAPLICA = {"animacoes", "videogpu", "firefox", "compositor"}
+GUARDIAO_ESTADO = "/var/lib/otimizador-mint/guardiao.json"
+GUARDIAO_TIMER = "/etc/systemd/system/otimizador-mint-guardiao.timer"
+
+
+def ler_guardiao():
+    try:
+        return json.load(open(GUARDIAO_ESTADO))
+    except (OSError, ValueError):
+        return {}
+
+
+def rodar_guardiao():
+    """Root, pelo timer: reaplica uma vez por boot cada ajuste do sistema que parou de valer."""
+    os.makedirs(os.path.dirname(GUARDIAO_ESTADO), exist_ok=True)
+    boot = ler_arq("/proc/sys/kernel/random/boot_id").strip()
+    estado = ler_guardiao()
+    if estado.get("boot") != boot:
+        estado = {"boot": boot, "tentados": [], "historico": estado.get("historico", [])[-20:]}
     sis = detectar()
-    perfil = perfil_aplicado(ler_ativados(), sis["mem_total"])
+    ativados = ler_ativados()
+    perfil = perfil_aplicado(ativados, sis["mem_total"])
+    est = estado_ajustes(perfil, sis)
+    alvo = [k for k, v in est.items() if k in GUARDIAO_REAPLICA and precisa_corrigir(k, v)
+            and not espera_boot(k, v) and k not in estado["tentados"]]
+    estado["ultima"] = int(time.time())
+    if alvo:
+        cmds = [comando_corrigir(k, est, ativados) for k in alvo]
+        r = subprocess.run([SCRIPT, "--perfil", perfil, "--guardiao", "--executar", " ".join(cmds)],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=1800)
+        falhas = [l.split(" ", 1)[1] for l in r.stdout.splitlines() if l.startswith("@@FALHA")]
+        estado["tentados"] += alvo
+        estado["historico"].append({"quando": int(time.time()), "itens": alvo, "ok": not falhas,
+                                    "falhas": falhas[:5]})
+        print("Reaplicado:", ", ".join(nome_ajuste(k) for k in alvo), "(com falhas)" if falhas else "")
+    else:
+        print("Nada novo para reaplicar.")
+    with open(GUARDIAO_ESTADO, "w") as f:
+        json.dump(estado, f)
+    os.chmod(GUARDIAO_ESTADO, 0o644)
+
+
+def verificar_no_login():
+    """Roda sem janela, 1 minuto depois do login: reaplica o que é do usuário e avisa do resto."""
+    sis = detectar()
+    ativados = ler_ativados()
+    perfil = perfil_aplicado(ativados, sis["mem_total"])
     est = estado_ajustes(perfil, sis)
     problemas = [k for k, v in est.items() if precisa_corrigir(k, v)]
+    meus = [k for k in problemas if k in USUARIO_REAPLICA]
+    if meus:       # sem senha: reaplica na hora
+        subprocess.run([SCRIPT, "--perfil", perfil] + (["--simular"] if SIMULAR else []) + ["--executar",
+                        " ".join(comando_corrigir(k, est, ativados) for k in meus)],
+                       stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600)
+        est = estado_ajustes(perfil, sis)
+        problemas = [k for k, v in est.items() if precisa_corrigir(k, v)]
+    if os.path.exists(GUARDIAO_TIMER):
+        # o guardião cuida do resto; só avisa do que ele já tentou neste boot e não conseguiu
+        tentados = ler_guardiao().get("tentados", [])
+        problemas = [k for k in problemas if k not in GUARDIAO_REAPLICA or k in tentados]
     if not problemas:
         print("Tudo valendo.")
         return
     nomes = ", ".join(nome_ajuste(k) for k in problemas)
     print("Não está valendo:", nomes)
+    if SIMULAR:
+        return
     texto = f"{nomes}. Abra o app para aplicar de novo."
     base = ["notify-send", "-i", "otimizador-mint", "-a", "Otimizador Mint",
             "Um ajuste parou de valer" if len(problemas) == 1 else f"{len(problemas)} ajustes pararam de valer", texto]
@@ -4482,6 +4591,9 @@ if __name__ == "__main__":
     if not os.path.exists(SCRIPT):
         print("Não achei o otimizador-mint.sh ao lado deste arquivo.")
         sys.exit(1)
+    if "--guardiao" in sys.argv:
+        rodar_guardiao()
+        sys.exit(0)
     if "--verificar" in sys.argv:
         verificar_no_login()
         sys.exit(0)

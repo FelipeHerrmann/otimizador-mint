@@ -104,6 +104,9 @@ Tudo foi conferido para funcionar ligado ao mesmo tempo, sem um ajuste desfazer 
   novas. O Wi-Fi sem economia de energia tem um guarda (`otimizador-wifi.service`) que confere a cada 15 s,
   um gancho que reaplica ao voltar da suspensão e o ajuste gravado em cada rede salva. Um minuto depois do login, `otimizador-mint-gui --verificar`
   confere tudo e mostra uma notificação se algum ajuste parou de valer.
+- **Guardião** (`otimizador-mint-guardiao.timer`): confere no boot e a cada 20 min e reaplica sozinho o que parou
+  de valer. Roda como root uma cópia do app em `/usr/local/lib/otimizador-mint` (dono root), atualizada sempre que
+  você aplica algo com senha. Os ajustes do usuário são reaplicados no login, sem senha.
 - Cada ajuste tem o seu "desligar" individual; "Desfazer todas as otimizações" fica no menu (☰).
 
 ## Abas da janela (versões anteriores)

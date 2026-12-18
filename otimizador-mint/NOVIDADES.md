@@ -1,5 +1,13 @@
 # Novidades do Otimizador Mint
 
+## 1.14
+- Guardião: confere no boot e a cada 20 minutos e reaplica sozinho, sem pedir senha, o que parou de valer (por exemplo depois de uma atualização do sistema ou de uma versão nova do app). É instalado na primeira vez que você aplica algo com senha e pode ser desligado em Manutenção
+- No login, o que é do seu usuário (sem animações, vídeo pela GPU, Firefox, compositor) é reaplicado sozinho; a notificação só aparece se algo não puder ser reaplicado
+- Adapta-se ao hardware: computador de mesa, notebook, máquina virtual, HD, SSD, NVMe e eMMC, e placa de vídeo Intel, AMD ou NVIDIA
+- Máquina virtual: esconde TLP, modos do processador, preload, Wi-Fi e vídeo pela GPU, e deixa o disco sem fila extra
+- Vídeo pela GPU instala o driver certo para Intel ou AMD, não é oferecido com o driver proprietário da NVIDIA e só fala de AV1 quando a placa não decodifica
+- lazytime recomendado também em SSD (menos gravações, SSD dura mais)
+
 ## 1.13
 - Nova opção "Sem animações e efeitos" (Processador e energia → Vídeo e aparência): tira as animações do GTK, as sombras e transparências das janelas e o esmaecer das notificações, sem mudar tema, ícones nem compositor. Não pede senha e o desligar volta tudo como estava
 - Conflito corrigido: o HWP boost acelerava o processador mesmo no modo Economia. Agora escolher Economia desliga o boost, e o boost não liga com o Economia

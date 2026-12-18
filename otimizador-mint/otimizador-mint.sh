@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.13"
+VERSAO="1.14"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
@@ -30,6 +30,7 @@ DESINSTALAR=0
 ATUALIZAR=0
 MANTER_AJUSTES=0    # 1 = desinstala o app mas deixa as otimizações aplicadas
 CONFIRMADO=0        # 1 = o usuário já confirmou (não pergunta de novo)
+GUARDIAO=0          # 1 = rodado pelo guardião (root, sem janela): reaplica o que parou de valer
 
 # ---------- argumentos ----------
 while [ $# -gt 0 ]; do
@@ -45,12 +46,13 @@ while [ $# -gt 0 ]; do
         --atualizar) ATUALIZAR=1; shift ;;
         --manter-ajustes) MANTER_AJUSTES=1; shift ;;
         --automatico) AUTOMATICO=1; shift ;;
+        --guardiao) GUARDIAO=1; shift ;;
         -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
         *) echo "Opção desconhecida: $1"; exit 1 ;;
     esac
 done
 
-if [ "$(id -u)" -eq 0 ]; then
+if [ "$(id -u)" -eq 0 ] && [ "$GUARDIAO" -eq 0 ]; then
     echo "Não rode com sudo. Rode como seu usuário: a senha será pedida quando precisar."
     exit 1
 fi
@@ -105,11 +107,18 @@ TEM_BATERIA=0
 ls /sys/class/power_supply/BAT* >/dev/null 2>&1 && TEM_BATERIA=1
 
 DISCO_RAIZ=$(lsblk -no PKNAME "$(findmnt -no SOURCE /)" 2>/dev/null | head -1)
+# máquina virtual: o disco e o processador são do hospedeiro (agendador, TRIM, energia ficam com ele)
+VIRT=$(systemd-detect-virt 2>/dev/null) || VIRT=none
 TIPO_DISCO="SSD"
-case "$DISCO_RAIZ" in nvme*) TIPO_DISCO="NVMe" ;; esac
+case "$DISCO_RAIZ" in nvme*) TIPO_DISCO="NVMe" ;; mmcblk*) TIPO_DISCO="eMMC" ;; esac
 if [ -n "$DISCO_RAIZ" ] && [ "$(cat "/sys/block/$DISCO_RAIZ/queue/rotational" 2>/dev/null)" = "1" ]; then
     TIPO_DISCO="HD"
 fi
+case "$DISCO_RAIZ" in vd*|xvd*) TIPO_DISCO="Virtual" ;; esac
+[ "$VIRT" != none ] && TIPO_DISCO="Virtual"
+# placa de vídeo: 0x8086 Intel, 0x1002 AMD, 0x10de NVIDIA
+GPU_FAB=$(cat /sys/class/drm/card[0-9]*/device/vendor 2>/dev/null | sort -u | tr '\n' ' ')
+GPU_DRV=$(for d in /sys/class/drm/card[0-9]*/device/driver; do basename "$(readlink -f "$d")"; done 2>/dev/null | sort -u | tr '\n' ' ')
 
 DISTRO=$(. /etc/os-release && echo "$PRETTY_NAME")
 LOG_DIR="$HOME/.local/share/otimizador-mint"
@@ -131,7 +140,9 @@ aviso() { log "\e[1;33m[aviso]\e[0m $*"; }
 
 # sem terminal (janela gráfica) a senha é pedida numa janelinha do zenity
 SUDO=(sudo)
-if [ "$SEM_MENU" -eq 1 ] && ! [ -t 0 ]; then
+if [ "$GUARDIAO" -eq 1 ]; then
+    SUDO=()          # o guardião já roda como root
+elif [ "$SEM_MENU" -eq 1 ] && ! [ -t 0 ]; then
     ASKPASS="$LOG_DIR/askpass.sh"
     printf '#!/bin/sh\nexec zenity --password --title="Otimizador Mint - senha de administrador"\n' >"$ASKPASS"
     chmod 700 "$ASKPASS"
@@ -664,6 +675,71 @@ otim_zswapoff() {
     root sh -c "echo N > $ZSWAP_P/enabled"
 }
 
+# ======================= GUARDIÃO (versão 1.14) =======================
+# Mantém os ajustes aplicados sem você precisar reaplicar: no boot e a cada 20 min confere o que está ligado e
+# reaplica o que parou de valer (atualização do sistema, outro programa, troca de versão do app).
+# Roda como root uma CÓPIA do app em /usr/local/lib (dono root): a pasta do usuário nunca é executada como root.
+GUARDIAO_DIR="/usr/local/lib/otimizador-mint"
+GUARDIAO_UNIT="/etc/systemd/system/otimizador-mint-guardiao"
+SEM_GUARDIAO="$LOG_DIR/guardiao-desligado"
+guardiao_instalar() {
+    local quieto="${1:-}"
+    [ -z "$quieto" ] && titulo "Manter os ajustes sempre aplicados (guardião)"
+    local aqui; aqui=$(dirname "$(readlink -f "$0")")
+    if [ ! -f "$aqui/otimizador-mint-gui.py" ]; then
+        [ -z "$quieto" ] && falhou "não achei a janela do app ao lado do script"; return 0
+    fi
+    if [ -z "$quieto" ] || ! cmp -s "$0" "$GUARDIAO_DIR/otimizador-mint.sh" \
+       || ! cmp -s "$aqui/otimizador-mint-gui.py" "$GUARDIAO_DIR/otimizador-mint-gui.py" \
+       || [ ! -f "$GUARDIAO_UNIT.timer" ]; then
+        [ -n "$quieto" ] && titulo "Guardião: mantém seus ajustes aplicados sozinho"
+        root install -d -m 755 -o root -g root "$GUARDIAO_DIR"
+        root install -m 755 -o root -g root "$(readlink -f "$0")" "$GUARDIAO_DIR/otimizador-mint.sh"
+        root install -m 755 -o root -g root "$aqui/otimizador-mint-gui.py" "$GUARDIAO_DIR/otimizador-mint-gui.py"
+        grava_root "$GUARDIAO_UNIT.service" <<EOF
+# Gerado pelo $APP: reaplica os ajustes que pararam de valer
+[Unit]
+Description=Otimizador Mint: mantém os ajustes aplicados
+After=network-online.target NetworkManager.service
+
+[Service]
+Type=oneshot
+Environment=HOME=$HOME
+Nice=19
+IOSchedulingClass=idle
+ExecStart=/usr/bin/python3 $GUARDIAO_DIR/otimizador-mint-gui.py --guardiao
+EOF
+        grava_root "$GUARDIAO_UNIT.timer" <<EOF
+# Gerado pelo $APP
+[Unit]
+Description=Otimizador Mint: confere os ajustes no boot e a cada 20 minutos
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=20min
+RandomizedDelaySec=60s
+
+[Install]
+WantedBy=timers.target
+EOF
+        root systemctl daemon-reload
+        root systemctl enable --now otimizador-mint-guardiao.timer
+        log "  confere no boot e a cada 20 min; reaplica sozinho o que parar de valer (sem pedir senha)"
+    fi
+    [ "$SIMULAR" -eq 0 ] && rm -f "$SEM_GUARDIAO"
+    return 0
+}
+otim_guardiao() { guardiao_instalar; }
+otim_guardiaooff() {
+    [ "$SIMULAR" -eq 0 ] && touch "$SEM_GUARDIAO"     # não reinstala sozinho depois
+    [ -f "$GUARDIAO_UNIT.timer" ] || [ -d "$GUARDIAO_DIR" ] || return 0
+    titulo "Guardião desligado: os ajustes continuam, mas ninguém reaplica sozinho"
+    root systemctl disable --now otimizador-mint-guardiao.timer
+    root rm -f "$GUARDIAO_UNIT.timer" "$GUARDIAO_UNIT.service"
+    root rm -rf "$GUARDIAO_DIR" /var/lib/otimizador-mint
+    root systemctl daemon-reload
+}
+
 # ======================= OTIMIZAÇÃO =======================
 otim_memoria() {
     # Com zram, swappiness alto é o recomendado: o kernel comprime páginas
@@ -763,6 +839,8 @@ otim_disco() {
         HD)   titulo "HD detectado: agendador BFQ (o sistema responde melhor com o disco ocupado)" ;;
         SSD)  titulo "SSD detectado: agendador mq-deadline e TRIM semanal" ;;
         NVMe) titulo "SSD NVMe detectado: sem agendador extra (none) e TRIM semanal" ;;
+        eMMC) titulo "Memória eMMC detectada: agendador mq-deadline e TRIM semanal" ;;
+        Virtual) titulo "Máquina virtual ($VIRT): sem agendador extra (quem organiza o disco é o hospedeiro)" ;;
     esac
     # uma regra para cada tipo: vale também para discos extras e pendrives/HDs externos
     grava_root "$UDEV_FILE" <<'EOF'
@@ -773,6 +851,10 @@ ACTION=="add|change", KERNEL=="sd[a-z]*", ATTR{queue/rotational}=="1", ATTR{queu
 ACTION=="add|change", KERNEL=="sd[a-z]*", ATTR{queue/rotational}=="0", ATTR{queue/scheduler}="mq-deadline"
 # NVMe: o próprio SSD tem dezenas de filas; um agendador no Linux só atrasaria
 ACTION=="add|change", KERNEL=="nvme[0-9]*n[0-9]*", ATTR{queue/scheduler}="none"
+# eMMC e cartões: mq-deadline
+ACTION=="add|change", KERNEL=="mmcblk[0-9]*", ATTR{queue/scheduler}="mq-deadline"
+# disco virtual (máquina virtual): o hospedeiro já organiza; aqui fica sem fila extra
+ACTION=="add|change", KERNEL=="vd[a-z]*|xvd[a-z]*", ATTR{queue/scheduler}="none"
 EOF
     if ls /sys/block/sd* >/dev/null 2>&1 && grep -qs 1 /sys/block/sd*/queue/rotational; then
         # o BFQ vem como módulo desligado no Mint: carrega agora e em todo boot
@@ -781,7 +863,7 @@ EOF
     fi
     root udevadm control --reload-rules
     root udevadm trigger --subsystem-match=block
-    if [ "$TIPO_DISCO" != "HD" ]; then
+    if [ "$TIPO_DISCO" != "HD" ] && [ "$TIPO_DISCO" != "Virtual" ]; then
         root systemctl enable --now fstrim.timer
         log "  TRIM semanal ligado: o SSD sabe quais blocos estão livres e grava sempre rápido"
     fi
@@ -1404,6 +1486,7 @@ ATIVADOS="$LOG_DIR/ativados.txt"
 LIMPEZAS="apt cache journal flatpak temp kernels navegadores lixeira fraganalise desfrag trim"
 registrar_item() {   # registrar_item ITEM
     [ "$SIMULAR" -eq 1 ] && return 0
+    [ "$GUARDIAO" -eq 1 ] && return 0      # reaplicar não muda a data em que você ligou o ajuste
     local item="$1" chave detalhe="" apagar=""
     case "$item" in
         *=*) chave=${item%%=*}; detalhe=${item#*=} ;;
@@ -1414,7 +1497,7 @@ registrar_item() {   # registrar_item ITEM
         dnsusar) chave=dns; [ "$detalhe" = roteador ] && apagar=dns ;;
         memoria|zram|earlyoom) detalhe=$PERFIL ;;       # lembra com qual perfil foi aplicado
         eth) chave="eth:${detalhe%%:*}"; detalhe=${detalhe#*:} ;;
-        initramfsoff|bootlimpooff|manutencaooff|hwpboostoff|mglruoff|memfluidaoff|ksmoff|preemptoff|videogpuoff|nvmeapstoff|zramoff|zswapoff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|animacoesoff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|redeplusoff|cpufixooff)
+        initramfsoff|bootlimpooff|manutencaooff|hwpboostoff|mglruoff|memfluidaoff|ksmoff|preemptoff|videogpuoff|nvmeapstoff|zramoff|zswapoff|guardiaooff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|animacoesoff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|redeplusoff|cpufixooff)
             apagar=${chave%off} ;;
     esac
     {
@@ -2115,6 +2198,26 @@ CHROME_FLAGS="--enable-features=AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDe
 MARCA_VIDEO="# otimizador-mint: video pela GPU"
 otim_videogpu() {
     titulo "Vídeo pela GPU: o processador fica livre ao assistir vídeos"
+    case " $GPU_DRV " in
+        *" nvidia "*)
+            log "  placa NVIDIA com driver proprietário: o Chrome não decodifica vídeo por ela no Linux; nada a fazer"
+            return 0 ;;
+    esac
+    if [ "$VIRT" != none ]; then log "  máquina virtual: a placa de vídeo virtual não decodifica vídeo"; return 0; fi
+    # o driver de vídeo (VA-API) de cada fabricante
+    local pacote=""
+    case " $GPU_FAB " in
+        *" 0x8086 "*) pacote=intel-media-va-driver ;;      # Intel de 2014 em diante
+        *" 0x1002 "*) pacote=mesa-va-drivers ;;
+    esac
+    if [ -n "$pacote" ] && ! dpkg -s "$pacote" >/dev/null 2>&1; then
+        apt_update; instalar "$pacote"
+    fi
+    command -v vainfo >/dev/null || instalar vainfo
+    # Intel antiga (antes de 2014) só funciona com o driver antigo
+    if [ "$pacote" = intel-media-va-driver ] && [ "$SIMULAR" -eq 0 ] && ! vainfo >/dev/null 2>&1; then
+        instalar i965-va-driver
+    fi
     if command -v vainfo >/dev/null && ! vainfo >/dev/null 2>&1; then
         log "  a GPU deste PC não aceitou a decodificação de vídeo (VA-API): nada a fazer"; return 0
     fi
@@ -2139,7 +2242,11 @@ otim_videogpu() {
         run sh -c "printf '%s\nhwdec=auto-safe\n' '$MARCA_VIDEO' >> '$HOME/.config/mpv/mpv.conf'"
         log "  mpv/Celluloid: decodificação pela GPU ligada"
     fi
-    log "  No YouTube, vídeos em AV1 continuam no processador (esta GPU não decodifica AV1)."
+    if command -v vainfo >/dev/null && vainfo 2>/dev/null | grep -q VAProfileAV1; then
+        log "  esta GPU decodifica até AV1: o YouTube inteiro vai pela placa de vídeo"
+    else
+        log "  No YouTube, vídeos em AV1 continuam no processador (esta GPU não decodifica AV1)."
+    fi
 }
 otim_videogpuoff() {
     titulo "Vídeo pela GPU: de volta ao padrão"
@@ -2253,6 +2360,8 @@ reverter() {
     otim_memfluidaoff
     otim_ksmoff
     otim_preemptoff
+    otim_guardiaooff
+    rm -f "$SEM_GUARDIAO"
     otim_zswapoff
     otim_animacoesoff
     otim_videogpuoff
@@ -2300,6 +2409,7 @@ desinstalar() {
             run systemctl --user daemon-reload
         fi
     fi
+    otim_guardiaooff
     titulo "Removendo os arquivos do programa"
     local alvos=(
         "$HOME/.local/bin/otimizador-mint"
@@ -2354,8 +2464,8 @@ executar() {
     antes=$(espaco_livre_mb)
     log "$APP $VERSAO - $(date) - perfil $PERFIL - simulação=$SIMULAR"
     local precisa_root=0 i
-    for i in $escolhas; do case "$i" in cache|lixeira|navegadores|compositor|compositoroff|animacoes|animacoesoff|psdoff|firefox|firefoxoff|videogpu|videogpuoff) ;; lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;; psd) dpkg-query -W -f='${Status}' profile-sync-daemon 2>/dev/null | grep -q " installed$" || precisa_root=1 ;; appsram) command -v vmtouch >/dev/null || precisa_root=1 ;; appsramoff) ;; *) precisa_root=1 ;; esac; done
-    if [ "$SIMULAR" -eq 0 ] && [ "$precisa_root" -eq 1 ] && [ -z "${SUDO_VIVO:-}" ]; then
+    for i in $escolhas; do case "$i" in cache|lixeira|navegadores|compositor|compositoroff|animacoes|animacoesoff|psdoff|firefox|firefoxoff|videogpuoff) ;; videogpu) vainfo >/dev/null 2>&1 || precisa_root=1 ;; lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;; psd) dpkg-query -W -f='${Status}' profile-sync-daemon 2>/dev/null | grep -q " installed$" || precisa_root=1 ;; appsram) command -v vmtouch >/dev/null || precisa_root=1 ;; appsramoff) ;; *) precisa_root=1 ;; esac; done
+    if [ "$SIMULAR" -eq 0 ] && [ "$precisa_root" -eq 1 ] && [ -z "${SUDO_VIVO:-}" ] && [ "$GUARDIAO" -eq 0 ]; then
         SUDO_VIVO=1
         [ "${SUDO[*]}" = "sudo" ] && echo "Digite sua senha (necessária para mexer no sistema):"
         "${SUDO[@]}" -v || { echo "@@ERRO Senha não informada ou sem permissão de administrador."; exit 1; }
@@ -2419,6 +2529,8 @@ executar() {
             cpufixooff) cpu_fixo_off ;;
             zramoff) otim_zramoff ;;
             zswap) otim_zswap ;;
+            guardiao) otim_guardiao ;;
+            guardiaooff) otim_guardiaooff ;;
             zswapoff) otim_zswapoff ;;
             earlyoomoff) otim_earlyoomoff ;;
             preloadoff) otim_preloadoff ;;
@@ -2463,6 +2575,12 @@ executar() {
         esac
         [ ${#FALHAS[@]} -eq "$falhas_antes" ] && registrar_item "$item"
     done
+    # com a senha já digitada, instala/atualiza o guardião (a não ser que você tenha desligado)
+    if [ "$precisa_root" -eq 1 ] && [ "$GUARDIAO" -eq 0 ] && [ ! -f "$SEM_GUARDIAO" ] \
+       && [[ " $escolhas " != *" guardiaooff "* ]] && [[ " $escolhas " != *" guardiao "* ]]; then
+        guardiao_instalar silencioso
+    fi
+    [ "$GUARDIAO" -eq 1 ] && [ -f "$LOG" ] && chown --reference="$LOG_DIR" "$LOG" 2>/dev/null
     depois=$(espaco_livre_mb)
     resumo_falhas
     titulo "Concluído"
