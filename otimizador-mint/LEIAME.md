@@ -51,6 +51,21 @@ otimizador-mint --desinstalar [--purgar] [--manter-ajustes]
 Saem o programa, o atalho do menu, o ícone, os logs, o histórico e a limpeza semanal.
 Se o perfil do navegador estiver na RAM, feche o navegador antes.
 
+## Jogos (versão 1.17)
+Nenhum ajuste de sistema multiplica o FPS: o ganho real é frametime estável (menos travadinhas) e ter certeza de que
+o jogo roda na placa certa. A página **Jogos** detecta as placas de vídeo e ajusta cada opção para elas:
+- **Placa dos jogos**: a NVIDIA, se houver; senão a AMD com mais memória de vídeo; senão a Intel.
+- **GameMode sob medida** (`/etc/gamemode.ini` e `/usr/local/bin/otimizador-mint-jogo`): enquanto o jogo está aberto,
+  processador no máximo, NVIDIA em "Prefer Maximum Performance" ou AMD em `power_dpm_force_performance_level=high`,
+  compositor desligado e tela sem apagar. Ao fechar, tudo volta como estava. Na Steam: `gamemoderun %command%` nas
+  opções de inicialização. Com o ananicy ligado, o GameMode não mexe na prioridade.
+- **Cache de shaders maior** (`/etc/profile.d/otimizador-jogos.sh`): 10 GB (4 GB com menos de 60 GB livres, 2 GB com
+  menos de 20 GB), sem limpeza automática do driver NVIDIA. Vale no próximo login.
+- **ntsync** (kernel 6.14 ou mais novo): o módulo carrega no boot e o `/dev/ntsync` fica acessível para o Proton/Wine.
+- **Jogos na placa dedicada** (só aparece com duas placas e a integrada desenhando a tela): atalhos da Steam, Lutris e
+  Heroic com as variáveis do PRIME, e `flatpak override` para as versões Flatpak.
+- O GameMode, o ntsync e o cache são reaplicados pelo guardião; o "Desfazer tudo" remove os quatro.
+
 ## Otimizações de hardware (versão 1.9)
 - **Inicialização → Boot**: "Boot sem serviços inúteis" (mascara o casper-md5check, que confere o pendrive de
   instalação e falha em todo boot, e desliga o switcheroo-control quando há só uma GPU); "Manutenção fora do boot"
@@ -92,8 +107,8 @@ Tudo foi conferido para funcionar ligado ao mesmo tempo, sem um ajuste desfazer 
   "Otimizar o disco" mostra um aviso.
 
 ## Como a janela funciona (versão 1.4)
-- **Menu lateral** com 11 páginas, em 4 grupos: Visão geral (Início), Otimizar (Limpeza, Memória, Processador e
-  energia, Disco, Rede, Navegador, Inicialização), Ferramentas (Monitor, Espaço em disco) e Sistema (Manutenção).
+- **Menu lateral** com 13 páginas, em 4 grupos: Visão geral (Início), Otimizar (Limpeza, Memória, Processador e
+  energia, Disco, Rede, Navegador, Jogos, Inicialização), Ferramentas (Desinstalar programas, Monitor, Espaço em disco) e Sistema (Manutenção).
   Um número amarelo no menu indica ajustes que precisam de atenção naquela página.
 - **Início**: cartões de memória/disco/lixo/boot, a otimização recomendada (só liga o que ainda falta) e
   "Seus ajustes", com o botão **Corrigir** para o que estiver ligado mas sem efeito.

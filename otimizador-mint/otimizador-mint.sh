@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.16"
+VERSAO="1.17"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
@@ -811,7 +811,7 @@ otim_earlyoom() {
     apt_update
     instalar earlyoom
     # sem espaços/aspas: o systemd divide EARLYOOM_ARGS por espaços
-    local args='-m 5 -s 10 -r 3600 --avoid (Xorg|xfwm4|xfce4-session|xfce4-panel|lightdm) --prefer (Web.Content|Isolated|chrome|chromium|electron)'
+    local args='-m 5 -s 10 -r 3600 --avoid (Xorg|xfwm4|xfce4-session|xfce4-panel|lightdm|steam|wineserver|gamescope|.*[.]exe) --prefer (Web.Content|Isolated|chrome|chromium|electron)'
     [ "$PERFIL" = "4gb" ] && args="${args/-m 5/-m 8}"
     [ "$PERFIL" = "16gb" ] && args="${args/-m 5/-m 3}"      # 3% de 16 GB ainda são ~480 MB livres
     backup /etc/default/earlyoom
@@ -1499,7 +1499,7 @@ registrar_item() {   # registrar_item ITEM
         dnsusar) chave=dns; [ "$detalhe" = roteador ] && apagar=dns ;;
         memoria|zram|earlyoom) detalhe=$PERFIL ;;       # lembra com qual perfil foi aplicado
         eth) chave="eth:${detalhe%%:*}"; detalhe=${detalhe#*:} ;;
-        initramfsoff|bootlimpooff|manutencaooff|hwpboostoff|mglruoff|memfluidaoff|ksmoff|preemptoff|videogpuoff|nvmeapstoff|zramoff|zswapoff|guardiaooff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|animacoesoff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|harpyramoff|redeplusoff|cpufixooff)
+        initramfsoff|bootlimpooff|manutencaooff|hwpboostoff|mglruoff|memfluidaoff|ksmoff|preemptoff|videogpuoff|nvmeapstoff|zramoff|zswapoff|guardiaooff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|animacoesoff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|harpyramoff|redeplusoff|cpufixooff|gamemodeoff|shadercacheoff|ntsyncoff|jogosgpuoff)
             apagar=${chave%off} ;;
     esac
     {
@@ -2324,6 +2324,264 @@ otim_videogpuoff() {
     [ -f "$HOME/.config/mpv/mpv.conf" ] && run sed -i "/$MARCA_VIDEO/,+1d" "$HOME/.config/mpv/mpv.conf"
 }
 
+# ======================= JOGOS (versão 1.15) =======================
+# Nada aqui "inventa" FPS: o ganho real é frametime estável (menos travadinhas) e garantir que o jogo use a placa
+# certa. Cada ajuste olha as placas de vídeo deste PC e só faz o que vale para elas.
+#
+# jogos_detectar define:
+#   JG_CARD   placa dos jogos (cardN): a dedicada, se houver; senão a única
+#   JG_FAB    nvidia | amd | intel | ""      JG_IDX  número N do cardN (o "gpu_device" do GameMode)
+#   JG_HIBRIDO=1 com duas placas (integrada + dedicada)
+#   JG_PRINCIPAL=1 se a placa dos jogos é a que desenha a área de trabalho (então tudo já roda nela)
+#   JG_MESA=1 se há placa AMD/Intel (driver aberto, cache de shaders do Mesa)
+JG_MARCA="# otimizador-mint: jogos na placa dedicada"
+GAMEMODE_INI="/etc/gamemode.ini"
+JG_AJUDANTE="/usr/local/bin/otimizador-mint-jogo"
+SHADER_ENV="/etc/profile.d/otimizador-jogos.sh"
+NTSYNC_MOD="/etc/modules-load.d/otimizador-ntsync.conf"
+NTSYNC_UDEV="/etc/udev/rules.d/60-otimizador-ntsync.rules"
+jogos_detectar() {
+    JG_CARD=""; JG_FAB=""; JG_IDX=""; JG_HIBRIDO=0; JG_PRINCIPAL=0; JG_MESA=0
+    local c v n=0 nv="" amds=() intel="" maior=0 vram
+    for c in /sys/class/drm/card[0-9]*; do
+        [[ "$(basename "$c")" =~ ^card[0-9]+$ ]] || continue
+        v=$(cat "$c/device/vendor" 2>/dev/null) || continue
+        case "$v" in
+            0x10de) nv=$(basename "$c"); n=$((n + 1)) ;;
+            0x1002) amds+=("$(basename "$c")"); n=$((n + 1)); JG_MESA=1 ;;
+            0x8086) intel=$(basename "$c"); n=$((n + 1)); JG_MESA=1 ;;
+        esac
+    done
+    [ "$n" -gt 1 ] && JG_HIBRIDO=1
+    if [ -n "$nv" ]; then
+        JG_CARD=$nv; JG_FAB=nvidia
+    elif [ ${#amds[@]} -gt 0 ]; then
+        # duas AMD (APU + Radeon): a de mais memória de vídeo é a dedicada
+        for c in "${amds[@]}"; do
+            vram=$(cat "/sys/class/drm/$c/device/mem_info_vram_total" 2>/dev/null || echo 0)
+            [ "$vram" -ge "$maior" ] && { maior=$vram; JG_CARD=$c; }
+        done
+        JG_FAB=amd
+    elif [ -n "$intel" ]; then
+        JG_CARD=$intel; JG_FAB=intel
+    fi
+    [ -n "$JG_CARD" ] || return 0
+    JG_IDX=${JG_CARD#card}
+    if [ "$JG_HIBRIDO" -eq 0 ] || [ "$(cat "/sys/class/drm/$JG_CARD/device/boot_vga" 2>/dev/null)" = 1 ]; then
+        JG_PRINCIPAL=1
+    fi
+}
+jogos_detectar
+
+# o ajudante roda (como você) quando um jogo abre e quando fecha: só mexe no que dá para devolver
+otim_gamemode() {
+    titulo "GameMode: o PC entra em modo jogo enquanto um jogo está aberto"
+    [ -n "$JG_CARD" ] || log "  nenhuma placa de vídeo reconhecida: só o processador e a prioridade do jogo"
+    apt_update
+    instalar gamemode
+    local renice=10 gpu="" gpu_txt=""
+    if systemctl is-active ananicy-cpp >/dev/null 2>&1 || systemctl is-active ananicy >/dev/null 2>&1; then
+        renice=0
+        log "  o ananicy está ligado e já cuida da prioridade dos programas: o GameMode não mexe nela (os dois brigariam)"
+    elif getent group gamemode >/dev/null; then
+        id -nG "$USER" | grep -qw gamemode || { root usermod -aG gamemode "$USER"; log "  prioridade do jogo: vale depois de sair e entrar de novo na sessão"; }
+    fi
+    case "$JG_FAB" in
+        amd)
+            # a placa AMD fica no clock máximo só enquanto o jogo está aberto (o próprio GameMode faz e desfaz)
+            gpu="apply_gpu_optimisations=accept-responsibility
+gpu_device=$JG_IDX
+amd_performance_level=high"
+            gpu_txt="placa AMD ($JG_CARD) no clock máximo" ;;
+        nvidia)
+            # o GameMode chama a NVIDIA pelo número do cardN, que nem sempre é o da NVIDIA: o ajudante faz isso
+            command -v nvidia-settings >/dev/null || instalar nvidia-settings
+            gpu_txt="placa NVIDIA em \"desempenho máximo\" (PowerMizer)" ;;
+    esac
+    grava_root "$JG_AJUDANTE" <<'EOF'
+#!/bin/sh
+# Gerado pelo Otimizador Mint: roda quando um jogo abre (inicio) e quando fecha (fim)
+estado="/tmp/otimizador-jogo-$(id -u)"
+case "$1" in
+inicio)
+    mkdir -p "$estado"
+    # compositor: jogo em janela ou em tela cheia sem bordas fica sem a cópia extra de cada quadro
+    if command -v xfconf-query >/dev/null && [ "$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null)" = true ]; then
+        touch "$estado/compositor"
+        xfconf-query -c xfwm4 -p /general/use_compositing -s false
+    fi
+    # NVIDIA: clock alto o tempo todo (sem cair e subir a cada cena mais leve)
+    if command -v nvidia-settings >/dev/null && [ -e /proc/driver/nvidia/version ]; then
+        modo=$(DISPLAY=${DISPLAY:-:0} nvidia-settings -t -q '[gpu:0]/GPUPowerMizerMode' 2>/dev/null)
+        if [ -n "$modo" ] && [ "$modo" != 1 ]; then
+            echo "$modo" >"$estado/powermizer"
+            DISPLAY=${DISPLAY:-:0} nvidia-settings -a '[gpu:0]/GPUPowerMizerMode=1' >/dev/null 2>&1
+        fi
+    fi ;;
+fim)
+    # o GameMode só chama o "fim" quando o último jogo fecha
+    if [ -f "$estado/compositor" ]; then
+        xfconf-query -c xfwm4 -p /general/use_compositing -s true
+        rm -f "$estado/compositor"
+    fi
+    if [ -f "$estado/powermizer" ]; then
+        DISPLAY=${DISPLAY:-:0} nvidia-settings -a "[gpu:0]/GPUPowerMizerMode=$(cat "$estado/powermizer")" >/dev/null 2>&1
+        rm -f "$estado/powermizer"
+    fi ;;
+esac
+exit 0
+EOF
+    root chmod 755 "$JG_AJUDANTE"
+    backup "$GAMEMODE_INI"
+    grava_root "$GAMEMODE_INI" <<EOF
+; Gerado pelo $APP - placa dos jogos: ${JG_CARD:-nenhuma} (${JG_FAB:-?})
+; Ligue num jogo da Steam com a opção de inicialização:  gamemoderun %command%
+[general]
+; processador no máximo enquanto o jogo está aberto (volta sozinho quando fecha)
+desiredgov=performance
+; prioridade maior para o jogo (0 = não mexe)
+renice=$renice
+; disco: o jogo carrega antes dos outros programas
+ioprio=0
+; tela não apaga nem bloqueia no meio do jogo
+inhibit_screensaver=1
+; sem a trava de "split lock" (alguns jogos ficam lentos com ela em processadores Intel novos)
+disable_splitlock=1
+softrealtime=off
+
+[gpu]
+$gpu
+
+[custom]
+start=$JG_AJUDANTE inicio
+end=$JG_AJUDANTE fim
+script_timeout=10
+EOF
+    log "  ao abrir um jogo: processador no máximo${gpu_txt:+, $gpu_txt}, compositor desligado e tela sem apagar"
+    log "  Na Steam: clique com o direito no jogo > Propriedades > Opções de inicialização:  gamemoderun %command%"
+}
+otim_gamemodeoff() {
+    grep -qs "Gerado pelo $APP" "$GAMEMODE_INI" || [ -f "$JG_AJUDANTE" ] || return 0
+    titulo "GameMode de volta ao padrão"
+    if [ -f "$BACKUP_DIR/gamemode.ini.orig" ]; then root cp -a "$BACKUP_DIR/gamemode.ini.orig" "$GAMEMODE_INI"
+    else root rm -f "$GAMEMODE_INI"; fi
+    root rm -f "$JG_AJUDANTE"
+    log "  o GameMode continua instalado e funciona com os ajustes de fábrica"
+}
+
+# cache de shaders: com o padrão (~1 GB) ele enche, o driver descarta e recompila no meio do jogo (travadas)
+otim_shadercache() {
+    local livre tam
+    livre=$(( $(espaco_livre_mb) / 1024 ))
+    tam=10; [ "$livre" -lt 60 ] && tam=4; [ "$livre" -lt 20 ] && tam=2
+    titulo "Cache de shaders maior (${tam} GB): menos travadas quando aparece algo novo no jogo"
+    [ -n "$JG_FAB" ] || { log "  nenhuma placa de vídeo reconhecida: nada a fazer"; return 0; }
+    local linhas=""
+    if [ "$JG_FAB" = nvidia ]; then
+        linhas+="# NVIDIA: cache maior e o driver não apaga sozinho o que já compilou
+export __GL_SHADER_DISK_CACHE_SIZE=$(( tam * 1073741824 ))
+export __GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1
+"
+    fi
+    if [ "$JG_MESA" -eq 1 ]; then
+        linhas+="# Mesa (AMD e Intel): OpenGL e Vulkan (RADV/ANV)
+export MESA_SHADER_CACHE_MAX_SIZE=${tam}G
+"
+    fi
+    grava_root "$SHADER_ENV" <<EOF
+# Gerado pelo $APP - ${livre} GB livres no disco quando foi aplicado
+$linhas
+EOF
+    log "  Vale no próximo login. O que já está compilado continua no cache (a limpeza do app nunca apaga shaders)."
+}
+otim_shadercacheoff() {
+    [ -f "$SHADER_ENV" ] || return 0
+    titulo "Cache de shaders de volta ao tamanho padrão (no próximo login)"
+    root rm -f "$SHADER_ENV"
+}
+
+# ntsync: os jogos do Windows (Proton/Wine) sincronizam as threads pelo kernel, sem ir e voltar ao wineserver
+otim_ntsync() {
+    titulo "ntsync: jogos do Windows (Proton/Wine) com menos travadinhas quando o processador aperta"
+    modinfo ntsync >/dev/null 2>&1 || { log "  este kernel não tem o ntsync (precisa do 6.14 ou mais novo)"; return 0; }
+    echo ntsync | grava_root "$NTSYNC_MOD"
+    grava_root "$NTSYNC_UDEV" <<EOF
+# Gerado pelo $APP: os jogos (seu usuário) podem usar o /dev/ntsync
+KERNEL=="ntsync", MODE="0666"
+EOF
+    root udevadm control --reload
+    root modprobe ntsync
+    root udevadm trigger --name-match=ntsync
+    [ "$SIMULAR" -eq 0 ] && log "  agora: $(ls -l /dev/ntsync 2>/dev/null | cut -d' ' -f1) /dev/ntsync"
+    log "  O Proton-GE e as versões recentes do Proton usam sozinhos quando ele existe."
+}
+otim_ntsyncoff() {
+    [ -f "$NTSYNC_MOD" ] || [ -f "$NTSYNC_UDEV" ] || return 0
+    titulo "ntsync: não carrega mais no boot"
+    root rm -f "$NTSYNC_MOD" "$NTSYNC_UDEV"
+    root udevadm control --reload
+}
+
+# notebook (ou PC) com duas placas em que a integrada desenha a tela: Steam, Lutris e Heroic abrem os jogos na dedicada
+jogos_vars() {
+    case "$JG_FAB" in
+        nvidia) echo "__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia __VK_LAYER_NV_optimus=NVIDIA_only" ;;
+        amd) echo "DRI_PRIME=1" ;;
+    esac
+}
+JG_LANCADORES="steam.desktop lutris.desktop net.lutris.Lutris.desktop heroic.desktop com.heroicgameslauncher.hgl.desktop"
+JG_FLATPAKS="com.valvesoftware.Steam net.lutris.Lutris com.heroicgameslauncher.hgl"
+otim_jogosgpu() {
+    titulo "Jogos na placa de vídeo dedicada"
+    if [ "$JG_HIBRIDO" -eq 0 ]; then log "  este PC tem uma placa de vídeo só: os jogos já rodam nela"; return 0; fi
+    if [ "$JG_PRINCIPAL" -eq 1 ]; then
+        log "  a placa dedicada já desenha a área de trabalho: os jogos já rodam nela, nada a fazer"; return 0
+    fi
+    local vars f nome destino achou=0 app
+    vars=$(jogos_vars)
+    [ -n "$vars" ] || { log "  a placa dedicada deste PC não aceita escolher por programa"; return 0; }
+    mkdir -p "$HOME/.local/share/applications"
+    for nome in $JG_LANCADORES; do
+        f="/usr/share/applications/$nome"
+        [ -f "$f" ] || continue
+        achou=1; destino="$HOME/.local/share/applications/$nome"
+        if [ -f "$destino" ] && ! grep -q "$JG_MARCA" "$destino"; then
+            log "  $nome: você já tem um atalho próprio; não mexi"; continue
+        fi
+        if [ "$SIMULAR" -eq 1 ]; then log "  [simulação] criaria $destino abrindo com: $vars"; continue; fi
+        { echo "$JG_MARCA"; sed -E "s#^Exec=#Exec=env $vars #" "$f"; } >"$destino"
+        log "  $nome: os jogos abertos por ele vão para a placa dedicada (vale ao abrir pelo menu)"
+    done
+    if command -v flatpak >/dev/null; then
+        for app in $JG_FLATPAKS; do
+            flatpak info "$app" >/dev/null 2>&1 || continue
+            achou=1
+            local env_args=(); for v in $vars; do env_args+=("--env=$v"); done
+            run flatpak override --user "${env_args[@]}" "$app"
+            log "  $app (Flatpak): placa dedicada"
+        done
+    fi
+    [ "$achou" -eq 1 ] || log "  nenhum lançador de jogos (Steam, Lutris, Heroic) encontrado. Para outro jogo: env $vars <comando>"
+    return 0
+}
+otim_jogosgpuoff() {
+    local f app v
+    grep -qs "$JG_MARCA" "$HOME"/.local/share/applications/*.desktop \
+        || grep -qsE '__NV_PRIME_RENDER_OFFLOAD|DRI_PRIME' "$HOME"/.local/share/flatpak/overrides/* || return 0
+    titulo "Jogos de volta à placa padrão"
+    for f in "$HOME"/.local/share/applications/*.desktop; do
+        grep -q "$JG_MARCA" "$f" 2>/dev/null && run rm -f "$f"
+    done
+    if command -v flatpak >/dev/null; then
+        for app in $JG_FLATPAKS; do
+            flatpak info "$app" >/dev/null 2>&1 || continue
+            for v in __NV_PRIME_RENDER_OFFLOAD __GLX_VENDOR_LIBRARY_NAME __VK_LAYER_NV_optimus DRI_PRIME; do
+                run flatpak override --user --unset-env="$v" "$app"
+            done
+        done
+    fi
+}
+
 otim_aptrapido() {
     titulo "Deixando o apt update mais rápido (sem baixar traduções das descrições)"
     grava_root "$APT_FILE" <<EOF
@@ -2432,6 +2690,10 @@ reverter() {
     otim_zswapoff
     otim_animacoesoff
     otim_videogpuoff
+    otim_gamemodeoff
+    otim_shadercacheoff
+    otim_ntsyncoff
+    otim_jogosgpuoff
     ram_tmp_off
     ram_cache_off
     ram_apps_off
@@ -2533,7 +2795,7 @@ executar() {
     antes=$(espaco_livre_mb)
     log "$APP $VERSAO - $(date) - perfil $PERFIL - simulação=$SIMULAR"
     local precisa_root=0 i
-    for i in $escolhas; do case "$i" in cache|lixeira|navegadores|compositor|compositoroff|animacoes|animacoesoff|psdoff|firefox|firefoxoff|videogpuoff|harpyram|harpyramoff) ;; videogpu) vainfo >/dev/null 2>&1 || precisa_root=1 ;; lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;; psd) dpkg-query -W -f='${Status}' profile-sync-daemon 2>/dev/null | grep -q " installed$" || precisa_root=1 ;; appsram) command -v vmtouch >/dev/null || precisa_root=1 ;; appsramoff) ;; *) precisa_root=1 ;; esac; done
+    for i in $escolhas; do case "$i" in cache|lixeira|navegadores|compositor|compositoroff|animacoes|animacoesoff|psdoff|firefox|firefoxoff|videogpuoff|harpyram|harpyramoff|jogosgpu|jogosgpuoff) ;; videogpu) vainfo >/dev/null 2>&1 || precisa_root=1 ;; lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;; psd) dpkg-query -W -f='${Status}' profile-sync-daemon 2>/dev/null | grep -q " installed$" || precisa_root=1 ;; appsram) command -v vmtouch >/dev/null || precisa_root=1 ;; appsramoff) ;; *) precisa_root=1 ;; esac; done
     if [ "$SIMULAR" -eq 0 ] && [ "$precisa_root" -eq 1 ] && [ -z "${SUDO_VIVO:-}" ] && [ "$GUARDIAO" -eq 0 ]; then
         SUDO_VIVO=1
         [ "${SUDO[*]}" = "sudo" ] && echo "Digite sua senha (necessária para mexer no sistema):"
@@ -2630,6 +2892,14 @@ executar() {
             videogpuoff) otim_videogpuoff ;;
             nvmeapst) otim_nvmeapst ;;
             nvmeapstoff) otim_nvmeapstoff ;;
+            gamemode) otim_gamemode ;;
+            gamemodeoff) otim_gamemodeoff ;;
+            shadercache) otim_shadercache ;;
+            shadercacheoff) otim_shadercacheoff ;;
+            ntsync) otim_ntsync ;;
+            ntsyncoff) otim_ntsyncoff ;;
+            jogosgpu) otim_jogosgpu ;;
+            jogosgpuoff) otim_jogosgpuoff ;;
             tmpram) ram_tmp ;;
             tmpramoff) ram_tmp_off ;;
             cacheram) ram_cache ;;
@@ -2701,6 +2971,14 @@ menu_otimizar() {
     )
     [ $TEM_BATERIA -eq 1 ] && opcoes+=(tlp "TLP - economia de bateria (notebook)" ON)
     ls /sys/block/nvme* >/dev/null 2>&1 && opcoes+=(nvmeapst "NVMe sem economia de energia (APST, vale no boot)" OFF)
+    # jogos: marcados só se houver um lançador de jogos instalado
+    local pj=OFF
+    { command -v steam || command -v lutris || command -v heroic; } >/dev/null 2>&1 && pj=ON
+    opcoes+=(gamemode "Jogos: GameMode sob medida para a sua placa ($JG_FAB)" "$pj"
+             shadercache "Jogos: cache de shaders maior (menos travadas)" "$pj")
+    modinfo ntsync >/dev/null 2>&1 && opcoes+=(ntsync "Jogos do Windows: ntsync (Proton/Wine)" "$pj")
+    [ "$JG_HIBRIDO" -eq 1 ] && [ "$JG_PRINCIPAL" -eq 0 ] && \
+        opcoes+=(jogosgpu "Jogos na placa dedicada (Steam, Lutris, Heroic)" "$pj")
 
     [ -x "$HARPY_PASTA/app/navegador-leve" ] && [ "$MEM_KB" -gt 6000000 ] && opcoes+=(harpyram "Harpy sempre na RAM (travado, abre sem ler o disco)" OFF)
 

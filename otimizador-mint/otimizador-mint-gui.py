@@ -114,7 +114,52 @@ def detectar():
         "disco_raiz": disco, "nvme": bool(glob.glob("/sys/block/nvme*")),
         "wifi": any(os.path.isdir(f"/sys/class/net/{n}/wireless") for n in os.listdir("/sys/class/net")),
         "timeshift": os.path.exists("/etc/timeshift/timeshift.json"),
+        **detectar_jogos(),
     }
+
+
+FAB_GPU = {"0x8086": "Intel", "0x1002": "AMD", "0x10de": "NVIDIA"}
+LANCADORES = [("Steam", "steam", "com.valvesoftware.Steam"), ("Lutris", "lutris", "net.lutris.Lutris"),
+              ("Heroic", "heroic", "com.heroicgameslauncher.hgl")]
+
+
+def placas_video():
+    """Uma entrada por placa: card, fabricante, driver, se desenha a tela (boot_vga), monitores ligados nela."""
+    placas = []
+    for card in sorted(glob.glob("/sys/class/drm/card[0-9]*"), key=lambda c: int(re.sub(r"\D", "", c) or 0)):
+        nome = os.path.basename(card)
+        if not re.fullmatch(r"card\d+", nome):
+            continue
+        fab = FAB_GPU.get(ler_arq(card + "/device/vendor").strip())
+        if not fab:
+            continue
+        monitores = [os.path.basename(o).split("-", 1)[1] for o in glob.glob(card + "-*")
+                     if ler_arq(o + "/status").strip() == "connected"]
+        vram = ler_arq(card + "/device/mem_info_vram_total").strip()
+        placas.append({"card": nome, "fab": fab, "drv": os.path.basename(os.path.realpath(card + "/device/driver")),
+                       "principal": ler_arq(card + "/device/boot_vga").strip() == "1", "monitores": monitores,
+                       "vram": int(vram) if vram.isdigit() else 0,
+                       "pci": os.path.basename(os.path.realpath(card + "/device"))})
+    return placas
+
+
+def detectar_jogos():
+    """A mesma escolha do script (jogos_detectar): placa dos jogos = a NVIDIA; senão a AMD de mais VRAM; senão a Intel."""
+    placas = placas_video()
+    jogo = next((p for p in placas if p["fab"] == "NVIDIA"), None) \
+        or max((p for p in placas if p["fab"] == "AMD"), key=lambda p: p["vram"], default=None) \
+        or next((p for p in placas if p["fab"] == "Intel"), None)
+    hibrido = len(placas) > 1
+    flatpaks = set(os.listdir("/var/lib/flatpak/app")) if os.path.isdir("/var/lib/flatpak/app") else set()
+    flatpaks |= set(os.listdir(os.path.join(CASA, ".local/share/flatpak/app"))) \
+        if os.path.isdir(os.path.join(CASA, ".local/share/flatpak/app")) else set()
+    lancadores = [n for n, cmd, fp in LANCADORES if shutil.which(cmd) or fp in flatpaks]
+    rel = os.uname().release
+    return {"placas": placas, "jg_placa": jogo, "jg_fab": jogo["fab"] if jogo else "",
+            "jg_hibrido": hibrido, "jg_principal": bool(jogo) and (not hibrido or jogo["principal"]),
+            "jg_lancadores": lancadores, "jg_flatpaks": flatpaks,
+            "ntsync_kernel": bool(glob.glob(f"/lib/modules/{rel}/kernel/drivers/misc/ntsync.ko*"))
+            or os.path.exists("/dev/ntsync") or "CONFIG_NTSYNC=y" in ler_arq(f"/boot/config-{rel}")}
 
 
 def tamanho_dir(caminho):
@@ -654,6 +699,17 @@ ITENS = [
      "Trava o programa inteiro (cerca de 280 MB) na memória: o sistema não pode tirar, então ele abre sem ler o "
      "disco. Continua se atualizando sozinho. Histórico, senhas e logins seguem salvos no disco",
      lambda p, s: False, lambda s: harpy_instalado() and s["mem_total"] > 6000000),
+    ("gamemode", "desempenho", "applications-games-symbolic", "GameMode sob medida",
+     None, lambda p, s: bool(s.get("jg_lancadores")), lambda s: not s["vm"]),
+    ("shadercache", "desempenho", "drive-harddisk-symbolic", "Cache de shaders maior",
+     None, lambda p, s: bool(s.get("jg_lancadores")), lambda s: bool(s.get("jg_fab")) and not s["vm"]),
+    ("ntsync", "desempenho", "system-run-symbolic", "ntsync para jogos do Windows",
+     "Os jogos que rodam pelo Proton ou Wine sincronizam as threads direto no kernel, sem passar pelo "
+     "wineserver: menos travadinhas quando o processador está no limite. O Proton-GE e as versões recentes do "
+     "Proton usam sozinhos", lambda p, s: bool(s.get("jg_lancadores")), lambda s: s.get("ntsync_kernel", False)),
+    ("jogosgpu", "desempenho", "video-display-symbolic", "Jogos na placa de vídeo dedicada",
+     None, lambda p, s: bool(s.get("jg_lancadores")),
+     lambda s: s.get("jg_hibrido") and not s.get("jg_principal") and s.get("jg_fab") in ("NVIDIA", "AMD")),
     ("apps", "desempenho", "utilities-system-monitor-symbolic", "Ferramentas extras",
      "Instala o btop (monitor) e o BleachBit (limpeza)", lambda p, s: False, SEMPRE),
 ]
@@ -683,9 +739,10 @@ NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinst
 # o que só vale depois de reiniciar (todo o resto já vale na hora)
 REINICIO = {"grub": "vale no próximo boot", "preempt": "vale no próximo boot", "bootlimpo": "vale no próximo boot",
             "initramfs": "vale no próximo boot", "tmpram": "vale no próximo boot", "cacheram": "vale no próximo boot",
-            "nvmeapst": "vale no próximo boot"}
+            "nvmeapst": "vale no próximo boot", "shadercache": "vale no próximo login"}
 SEM_SENHA = {"cache", "lixeira", "navegadores", "compositor", "psdoff", "firefox", "firefoxoff", "appsramoff",
-             "harpyram", "harpyramoff", "videogpu", "videogpuoff", "compositoroff", "animacoes", "animacoesoff"}
+             "harpyram", "harpyramoff", "videogpu", "videogpuoff", "compositoroff", "animacoes", "animacoesoff",
+             "jogosgpu", "jogosgpuoff"}
 
 
 def descricao(iid, perfil, sis):
@@ -711,6 +768,22 @@ def descricao(iid, perfil, sis):
                 "eMMC": "Memória eMMC detectada: agendador mq-deadline e TRIM toda semana",
                 "Virtual": "Máquina virtual: sem fila extra (quem organiza o disco é o hospedeiro)",
                 }.get(sis.get("tipo_disco"), "Agendador certo para cada disco")
+    if iid == "gamemode":
+        placa = sis.get("jg_placa")
+        gpu = {"NVIDIA": " e a placa NVIDIA em desempenho máximo (sem cair o clock entre cenas)",
+               "AMD": " e a placa AMD no clock máximo"}.get(sis.get("jg_fab"), "")
+        return ("Só enquanto o jogo está aberto: processador no máximo" + gpu + ", compositor desligado, prioridade "
+                "maior para o jogo e tela sem apagar. Quando fecha, tudo volta. "
+                + (f"Placa dos jogos: {placa['card']} ({placa['fab']})." if placa else ""))
+    if iid == "shadercache":
+        livre = sis["disco_livre"] / 2**30
+        tam = 10 if livre >= 60 else 4 if livre >= 20 else 2
+        quem = {"NVIDIA": "do driver NVIDIA", "AMD": "do Mesa (AMD)", "Intel": "do Mesa (Intel)"}.get(sis.get("jg_fab"), "")
+        return (f"O cache {quem} passa de ~1 GB para {tam} GB (pelo espaço livre do disco) e não é apagado sozinho: "
+                "o driver não recompila no meio do jogo o que já compilou antes. Menos travadas em jogos grandes")
+    if iid == "jogosgpu":
+        return ("Este PC tem duas placas e a integrada desenha a tela: Steam, Lutris e Heroic passam a abrir os jogos "
+                f"na {sis.get('jg_fab')} (a dedicada). Costuma ser a maior diferença de FPS possível num notebook")
     if iid == "timeshift":
         return "Cria um backup do sistema no Timeshift antes de mexer" if sis["timeshift"] \
             else "Timeshift não configurado: abra ele na aba Sistema primeiro"
@@ -902,6 +975,7 @@ def tag(texto):
            "desativada": "tag-opc", "vale no próximo boot": "tag-opc", "HD": "tag-opc", "SSD": "tag-opc",
            "ótimo": "tag-pode", "um pouco fragmentado": "tag-imp", "fragmentado": "tag-lento",
            "recomendado": "tag-pode", "mais rápido": "tag-pode",
+           "placa dos jogos": "tag-pode", "desenha a área de trabalho": "tag-opc", "vale no próximo login": "tag-opc",
            "instável": "tag-imp", "sem resposta": "tag-lento", "atenção": "tag-imp",
            "apaga de vez": "tag-lento", "desgastado": "tag-lento", "NVMe": "tag-opc"}.get(texto, "tag-lento")
     t = rotulo(texto, "tag", cls)
@@ -1352,6 +1426,56 @@ def estado_ajustes(perfil, sis):
     e["desfragauto"] = (bool(freq), bool(freq), {"weekly": "toda semana", "monthly": "todo mês"}.get(freq, ""))
     a, l = servico("fstrim.timer")
     e["trimauto"] = (l, l, "")
+    e.update(estado_jogos(sis))
+    return e
+
+
+GAMEMODE_INI = "/etc/gamemode.ini"
+JG_AJUDANTE = "/usr/local/bin/otimizador-mint-jogo"
+SHADER_ENV = "/etc/profile.d/otimizador-jogos.sh"
+NTSYNC_MOD = "/etc/modules-load.d/otimizador-ntsync.conf"
+NTSYNC_UDEV = "/etc/udev/rules.d/60-otimizador-ntsync.rules"
+JG_MARCA = "otimizador-mint: jogos na placa dedicada"
+JG_VARS = ("__NV_PRIME_RENDER_OFFLOAD", "DRI_PRIME")
+
+
+def jogosgpu_onde():
+    """Lançadores que o otimizador mandou para a placa dedicada (atalhos e Flatpaks)."""
+    onde = [os.path.basename(f)[:-8] for f in glob.glob(os.path.join(CASA, ".local/share/applications/*.desktop"))
+            if JG_MARCA in ler_arq(f)]
+    for _n, _cmd, fp in LANCADORES:
+        if any(v in ler_arq(os.path.join(CASA, ".local/share/flatpak/overrides", fp)) for v in JG_VARS):
+            onde.append(fp)
+    return onde
+
+
+def estado_jogos(sis):
+    e = {}
+    ini = ler_arq(GAMEMODE_INI)
+    conf = "Gerado pelo Otimizador Mint" in ini
+    placa = sis.get("jg_placa")
+    ok = conf and bool(shutil.which("gamemoded")) and os.path.exists(JG_AJUDANTE)
+    det = f"placa dos jogos: {placa['card']} ({placa['fab']})" if conf and placa else ""
+    dev = re.search(r"^gpu_device=(\d+)", ini, re.M)
+    if conf and placa and placa["fab"] == "AMD" and (not dev or f"card{dev.group(1)}" != placa["card"]):
+        ok, det = False, f"a placa AMD agora é a {placa['card']}: aplique de novo"
+    elif conf and placa and placa["fab"] == "NVIDIA" and not shutil.which("nvidia-settings"):
+        ok, det = False, "falta o nvidia-settings para o modo desempenho da placa: aplique de novo"
+    e["gamemode"] = (ok, conf, det)
+    env = ler_arq(SHADER_ENV)
+    mesa = re.search(r"MESA_SHADER_CACHE_MAX_SIZE=(\d+)G", env)
+    nv = re.search(r"DISK_CACHE_SIZE=(\d+)", env)
+    gbs = int(mesa.group(1)) if mesa else int(nv.group(1)) // 2**30 if nv else 0
+    vale = bool(env) and ("__GL_SHADER_DISK_CACHE_SIZE" in os.environ or "MESA_SHADER_CACHE_MAX_SIZE" in os.environ)
+    e["shadercache"] = (vale, bool(env), f"até {gbs} GB" if env and gbs else "")
+    try:
+        modo = os.stat("/dev/ntsync").st_mode
+    except OSError:
+        modo = 0
+    conf = os.path.exists(NTSYNC_MOD) and os.path.exists(NTSYNC_UDEV)
+    e["ntsync"] = (bool(modo) and modo & 0o006 == 0o006, conf, "/dev/ntsync pronto para os jogos" if modo else "")
+    onde = jogosgpu_onde()
+    e["jogosgpu"] = (bool(onde), bool(onde), ("na dedicada: " + ", ".join(onde)) if onde else "")
     return e
 
 
@@ -1363,7 +1487,8 @@ ARQ_DO_AJUSTE = {
     "animacoes": [os.path.join(CASA, ".local/share/otimizador-mint/animacoes-antes.txt")], "earlyoom": ["/etc/default/earlyoom"],
     "disco": [UDEV_FILE], "tmpram": [TMP_UNIT], "appsram": [APPS_RAM_AUTO], "harpyram": [HARPY_UNIT], "wifi": [WIFI_NM, WIFI_NM_ANTIGO],
     "lazytime": [os.path.join(BACKUPS, "lazytime-pontos")], "dns": [os.path.join(BACKUPS, "dns-conexoes")],
-    "desfragauto": [DESFRAG_TIMER],
+    "desfragauto": [DESFRAG_TIMER], "gamemode": ["/etc/gamemode.ini"],
+    "shadercache": ["/etc/profile.d/otimizador-jogos.sh"], "ntsync": ["/etc/modules-load.d/otimizador-ntsync.conf"],
 }
 
 
@@ -1379,7 +1504,7 @@ def data_ativacao(chave, ativados):
 
 
 VERDE, AMARELO, CINZA = "#6fdc8c", "#f0c060", "#9a9a9a"
-SO_NO_BOOT = {"grub", "tmpram", "cacheram", "nvmeapst", "preempt"}     # só passam a valer depois de reiniciar
+SO_NO_BOOT = {"grub", "tmpram", "cacheram", "nvmeapst", "preempt", "shadercache"}     # só passam a valer depois de reiniciar
 
 
 def espera_boot(chave, estado):
@@ -1762,6 +1887,8 @@ PAGINAS = [
         ("disco", "Disco", "drive-harddisk-symbolic", "Agendador, desfragmentação e TRIM"),
         ("rede", "Rede", "network-wireless-symbolic", "Análise, DNS mais rápido e ajustes de pacotes"),
         ("navegador", "Navegador", "web-browser-symbolic", "Perfil na RAM, extensões e cache"),
+        ("jogos", "Jogos", "applications-games-symbolic",
+         "Frametime estável e o jogo na placa certa, de acordo com o seu hardware"),
         ("inicializacao", "Inicialização", "system-run-symbolic", "Boot, programas e serviços que abrem com o sistema"),
     ]),
     ("Ferramentas", [
@@ -1789,6 +1916,7 @@ PAGINA_DO_AJUSTE = {
     "bootlimpo": "inicializacao", "manutencao": "inicializacao", "initramfs": "inicializacao",
     "hwpboost": "processador", "preempt": "processador", "videogpu": "processador",
     "mglru": "memoria", "memfluida": "memoria", "ksm": "memoria",
+    "gamemode": "jogos", "shadercache": "jogos", "ntsync": "jogos", "jogosgpu": "jogos",
 }
 
 # ajustes que não estão na lista ITENS: (ícone, título, descrição, etiquetas)
@@ -2018,7 +2146,7 @@ class Janela(Gtk.ApplicationWindow):
         construtores = {
             "inicio": self._pagina_inicio, "limpeza": self._pagina_limpeza, "memoria": self._pagina_memoria,
             "processador": self._pagina_processador, "disco": self._pagina_disco, "rede": self._pagina_rede,
-            "navegador": self._pagina_navegador, "inicializacao": self._pagina_inicializacao_completa,
+            "navegador": self._pagina_navegador, "jogos": self._pagina_jogos, "inicializacao": self._pagina_inicializacao_completa,
             "monitor": self._pagina_monitor, "espaco": self._pagina_espaco, "sistema": self._pagina_sistema,
             "programas": self._pagina_programas,
         }
@@ -3971,6 +4099,127 @@ class Janela(Gtk.ApplicationWindow):
         self._descrever_auto()
 
     # ================================================ ABA NAVEGADOR
+    # ================================================ JOGOS
+    def _pagina_jogos(self):
+        conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
+        conteudo.pack_start(rotulo("Seu hardware", "secao"), False, False, 0)
+        self.jg_hw = nova_lista()
+        conteudo.pack_start(self.jg_hw, False, False, 0)
+        self.jg_avisos = nova_lista()
+        self.jg_avisos.set_no_show_all(True)
+        conteudo.pack_start(self.jg_avisos, False, False, 0)
+        self._secao_ajustes(conteudo, "Ajustes para jogos", ["gamemode", "shadercache", "ntsync", "jogosgpu"],
+                            "Nenhum ajuste de sistema multiplica o FPS: o que dá para ganhar é frametime estável "
+                            "(menos travadinhas) e ter certeza de que o jogo roda na placa certa. Cada opção abaixo "
+                            "já vem ajustada para as placas deste PC.")
+        lista = nova_lista()
+        caixa = Gtk.Box(spacing=6)
+        b = classe(Gtk.Button(label="Copiar"), "botao-secundario")
+        b.connect("clicked", lambda *_: self._copiar_texto("gamemoderun %command%", b))
+        caixa.pack_start(b, False, False, 0)
+        lista.add(linha_lista("dialog-information-symbolic", "Ligar o GameMode num jogo da Steam",
+                              "Clique com o botão direito no jogo > Propriedades > Opções de inicialização e cole: "
+                              "gamemoderun %command%. No Lutris e no Heroic há a opção “GameMode” nas "
+                              "configurações do jogo.", caixa)[0])
+        conteudo.pack_start(lista, False, False, 0)
+        conteudo.pack_start(rotulo(
+            "Também ajudam nos jogos, em outras páginas: Memória sem travadinhas e Proteção contra travamento "
+            "(Memória), Resposta com o processador cheio (Processador e energia) e NVMe sem economia de energia "
+            "(Disco). O cache de shaders nunca é apagado pela Limpeza.", "intro", wrap=True), False, False, 0)
+        threading.Thread(target=self._ler_hardware_jogos, daemon=True).start()
+        return pagina_rolavel(conteudo)
+
+    def _copiar_texto(self, texto, botao):
+        Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(texto, -1)
+        botao.set_label("Copiado")
+        GLib.timeout_add_seconds(2, lambda: (botao.set_label("Copiar"), False)[1])
+
+    def _ler_hardware_jogos(self):
+        """Em segundo plano: nomes das placas (lspci) e quem desenha a tela agora (glxinfo)."""
+        nomes = {}
+        for p in self.sis.get("placas", []):
+            linha = sh("lspci", "-s", p["pci"]).strip()
+            nome = linha.split(": ", 1)[1] if ": " in linha else p["fab"]
+            nome = re.sub(r"\s*\(rev \w+\)$", "", nome)
+            m = re.search(r"\[([^\]]+)\][^\[]*$", nome)       # "NVIDIA Corporation GB206 [GeForce RTX 5060]"
+            nomes[p["card"]] = m.group(1) if m else nome
+        render = re.search(r"OpenGL renderer string: (.+)", sh("glxinfo", "-B"))
+        nv = ""
+        if shutil.which("nvidia-smi"):
+            nv = sh("nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader").strip()
+        for p in self.sis.get("placas", []):    # lspci antigo não conhece placas novas ("Device 2d05")
+            if p["fab"] == "NVIDIA" and nv and ("Device" in nomes[p["card"]] or "[" not in nomes[p["card"]]):
+                nomes[p["card"]] = nv.split(", ")[0]
+        GLib.idle_add(self._mostrar_hardware_jogos, nomes, render.group(1).strip() if render else "", nv)
+
+    def _mostrar_hardware_jogos(self, nomes, render, nv):
+        sis = self.sis
+        for lista in (self.jg_hw, self.jg_avisos):
+            for row in lista.get_children():
+                lista.remove(row)
+        cpu = cpu_estado()
+        self.jg_hw.add(linha_lista("utilities-system-monitor-symbolic",
+                                   f"{cpu['modelo'] or 'Processador'} · {cpu['nucleos']} threads",
+                                   f"{gb(sis['mem_total'])} GB de RAM · disco do sistema: {sis.get('tipo_disco', '?')}"
+                                   + (" · notebook" if sis["bateria"] else " · PC de mesa"))[0])
+        placas = sis.get("placas", [])
+        jogo = sis.get("jg_placa")
+        for p in placas:
+            papel = []
+            if jogo and p["card"] == jogo["card"]:
+                papel.append("placa dos jogos")
+            if p["principal"] and len(placas) > 1:
+                papel.append("desenha a área de trabalho")
+            mon = ", ".join(p["monitores"]) if p["monitores"] else "nenhum"
+            drv = p["drv"] + (f" {nv.split(', ')[-1]}" if p["fab"] == "NVIDIA" and nv else "")
+            self.jg_hw.add(linha_lista("video-display-symbolic", nomes.get(p["card"], p["fab"]),
+                                       f"{p['card']} · driver {drv} · monitores ligados nela: {mon}",
+                                       tags=tuple(papel))[0])
+        if render:
+            self.jg_hw.add(linha_lista("preferences-desktop-display-symbolic", "Quem desenha a tela agora", render)[0])
+        avisos = []
+        integradas = [p for p in placas if jogo and p["card"] != jogo["card"]]
+        mon_integrada = [m for p in integradas for m in p["monitores"]]
+        if "llvmpipe" in render.lower():
+            avisos.append(("dialog-warning-symbolic", "A tela está sendo desenhada pelo processador",
+                           "Sem driver de vídeo funcionando (llvmpipe): os jogos ficam muito lentos. Abra o "
+                           "Gerenciador de drivers do Mint e instale o recomendado."))
+        if jogo and jogo["fab"] == "NVIDIA" and jogo["drv"] != "nvidia":
+            avisos.append(("dialog-warning-symbolic", "A NVIDIA está com o driver aberto (nouveau)",
+                           "Para jogar, o driver proprietário é várias vezes mais rápido. Instale pelo Gerenciador "
+                           "de drivers do Mint."))
+        if jogo and mon_integrada and not sis["bateria"]:
+            if jogo["monitores"]:
+                avisos.append(("dialog-information-symbolic",
+                               f"Jogue no monitor ligado na placa de vídeo ({', '.join(jogo['monitores'])})",
+                               f"O monitor da placa-mãe ({', '.join(mon_integrada)}) também é desenhado pela "
+                               f"{jogo['fab']}, mas cada quadro é copiado para a placa integrada antes de aparecer: "
+                               "um pouco mais de atraso e de frametime irregular nele."))
+            else:
+                avisos.append(("dialog-warning-symbolic", "O monitor está ligado na placa-mãe",
+                               f"Ligue o cabo no conector da placa de vídeo ({jogo['fab']}): pela placa-mãe a "
+                               "imagem passa pela integrada e o jogo perde desempenho."))
+        if sis.get("tipo_disco") == "HD":
+            avisos.append(("drive-harddisk-symbolic", "Sistema num HD",
+                           "Jogos instalados num HD travam ao carregar texturas e áreas novas. Se tiver um SSD, "
+                           "instale os jogos nele (a Steam deixa mover em Armazenamento)."))
+        if sis["mem_total"] < 7 * 2**20:
+            avisos.append(("media-flash-symbolic", "Pouca RAM para jogos atuais",
+                           "Feche o navegador antes de jogar: cada aba aberta tira memória do jogo."))
+        if not sis.get("jg_lancadores"):
+            avisos.append(("applications-games-symbolic", "Nenhum lançador de jogos encontrado",
+                           "Steam, Lutris e Heroic não estão instalados. Os ajustes valem para eles e para "
+                           "qualquer jogo aberto com “gamemoderun”."))
+        for icone, titulo, texto in avisos:
+            self.jg_avisos.add(linha_lista(icone, titulo, texto)[0])
+        self.jg_hw.show_all()
+        self.jg_avisos.set_no_show_all(not avisos)
+        if avisos:
+            self.jg_avisos.show_all()
+        else:
+            self.jg_avisos.hide()
+        return False
+
     def _pagina_navegador(self):
         conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
         conteudo.pack_start(rotulo("Seus navegadores", "secao"), False, False, 0)
@@ -4824,8 +5073,8 @@ def comando_corrigir(chave, estados, ativados):
 # o guardião (root) só reaplica o que é do sistema; o que é do usuário o login reaplica sem senha
 GUARDIAO_REAPLICA = {"zram", "zswap", "memoria", "earlyoom", "preload", "disco", "tlp", "cpu", "cpubat", "cpufixo",
                      "wifi", "rede", "redeplus", "dns", "bootlimpo", "manutencao", "hwpboost", "mglru", "memfluida",
-                     "ksm", "trimauto", "desfragauto", "aptrapido", "nvmeapst"}
-USUARIO_REAPLICA = {"animacoes", "videogpu", "firefox", "compositor", "harpyram"}
+                     "ksm", "trimauto", "desfragauto", "aptrapido", "nvmeapst", "gamemode", "ntsync"}
+USUARIO_REAPLICA = {"animacoes", "videogpu", "firefox", "compositor", "harpyram", "jogosgpu"}
 GUARDIAO_ESTADO = "/var/lib/otimizador-mint/guardiao.json"
 GUARDIAO_TIMER = "/etc/systemd/system/otimizador-mint-guardiao.timer"
 

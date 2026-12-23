@@ -1,5 +1,13 @@
 # Novidades do Otimizador Mint
 
+## 1.17
+- Nova página Jogos: mostra o processador, cada placa de vídeo (qual roda os jogos, qual desenha a tela e os monitores ligados em cada uma) e avisa do que atrapalha, como monitor ligado na placa-mãe, driver nouveau, tela desenhada pelo processador, jogos num HD e pouca RAM
+- GameMode sob medida: enquanto o jogo está aberto, processador no máximo, placa NVIDIA em desempenho máximo (PowerMizer) ou AMD no clock máximo, compositor desligado e tela sem apagar; tudo volta quando o jogo fecha. Não mexe na prioridade quando o ananicy está ligado
+- Cache de shaders maior (NVIDIA e Mesa), do tamanho que o espaço livre permite: menos travadas por shader recompilado
+- ntsync carregado no boot para os jogos do Windows (Proton/Wine), em kernels que têm o recurso
+- Notebook com duas placas em que a integrada desenha a tela: Steam, Lutris e Heroic (também em Flatpak) abrem os jogos na dedicada
+- O earlyoom evita fechar a Steam e jogos do Windows quando a memória aperta (vale ao aplicar o anti-travamento de novo)
+
 ## 1.16
 - Nova página "Desinstalar programas": marque um ou vários e remova de uma vez o programa, as dependências que ninguém mais usa, configurações, cache, atalhos, serviços, repositório e registros. Vale para pacotes, Flatpak, Snap, apps da web e programas instalados à mão
 - Uma dependência só sai se nenhum pacote que fica usa ela e nenhum programa de fora do apt (/opt, ~/.local) cita a biblioteca
