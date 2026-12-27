@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.14"
+VERSAO="1.15"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
@@ -1497,12 +1497,12 @@ registrar_item() {   # registrar_item ITEM
         dnsusar) chave=dns; [ "$detalhe" = roteador ] && apagar=dns ;;
         memoria|zram|earlyoom) detalhe=$PERFIL ;;       # lembra com qual perfil foi aplicado
         eth) chave="eth:${detalhe%%:*}"; detalhe=${detalhe#*:} ;;
-        initramfsoff|bootlimpooff|manutencaooff|hwpboostoff|mglruoff|memfluidaoff|ksmoff|preemptoff|videogpuoff|nvmeapstoff|zramoff|zswapoff|guardiaooff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|animacoesoff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|redeplusoff|cpufixooff)
+        initramfsoff|bootlimpooff|manutencaooff|hwpboostoff|mglruoff|memfluidaoff|ksmoff|preemptoff|videogpuoff|nvmeapstoff|zramoff|zswapoff|guardiaooff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|animacoesoff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|harpyramoff|redeplusoff|cpufixooff)
             apagar=${chave%off} ;;
     esac
     {
         grep -v "^${apagar:-$chave}|" "$ATIVADOS" 2>/dev/null
-        [ -z "$apagar" ] && echo "$chave|$(date +%s)|$detalhe"
+        [ -n "$apagar" ] || echo "$chave|$(date +%s)|$detalhe"   # com && o bloco falhava ao desligar e nada era gravado
     } >"$ATIVADOS.tmp" && mv "$ATIVADOS.tmp" "$ATIVADOS"
 }
 esquecer_ajustes() {   # depois do desfazer: mantém só as datas das limpezas
@@ -1751,6 +1751,71 @@ ram_apps_off() {
     [ -f "$APPS_RAM_AUTO" ] || return 0
     titulo "Apps na RAM: desligado"
     run rm -f "$APPS_RAM_AUTO"
+}
+
+# ---- Harpy travado na RAM (serviço do usuário, sem senha) ----
+HARPY_PASTA="$HOME/.local/opt/navegador-leve"
+HARPY_PROG="$LOG_DIR/app/harpy-ram.py"
+HARPY_SERV="otimizador-harpy-ram.service"
+HARPY_UNIT="$HOME/.config/systemd/user/$HARPY_SERV"
+otim_harpyram() {
+    titulo "Harpy sempre na RAM (travado com mlock)"
+    if [ ! -x "$HARPY_PASTA/app/navegador-leve" ]; then
+        falhou "Harpy não encontrado em $HARPY_PASTA (o AppImage solto não serve: instale pelo próprio Harpy)"; return 1
+    fi
+    if [ "$MEM_KB" -le 6000000 ]; then
+        falhou "com ${MEM_GB} GB de RAM, travar o Harpy tiraria memória das abas: não foi ligado"; return 1
+    fi
+    local tam livre limite origem
+    tam=$(du -sm "$HARPY_PASTA/app" | cut -f1)
+    livre=$(( $(awk '/MemAvailable/ {print $2}' /proc/meminfo) / 1024 ))
+    if [ "$livre" -lt $(( tam + 1024 )) ]; then
+        falhou "pouca RAM livre agora ($livre MB; o Harpy ocupa $tam MB): feche alguns programas e tente de novo"; return 1
+    fi
+    limite=$(ulimit -Hl)
+    if [ "$limite" != unlimited ] && [ $(( limite / 1024 )) -lt "$tam" ]; then
+        falhou "o sistema só deixa travar $(( limite / 1024 )) MB e o Harpy precisa de $tam MB"; return 1
+    fi
+    if [ "$SIMULAR" -eq 1 ]; then log "  [simulação] travaria $tam MB de $HARPY_PASTA/app pelo serviço $HARPY_SERV"; return 0; fi
+    origem="$(dirname "$(readlink -f "$0")")/harpy-ram.py"
+    [ -f "$origem" ] || { falhou "não achei o harpy-ram.py ao lado do script"; return 1; }
+    mkdir -p "$(dirname "$HARPY_PROG")" "$(dirname "$HARPY_UNIT")"
+    [ "$origem" -ef "$HARPY_PROG" ] || install -m 755 "$origem" "$HARPY_PROG" || { falhou "gravar $HARPY_PROG"; return 1; }
+    cat >"$HARPY_UNIT" <<EOF
+# Gerado pelo $APP: mantém os arquivos do Harpy travados na RAM
+[Unit]
+Description=Otimizador Mint: Harpy travado na RAM
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/python3 -I "%h/.local/share/otimizador-mint/app/harpy-ram.py" segurar
+Restart=on-failure
+RestartSec=60
+TimeoutStartSec=300
+Nice=10
+
+[Install]
+WantedBy=default.target
+EOF
+    run systemctl --user daemon-reload || return 1
+    run systemctl --user enable "$HARPY_SERV" || return 1
+    log "  lendo o Harpy para a RAM ($tam MB)..."
+    run systemctl --user restart "$HARPY_SERV" || return 1
+    # não confia no serviço: pergunta ao kernel página por página
+    if saida python3 -I "$HARPY_PROG" conferir; then
+        log "  Conferido no kernel: 100% do Harpy está na RAM e não sai de lá. Volta sozinho a cada login."
+        log "  Quando o Harpy se atualizar, a versão nova é travada sozinha em alguns segundos."
+    else
+        falhou "o Harpy não ficou inteiro na RAM (veja a medição acima)"; return 1
+    fi
+}
+otim_harpyramoff() {
+    [ -f "$HARPY_UNIT" ] || return 0
+    titulo "Harpy na RAM: desligado"
+    run systemctl --user disable --now "$HARPY_SERV"
+    run rm -f "$HARPY_UNIT"
+    run systemctl --user daemon-reload
+    log "  a memória volta a ser do sistema; o Harpy continua funcionando normalmente"
 }
 
 # ======================= REDE: pacotes, DNS e placa de rede =======================
@@ -2368,6 +2433,7 @@ reverter() {
     ram_tmp_off
     ram_cache_off
     ram_apps_off
+    otim_harpyramoff
     rede_pacotes_off
     rede_eth_reverter
     root rm -f "$DISPATCHER"
@@ -2409,6 +2475,7 @@ desinstalar() {
             run systemctl --user daemon-reload
         fi
     fi
+    otim_harpyramoff      # o serviço roda de dentro da pasta do app, que vai ser apagada
     otim_guardiaooff
     titulo "Removendo os arquivos do programa"
     local alvos=(
@@ -2464,7 +2531,7 @@ executar() {
     antes=$(espaco_livre_mb)
     log "$APP $VERSAO - $(date) - perfil $PERFIL - simulação=$SIMULAR"
     local precisa_root=0 i
-    for i in $escolhas; do case "$i" in cache|lixeira|navegadores|compositor|compositoroff|animacoes|animacoesoff|psdoff|firefox|firefoxoff|videogpuoff) ;; videogpu) vainfo >/dev/null 2>&1 || precisa_root=1 ;; lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;; psd) dpkg-query -W -f='${Status}' profile-sync-daemon 2>/dev/null | grep -q " installed$" || precisa_root=1 ;; appsram) command -v vmtouch >/dev/null || precisa_root=1 ;; appsramoff) ;; *) precisa_root=1 ;; esac; done
+    for i in $escolhas; do case "$i" in cache|lixeira|navegadores|compositor|compositoroff|animacoes|animacoesoff|psdoff|firefox|firefoxoff|videogpuoff|harpyram|harpyramoff) ;; videogpu) vainfo >/dev/null 2>&1 || precisa_root=1 ;; lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;; psd) dpkg-query -W -f='${Status}' profile-sync-daemon 2>/dev/null | grep -q " installed$" || precisa_root=1 ;; appsram) command -v vmtouch >/dev/null || precisa_root=1 ;; appsramoff) ;; *) precisa_root=1 ;; esac; done
     if [ "$SIMULAR" -eq 0 ] && [ "$precisa_root" -eq 1 ] && [ -z "${SUDO_VIVO:-}" ] && [ "$GUARDIAO" -eq 0 ]; then
         SUDO_VIVO=1
         [ "${SUDO[*]}" = "sudo" ] && echo "Digite sua senha (necessária para mexer no sistema):"
@@ -2567,6 +2634,8 @@ executar() {
             cacheramoff) ram_cache_off ;;
             appsram) ram_apps ;;
             appsramoff) ram_apps_off ;;
+            harpyram) otim_harpyram ;;
+            harpyramoff) otim_harpyramoff ;;
             redeoff) otim_redeoff ;;
             redeplus) rede_pacotes ;;
             redeplusoff) rede_pacotes_off ;;
@@ -2630,6 +2699,8 @@ menu_otimizar() {
     )
     [ $TEM_BATERIA -eq 1 ] && opcoes+=(tlp "TLP - economia de bateria (notebook)" ON)
     ls /sys/block/nvme* >/dev/null 2>&1 && opcoes+=(nvmeapst "NVMe sem economia de energia (APST, vale no boot)" OFF)
+
+    [ -x "$HARPY_PASTA/app/navegador-leve" ] && [ "$MEM_KB" -gt 6000000 ] && opcoes+=(harpyram "Harpy sempre na RAM (travado, abre sem ler o disco)" OFF)
 
     local escolhas
     escolhas=$(whiptail --title "$APP - perfil $PERFIL" --separate-output --checklist \

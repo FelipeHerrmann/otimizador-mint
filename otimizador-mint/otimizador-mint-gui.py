@@ -479,6 +479,32 @@ def navegador_aberto():
     return any(sh("pgrep", "-x", n).strip() for n in ("chrome", "chromium", "firefox", "brave"))
 
 
+HARPY_EXE = os.path.join(CASA, ".local/opt/navegador-leve/app/navegador-leve")
+HARPY_PROG = os.path.join(CASA, ".local/share/otimizador-mint/app/harpy-ram.py")
+HARPY_UNIT = os.path.join(CASA, ".config/systemd/user/otimizador-harpy-ram.service")
+
+
+def harpy_instalado():
+    return os.access(HARPY_EXE, os.X_OK)
+
+
+def harpy_ram_estado():
+    """(100% na RAM e travado?, ligado?, detalhe) medido no kernel pelo harpy-ram.py."""
+    if not os.path.exists(HARPY_UNIT):
+        return False, False, ""
+    try:
+        d = json.loads(sh("python3", "-I", HARPY_PROG, "conferir", "--json"))
+    except ValueError:
+        return False, True, "não consegui medir"
+    if not d["instalado"]:
+        return False, True, "o Harpy não está mais instalado: pode desligar"
+    det = f"{humano(d['travado'])} de {humano(d['tamanho'])} travados na RAM"
+    if d["abertos"]:
+        det += " · o Harpy aberto está usando" if d["usando"] == d["abertos"] else \
+            " · o Harpy aberto ainda é o de antes da atualização: feche e abra de novo"
+    return d["ok"], True, det
+
+
 # ================================================================ chaveiro (senhas salvas)
 CHAVEIROS = os.path.join(CASA, ".local/share/keyrings")
 
@@ -624,6 +650,10 @@ ITENS = [
      "Um guardião confere no boot e a cada 20 minutos e reaplica sozinho, sem pedir senha, o que parou de valer "
      "(depois de uma atualização do sistema, por exemplo). Os ajustes do seu usuário são reaplicados no login",
      lambda p, s: True, SEMPRE),
+    ("harpyram", "desempenho", "media-flash-symbolic", "Harpy sempre na RAM",
+     "Trava o programa inteiro (cerca de 280 MB) na memória: o sistema não pode tirar, então ele abre sem ler o "
+     "disco. Continua se atualizando sozinho. Histórico, senhas e logins seguem salvos no disco",
+     lambda p, s: False, lambda s: harpy_instalado() and s["mem_total"] > 6000000),
     ("apps", "desempenho", "utilities-system-monitor-symbolic", "Ferramentas extras",
      "Instala o btop (monitor) e o BleachBit (limpeza)", lambda p, s: False, SEMPRE),
 ]
@@ -637,6 +667,7 @@ NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinst
               "tmpram": "/tmp na RAM", "tmpramoff": "/tmp de volta ao disco",
               "cacheram": "Cache dos programas na RAM", "cacheramoff": "Cache dos programas de volta ao disco",
               "appsram": "Apps pré-carregados na RAM", "appsramoff": "Desligando os apps na RAM",
+              "harpyramoff": "Harpy na RAM: desligado",
               "redeplus": "Ajustes de pacotes TCP", "redeplusoff": "Pacotes TCP de volta ao padrão",
               "redeoff": "BBR desligado", "cpufixooff": "Processador: modo fixo desligado", "servicos": "Aplicando mudanças nos serviços",
               "psd": "Levando o perfil do navegador para a RAM", "psdoff": "Devolvendo o perfil para o disco",
@@ -649,7 +680,7 @@ REINICIO = {"grub": "vale no próximo boot", "preempt": "vale no próximo boot",
             "initramfs": "vale no próximo boot", "tmpram": "vale no próximo boot", "cacheram": "vale no próximo boot",
             "nvmeapst": "vale no próximo boot"}
 SEM_SENHA = {"cache", "lixeira", "navegadores", "compositor", "psdoff", "firefox", "firefoxoff", "appsramoff",
-             "videogpu", "videogpuoff", "compositoroff", "animacoes", "animacoesoff"}
+             "harpyram", "harpyramoff", "videogpu", "videogpuoff", "compositoroff", "animacoes", "animacoesoff"}
 
 
 def descricao(iid, perfil, sis):
@@ -1311,6 +1342,7 @@ def estado_ajustes(perfil, sis):
     cache_agora = tipo_montagem(os.path.join(CASA, ".cache")) == "tmpfs"
     e["cacheram"] = (cache_agora, bool(cu) and os.path.exists(cu), "~/.cache em tmpfs" if cache_agora else "")
     e["appsram"] = (os.path.exists(APPS_RAM_AUTO),) * 2 + ("",)
+    e["harpyram"] = harpy_ram_estado()
     freq, _ult = desfrag_auto()
     e["desfragauto"] = (bool(freq), bool(freq), {"weekly": "toda semana", "monthly": "todo mês"}.get(freq, ""))
     a, l = servico("fstrim.timer")
@@ -1324,7 +1356,7 @@ ARQ_DO_AJUSTE = {
     "cpu": [CPU_TLP, CPU_SERV], "cpubat": [CPU_BAT], "cpufixo": [CPU_FIXO_TLP, CPU_FIXO_SERV],
     "zram": ["/etc/default/zramswap"], "zswap": [ZSWAP_GRUB],
     "animacoes": [os.path.join(CASA, ".local/share/otimizador-mint/animacoes-antes.txt")], "earlyoom": ["/etc/default/earlyoom"],
-    "disco": [UDEV_FILE], "tmpram": [TMP_UNIT], "appsram": [APPS_RAM_AUTO], "wifi": [WIFI_NM, WIFI_NM_ANTIGO],
+    "disco": [UDEV_FILE], "tmpram": [TMP_UNIT], "appsram": [APPS_RAM_AUTO], "harpyram": [HARPY_UNIT], "wifi": [WIFI_NM, WIFI_NM_ANTIGO],
     "lazytime": [os.path.join(BACKUPS, "lazytime-pontos")], "dns": [os.path.join(BACKUPS, "dns-conexoes")],
     "desfragauto": [DESFRAG_TIMER],
 }
@@ -1745,7 +1777,7 @@ PAGINA_DO_AJUSTE = {
     "compositor": "processador", "animacoes": "processador",
     "disco": "disco", "lazytime": "disco", "nvmeapst": "disco", "desfragauto": "disco", "trimauto": "disco",
     "rede": "rede", "redeplus": "rede", "wifi": "rede", "dns": "rede",
-    "psd": "navegador", "firefox": "navegador",
+    "psd": "navegador", "firefox": "navegador", "harpyram": "navegador",
     "grub": "inicializacao", "aptrapido": "sistema", "guardiao": "sistema", "apps": "sistema",
     "bootlimpo": "inicializacao", "manutencao": "inicializacao", "initramfs": "inicializacao",
     "hwpboost": "processador", "preempt": "processador", "videogpu": "processador",
@@ -2272,6 +2304,10 @@ class Janela(Gtk.ApplicationWindow):
             if n:
                 partes.append(f"perfil do navegador {humano(n)}")
                 soma += n
+        if est.get("harpyram", (0, 0, ""))[1]:
+            n = tamanho_dir(os.path.dirname(HARPY_EXE))
+            partes.append(f"Harpy {humano(n)}")
+            soma += n
         if apps_sel:
             partes.append(f"apps {humano(apps_sel)}")
             soma += apps_sel
@@ -3683,6 +3719,8 @@ class Janela(Gtk.ApplicationWindow):
                                                "Apaga só o cache sem uso há 30+ dias e compacta histórico e "
                                                "favoritos. Feche o navegador antes, senão ele é pulado.", b)
         ajustes.add(row)
+        if any(i[0] == "harpyram" and i[6](self.sis) for i in ITENS):
+            ajustes.add(self._linha_ajuste("harpyram"))
         conteudo.pack_start(ajustes, False, False, 0)
         self.nav_psd.connect("notify::active", self._alternar_psd)
         self.nav_ff.connect("notify::active", self._alternar_ff)
@@ -4506,7 +4544,7 @@ def comando_corrigir(chave, estados, ativados):
 GUARDIAO_REAPLICA = {"zram", "zswap", "memoria", "earlyoom", "preload", "disco", "tlp", "cpu", "cpubat", "cpufixo",
                      "wifi", "rede", "redeplus", "dns", "bootlimpo", "manutencao", "hwpboost", "mglru", "memfluida",
                      "ksm", "trimauto", "desfragauto", "aptrapido", "nvmeapst"}
-USUARIO_REAPLICA = {"animacoes", "videogpu", "firefox", "compositor"}
+USUARIO_REAPLICA = {"animacoes", "videogpu", "firefox", "compositor", "harpyram"}
 GUARDIAO_ESTADO = "/var/lib/otimizador-mint/guardiao.json"
 GUARDIAO_TIMER = "/etc/systemd/system/otimizador-mint-guardiao.timer"
 

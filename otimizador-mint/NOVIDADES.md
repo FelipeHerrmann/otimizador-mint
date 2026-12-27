@@ -1,5 +1,11 @@
 # Novidades do Otimizador Mint
 
+## 1.15
+- Nova opção "Harpy sempre na RAM" (página Navegador, só aparece com o Harpy instalado e mais de 6 GB de RAM): trava o programa inteiro na memória, então o sistema não pode tirar e ele abre sem ler o disco. Não pede senha
+- O status é medido no kernel, página por página: mostra quanto está travado e se o Harpy aberto está usando
+- A atualização automática do Harpy continua funcionando, e a versão nova é travada sozinha
+- Corrigido: ao desligar um ajuste, ele continuava no registro de ajustes ligados
+
 ## 1.14
 - Guardião: confere no boot e a cada 20 minutos e reaplica sozinho, sem pedir senha, o que parou de valer (por exemplo depois de uma atualização do sistema ou de uma versão nova do app). É instalado na primeira vez que você aplica algo com senha e pode ser desligado em Manutenção
 - No login, o que é do seu usuário (sem animações, vídeo pela GPU, Firefox, compositor) é reaplicado sozinho; a notificação só aparece se algo não puder ser reaplicado

@@ -127,6 +127,10 @@ Tudo foi conferido para funcionar ligado ao mesmo tempo, sem um ajuste desfazer 
     (desempenho, equilibrado, economia) que valem na hora, e "manter ao reiniciar" (via TLP ou serviço).
   - Pastas na RAM: /tmp (tmp.mount) e ~/.cache (unidade .mount do systemd, sem mexer no fstab). Valem no próximo boot.
   - Apps na RAM: escolha os apps; o vmtouch lê os arquivos deles para a RAM 45 s depois do login.
+- **Harpy sempre na RAM** (página Navegador): um serviço do usuário (`otimizador-harpy-ram.service`) trava os arquivos
+  do programa com `mlock`, cerca de 280 MB. Diferente de "Apps na RAM", o sistema não pode liberar essa memória.
+  Precisa do Harpy instalado em `~/.local/opt/navegador-leve` e de mais de 6 GB de RAM. O perfil (histórico, senhas,
+  logins) fica no disco. Para conferir: `~/.local/share/otimizador-mint/app/harpy-ram.py conferir`
 - **Rede**: placas (sinal, banda e taxa do Wi-Fi; velocidade, duplex e negociação do cabo), análise de
   latência/variação/perda até o roteador e a internet, MTU do caminho, teste de 5 DNS + o do roteador
   (com botão "Usar"), teste de velocidade (speed.cloudflare.com, ~30 MB), BBR, ajustes de pacotes TCP
