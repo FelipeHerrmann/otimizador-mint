@@ -17,14 +17,15 @@ Limpa o lixo e deixa o **Linux Mint 22.x XFCE** mais rápido, com segurança e b
 - **CPU e RAM:** modo do processador (governor, EPP e turbo) na hora ou fixo; /tmp, cache e apps direto na RAM.
 - **Jogos:** detecta as placas de vídeo e ajusta para elas o GameMode (processador e placa no máximo só durante o
   jogo), um cache de shaders maior, o ntsync para o Proton e, em notebook com duas placas, os jogos na dedicada.
-- **Saúde dos discos:** para HD, SSD e NVMe: vida útil, temperatura, erros e cada indicador do SMART explicado,
-  quanto o SSD ainda deve durar, autoteste do disco, teste de velocidade e aviso no login quando surge um problema.
+- **Saúde dos componentes:** processador, placa de vídeo, memória RAM, placa-mãe, bateria e discos, com temperatura
+  ao vivo, erros de hardware, cada pente de RAM e o canal, teste de carga do processador, teste completo da memória,
+  SMART explicado, autoteste e velocidade do disco e aviso no login quando surge um problema.
 - **Central de rede:** latência, perda, MTU, DNS mais rápido, teste de velocidade, pacotes TCP e duplex da placa.
 - **Status real:** cada ajuste mostra se está ativo agora e desde quando, e é conferido depois de aplicar.
 - **Permanente:** tudo continua depois de reiniciar, até você desligar. O DNS vale em redes novas, e 1 minuto
   depois do login o app confere os ajustes e avisa se algum parou de valer.
 - **Interface organizada:** menu lateral com 14 páginas (Início, Limpeza, Memória, Processador e energia, Disco,
-  Rede, Navegador, Jogos, Inicialização, Desinstalar programas, Saúde dos discos, Monitor, Espaço em disco e Manutenção). Os interruptores mostram o estado real;
+  Rede, Navegador, Jogos, Inicialização, Desinstalar programas, Saúde dos componentes, Monitor, Espaço em disco e Manutenção). Os interruptores mostram o estado real;
   mudar marca para aplicar, e a barra “Aplicar” faz tudo de uma vez.
 - **Desfazer:** backups em `/var/backups/otimizador-mint` e modo `--simular`, que mostra o que seria feito sem mudar nada.
 - **Desinstalar com um clique:** na aba Sistema. Você escolhe se as otimizações ficam ou são desfeitas.

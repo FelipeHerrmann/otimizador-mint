@@ -1,5 +1,16 @@
 # Novidades do Otimizador Mint
 
+## 1.20
+- A página "Saúde dos discos" virou "Saúde dos componentes": além dos discos, um cartão para o processador, cada placa de vídeo, a memória RAM, a placa-mãe e a bateria (em notebook), com situação geral e os números principais atualizando a cada 2 segundos
+- Processador: temperatura com o limite em que ele freia, uso, clock, núcleos e cache, turbo, controle de frequência, erros de hardware (Machine Check) e avisos de calor dos últimos 30 dias
+- Teste de carga do processador (1 minuto, todos os núcleos a 100 %): temperatura máxima, clock com carga e se ele freou por calor ou energia
+- Placa de vídeo (NVIDIA, AMD e Intel, dedicada e integrada): temperatura, uso e memória de vídeo, clock, energia e ventoinha. Na NVIDIA também o tempo que freou por calor ou por falta de energia da fonte, a conexão PCIe, o tempo de uso total e os erros do driver (Xid)
+- Memória RAM: cada pente (slot, canal, tamanho, tipo, velocidade, fabricante e modelo), aviso de canal único ou pentes no mesmo canal, memória abaixo da velocidade (XMP/DOCP/EXPO), quanto a placa aceita, erros de memória e programas fechados por falta de RAM
+- Teste completo da memória: instala o memtest86+ no menu de boot e explica como rodar
+- Placa-mãe: modelo, idade do BIOS, sensores de temperatura, ventoinhas e tensões (quando a placa informa) e erros no barramento PCIe
+- Bateria: saúde (capacidade de agora contra a de nova), carga, ciclos e limite de carga
+- O aviso do login agora também avisa de erros de hardware do processador, da placa de vídeo e da memória e de bateria gasta
+
 ## 1.19
 - Nova página "Saúde dos discos" (Ferramentas), para HD, SSD SATA e NVMe, com um cartão por disco: situação geral (saudável, atenção ou crítico) com nota de 0 a 100, vida útil, temperatura com os limites do próprio disco, quanto já gravou e leu, e tempo ligado
 - Tudo o que o disco informa, explicado em português: desgaste, blocos de reserva, avisos críticos do SSD, erros de dados, setores trocados, instáveis e ilegíveis do HD, erros de cabo SATA, desligamentos inesperados, tempo acima da temperatura, conexão PCIe ou SATA (avisa quando a placa-mãe limita o SSD), partições (cheias, com erros no ext4 ou travadas só para leitura) e erros do disco no registro do sistema nos últimos 30 dias

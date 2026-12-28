@@ -40,8 +40,28 @@ Iguais em todos: limpeza do APT/Flatpak/caches/temporários, agendador de disco,
   horas ligado, temperatura e setores ruins do HD. Sem senha, pelo UDisks.
 - Para o SSD durar mais: lazytime, /tmp e cache na RAM e logs limitados reduzem as gravações.
 
-## Saúde dos discos (versão 1.19)
-Página **Ferramentas → Saúde dos discos**, sem senha (SMART pelo UDisks, o mesmo do app Discos):
+## Saúde dos componentes (versão 1.20)
+Página **Ferramentas → Saúde dos componentes**, sem senha. Um cartão por componente, com a situação geral e os números
+principais atualizando a cada 2 segundos enquanto a página está aberta:
+- **Processador:** temperatura (com o limite em que ele freia), uso, clock, núcleos, turbo, controle de frequência, erros
+  de hardware (Machine Check) e avisos de calor dos últimos 30 dias. **Teste de carga (1 minuto):** todos os núcleos a
+  100 %, mostra a temperatura máxima, o clock com carga e se ele freou.
+- **Placa de vídeo** (cada uma, dedicada ou integrada): temperatura, uso e memória de vídeo, clock, energia e ventoinha.
+  NVIDIA (pelo nvidia-smi): tempo freando por calor ou por falta de energia da fonte, conexão PCIe, tempo de uso total e
+  erros Xid. AMD e Intel: erros do driver.
+- **Memória RAM:** cada pente pelo DMI (slot, canal, tamanho, tipo, velocidade, fabricante e modelo), canal único ou
+  pentes no mesmo canal, velocidade abaixo do que o pente aceita (XMP/DOCP/EXPO), quanto a placa aceita, erros de
+  memória, programas fechados por falta de RAM e pressão de memória. **Teste completo da memória:** instala o
+  memtest86+ (pede senha) e explica como abrir pelo menu de boot.
+- **Placa-mãe:** modelo, idade do BIOS, sensores de temperatura, ventoinhas e tensões (quando o chip da placa tem driver
+  no Linux) e erros no barramento PCIe.
+- **Bateria** (notebook): saúde, carga, ciclos e limite de carga.
+- No login, a notificação também avisa de erros novos do processador, da placa de vídeo e da memória e de bateria gasta.
+- Pelo terminal: `python3 ~/.local/share/otimizador-mint/app/saude_componentes.py`. O último teste de carga fica em
+  `~/.local/share/otimizador-mint/saude-componentes.json`.
+
+### Discos
+Na mesma página, sem senha (SMART pelo UDisks, o mesmo do app Discos):
 - Um cartão por disco com a situação geral e nota de 0 a 100, vida útil, temperatura (com os limites do próprio disco),
   total gravado e lido e tempo ligado.
 - "Tudo o que o disco informa, explicado": cada indicador do SMART em português, com o que é normal. NVMe: desgaste,
@@ -126,7 +146,7 @@ Tudo foi conferido para funcionar ligado ao mesmo tempo, sem um ajuste desfazer 
 
 ## Como a janela funciona (versão 1.4)
 - **Menu lateral** com 14 páginas, em 4 grupos: Visão geral (Início), Otimizar (Limpeza, Memória, Processador e
-  energia, Disco, Rede, Navegador, Jogos, Inicialização), Ferramentas (Desinstalar programas, Saúde dos discos, Monitor, Espaço em disco) e Sistema (Manutenção).
+  energia, Disco, Rede, Navegador, Jogos, Inicialização), Ferramentas (Desinstalar programas, Saúde dos componentes, Monitor, Espaço em disco) e Sistema (Manutenção).
   Um número amarelo no menu indica ajustes que precisam de atenção naquela página.
 - **Início**: cartões de memória/disco/lixo/boot, a otimização recomendada (só liga o que ainda falta) e
   "Seus ajustes", com o botão **Corrigir** para o que estiver ligado mas sem efeito.

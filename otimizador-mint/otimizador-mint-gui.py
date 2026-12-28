@@ -1913,8 +1913,8 @@ PAGINAS = [
     ("Ferramentas", [
         ("programas", "Desinstalar programas", "edit-delete-symbolic",
          "Remove o programa e tudo que ele deixou, sem mexer no que os outros usam"),
-        ("saude", "Saúde dos discos", "drive-harddisk-symbolic",
-         "Vida útil, temperatura, erros, autoteste e velocidade de cada HD, SSD e NVMe"),
+        ("saude", "Saúde dos componentes", "computer-symbolic",
+         "Processador, placa de vídeo, memória, placa-mãe, bateria e discos: temperatura, erros e testes"),
         ("monitor", "Monitor", "utilities-system-monitor-symbolic", "CPU, RAM, temperatura e disco ao vivo"),
         ("espaco", "Espaço em disco", "folder-symbolic", "O que está ocupando o disco"),
     ]),
@@ -3582,8 +3582,9 @@ class Janela(Gtk.ApplicationWindow):
         conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=22, margin_top=14)
         topo = Gtk.Box(spacing=10)
         topo.pack_start(rotulo(
-            "Lido do SMART, o relatório que o próprio disco faz de si mesmo, e do registro do sistema. Nada aqui "
-            "precisa de senha, só o autoteste do disco.", "intro", wrap=True, chars=70), True, True, 0)
+            "Processador, placa de vídeo, memória, placa-mãe, bateria e discos, lidos dos sensores e do registro do "
+            "sistema. Os números de cima atualizam a cada 2 segundos. Nada aqui pede senha, só o autoteste do disco "
+            "e o teste completo da memória.", "intro", wrap=True, chars=70), True, True, 0)
         self.sd_quando = rotulo("", "status")
         topo.pack_end(self.sd_quando, False, False, 0)
         b = Gtk.Button.new_from_icon_name("view-refresh-symbolic", Gtk.IconSize.BUTTON)
@@ -3592,73 +3593,394 @@ class Janela(Gtk.ApplicationWindow):
         b.set_valign(Gtk.Align.CENTER)
         topo.pack_end(b, False, False, 0)
         conteudo.pack_start(topo, False, False, 0)
+        self.sc_resumo = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, column_spacing=10, row_spacing=10,
+                                     max_children_per_line=4, homogeneous=False)
+        conteudo.pack_start(self.sc_resumo, False, False, 0)
+        self.sc_caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        self.sc_caixa.pack_start(rotulo("Lendo os componentes…", "intro"), False, False, 0)
+        conteudo.pack_start(self.sc_caixa, False, False, 0)
+        self.sd_titulo = rotulo("Discos", "secao")
+        conteudo.pack_start(self.sd_titulo, False, False, 0)
         self.sd_caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
         self.sd_caixa.pack_start(rotulo("Lendo os discos…", "intro"), False, False, 0)
         conteudo.pack_start(self.sd_caixa, False, False, 0)
-        conteudo.pack_start(rotulo("Como fazer os discos durarem mais", "secao"), False, False, 0)
+        conteudo.pack_start(rotulo("Como fazer o PC durar mais", "secao"), False, False, 0)
         self.sd_dicas = nova_lista()
         conteudo.pack_start(self.sd_dicas, False, False, 0)
         self.sd_lido = 0
         self.sd_w = {}
         self.sd_ocupado = set()
+        self.sc_comps = []
+        self.sc_w = {}
+        self.sc_vivo = False
+        GLib.timeout_add_seconds(2, self._sc_tick)
         return pagina_rolavel(conteudo)
 
     def _ler_saude_completa(self, forcar=False):
         if not forcar and time.time() - self.sd_lido < 60:
             return
-        if getattr(self, "sd_lendo", False) or self.sd_ocupado:
+        if getattr(self, "sd_lendo", False) or self.sd_ocupado or any(w.get("ocupado") for w in self.sc_w.values()):
             return
         self.sd_lendo = True
         self.sd_quando.set_text("lendo…")
 
         def trabalho():
             try:
+                import saude_componentes
+                comps, erro_c = saude_componentes.ler(), ""
+            except Exception as e:     # noqa: BLE001 - mostra na página em vez de derrubar a janela
+                comps, erro_c = [], str(e)
+            try:
                 import saude_discos
                 discos = saude_discos.ler()
                 saude_discos.registrar(discos)
                 extra = {d["id"]: (saude_discos.estimativa(d), saude_discos.ultimo_teste_velocidade(d)) for d in discos}
                 erro = ""
-            except Exception as e:     # noqa: BLE001 - mostra na página em vez de derrubar a janela
+            except Exception as e:     # noqa: BLE001
                 discos, extra, erro = [], {}, str(e)
-            GLib.idle_add(self._mostrar_saude_completa, discos, extra, erro)
+            GLib.idle_add(self._mostrar_saude_completa, comps, erro_c, discos, extra, erro)
         threading.Thread(target=trabalho, daemon=True).start()
 
-    def _mostrar_saude_completa(self, discos, extra, erro):
+    def _mostrar_saude_completa(self, comps, erro_c, discos, extra, erro):
         import saude_discos
         self.sd_lendo = False
         self.sd_lido = time.time()
         self.sd_quando.set_text("lido às " + time.strftime("%H:%M"))
+        # ---- resumo: uma pílula por componente
+        for w in self.sc_resumo.get_children():
+            self.sc_resumo.remove(w)
+        for c in comps:
+            self.sc_resumo.add(self._pilula(self._sc_icone(c["tipo"]), c["titulo"], c["nivel"], saude_discos))
+        for d in discos:
+            self.sc_resumo.add(self._pilula("drive-harddisk-symbolic", d["modelo"], d["nivel"], saude_discos))
+        self.sc_resumo.show_all()
+        # ---- componentes
+        for w in self.sc_caixa.get_children():
+            self.sc_caixa.remove(w)
+        self.sc_w = {}
+        self.sc_comps = comps
+        if erro_c or not comps:
+            self.sc_caixa.pack_start(rotulo(f"Não deu para ler os componentes: {erro_c}" if erro_c else
+                                            "Nenhum componente encontrado.", "intro", wrap=True), False, False, 0)
+        for c in comps:
+            self.sc_caixa.pack_start(self._cartao_comp(c, saude_discos), False, False, 0)
+        self.sc_caixa.show_all()
+        for w in self.sc_w.values():
+            w["progresso"].set_reveal_child(False)
+        # ---- discos
         for w in self.sd_caixa.get_children():
             self.sd_caixa.remove(w)
         self.sd_w = {}
         if erro or not discos:
             self.sd_caixa.pack_start(rotulo(f"Não deu para ler os discos: {erro}" if erro else
                                             "Nenhum disco encontrado.", "intro", wrap=True), False, False, 0)
-        if len(discos) > 1:
-            resumo = Gtk.Box(spacing=12)
-            for d in discos:
-                resumo.pack_start(self._pilula_disco(d, saude_discos), False, False, 0)
-            self.sd_caixa.pack_start(resumo, False, False, 0)
         for d in discos:
             est, vel = extra.get(d["id"], (None, None))
             self.sd_caixa.pack_start(self._cartao_disco(d, est, vel, saude_discos), False, False, 0)
         self.sd_caixa.show_all()
         for w in self.sd_w.values():
             w["progresso"].set_reveal_child(False)
-        self._dicas_discos(discos)
+        self._dicas_discos(discos, comps)
         # autoteste que já estava rodando (aberto por outra vez ou pelo app Discos)
         for d in discos:
             if d["teste_status"] == "inprogress":
                 self._acompanhar_teste(d)
         return False
 
-    def _pilula_disco(self, d, sd):
+    SC_ICONES = {"cpu": ("cpu-symbolic", "power-profile-performance-symbolic", "applications-system-symbolic"),
+                 "gpu": ("video-card-symbolic", "video-display-symbolic"),
+                 "ram": ("memory-symbolic", "media-flash-symbolic"),
+                 "placa": ("computer-symbolic",),
+                 "bateria": ("battery-good-symbolic", "battery-symbolic")}
+
+    def _sc_icone(self, tipo):
+        tema = Gtk.IconTheme.get_default()
+        opcoes = self.SC_ICONES.get(tipo, ("computer-symbolic",))
+        return next((i for i in opcoes if tema.has_icon(i)), opcoes[-1])
+
+    def _pilula(self, icone, titulo, nivel, sd):
         c = classe(Gtk.Box(spacing=8), "metrica")
-        img = classe(Gtk.Image.new_from_icon_name(self.SD_ICONE_NIVEL[d["nivel"]], Gtk.IconSize.MENU), f"cor-{d['nivel']}")
-        c.pack_start(img, False, False, 0)
-        c.pack_start(rotulo(f"{d['modelo']}", "linha-titulo"), False, False, 0)
-        c.pack_start(rotulo(sd.NOME_NIVEL[d["nivel"]], "linha-sub"), False, False, 0)
+        c.pack_start(classe(Gtk.Image.new_from_icon_name(icone, Gtk.IconSize.MENU), f"cor-{nivel}"), False, False, 0)
+        t = rotulo(titulo, "linha-titulo")
+        t.set_ellipsize(3)
+        t.set_max_width_chars(26)
+        c.pack_start(t, False, False, 0)
+        c.pack_start(rotulo(sd.NOME_NIVEL[nivel], "linha-sub"), False, False, 0)
         return c
+
+    def _pilula_disco(self, d, sd):
+        return self._pilula("drive-harddisk-symbolic", d["modelo"], d["nivel"], sd)
+
+    def _sc_grade(self, grade, metricas):
+        for w in grade.get_children():
+            grade.remove(w)
+        for i, m in enumerate(metricas[:4]):
+            grade.attach(self._metrica(m["titulo"], m["valor"], m["sub"], m["frac"], m["nivel"]), i, 0, 1, 1)
+        grade.show_all()
+
+    def _cartao_comp(self, c, sd):
+        nivel = c["nivel"]
+        caixa = classe(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14), "cartao", f"borda-{nivel}")
+        topo = Gtk.Box(spacing=14)
+        img = classe(Gtk.Image.new_from_icon_name(self._sc_icone(c["tipo"]), Gtk.IconSize.DIALOG), f"cor-{nivel}")
+        topo.pack_start(img, False, False, 0)
+        textos = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        textos.pack_start(rotulo(c["titulo"], "linha-titulo-grande"), False, False, 0)
+        textos.pack_start(rotulo(c["sub"], "cartao-sub", wrap=True), False, False, 0)
+        if c.get("ident"):
+            textos.pack_start(rotulo(c["ident"], "status", wrap=True), False, False, 0)
+        topo.pack_start(textos, True, True, 0)
+        estado = classe(rotulo(sd.NOME_NIVEL[nivel], "estado", f"estado-{nivel}", xalign=0.5), "estado")
+        estado.set_valign(Gtk.Align.CENTER)
+        topo.pack_end(estado, False, False, 0)
+        caixa.pack_start(topo, False, False, 0)
+        caixa.pack_start(rotulo(c["resumo"], "intro", wrap=True), False, False, 0)
+        w = {"comp": c, "ocupado": False}
+        w["grade"] = Gtk.Grid(column_spacing=12, row_spacing=12, column_homogeneous=True)
+        self._sc_grade(w["grade"], c["metricas"])
+        caixa.pack_start(w["grade"], False, False, 0)
+        for icone, titulo, texto in c.get("faixas", []):
+            caixa.pack_start(self._faixa(icone, titulo, texto), False, False, 0)
+
+        # ---- testes
+        botoes = []
+        if c["tipo"] == "cpu":
+            b = Gtk.Button(label="Teste de carga (1 minuto)")
+            b.set_tooltip_text("Põe todos os núcleos a 100 % por 1 minuto e mede a temperatura e o clock. Mostra se o "
+                               "cooler dá conta e se o processador freia. O PC fica mais lento durante o teste.")
+            b.connect("clicked", lambda *_: self._sc_teste_cpu(c["id"]))
+            botoes.append(b)
+        if c["tipo"] == "ram":
+            b = Gtk.Button(label="Teste completo da memória")
+            b.set_tooltip_text("O memtest86+ testa cada pedaço da RAM antes do sistema abrir, no próximo boot. É o "
+                               "jeito certo de achar um pente com defeito. Leva de 20 minutos a 1 hora.")
+            b.connect("clicked", lambda *_: self._sc_memtest(c["id"]))
+            botoes.append(b)
+        w["botoes"] = botoes
+        if botoes:
+            linha = Gtk.Box(spacing=8)
+            for b in botoes:
+                linha.pack_start(b, False, False, 0)
+            w["status"] = rotulo("", "status", xalign=1, wrap=True, chars=40)
+            w["status"].set_valign(Gtk.Align.CENTER)
+            linha.pack_end(w["status"], False, False, 0)
+            caixa.pack_start(linha, False, False, 0)
+        w["progresso"] = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
+        w["resultado"] = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        if botoes:       # só quem tem teste ganha a área de progresso e de resultado (senão sobra espaço vazio)
+            caixa.pack_start(w["progresso"], False, False, 0)
+            caixa.pack_start(w["resultado"], False, False, 0)
+        pc = Gtk.Box(spacing=10)
+        cp = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        w["p_texto"] = rotulo("", "linha-sub")
+        w["p_barra"] = Gtk.ProgressBar()
+        cp.pack_start(w["p_texto"], False, False, 0)
+        cp.pack_start(w["p_barra"], False, False, 0)
+        pc.pack_start(cp, True, True, 0)
+        w["b_cancelar"] = Gtk.Button(label="Parar")
+        w["b_cancelar"].set_valign(Gtk.Align.CENTER)
+        w["b_cancelar"].connect("clicked", lambda *_: w.update(parar=True))
+        pc.pack_end(w["b_cancelar"], False, False, 0)
+        w["progresso"].add(pc)
+        self.sc_w[c["id"]] = w
+        if c["tipo"] == "cpu":
+            import saude_componentes
+            r = saude_componentes.ultimo_teste_cpu()
+            if r:
+                self._sc_mostrar_teste(c["id"], r)
+
+        exp = Gtk.Expander(label="Tudo o que o componente informa, explicado")
+        lista = nova_lista()
+        lista.set_margin_top(8)
+        for i in c["itens"]:
+            lista.add(self._linha_saude(i))
+        exp.add(lista)
+        caixa.pack_start(exp, False, False, 0)
+        if c.get("erros"):
+            exp2 = Gtk.Expander(label=f"Mensagens de erro do sistema sobre este componente ({len(c['erros'])})")
+            txt = rotulo("\n".join(c["erros"][-15:]), "terminal", wrap=True)
+            txt.set_selectable(True)
+            txt.set_margin_top(6)
+            exp2.add(txt)
+            caixa.pack_start(exp2, False, False, 0)
+        return caixa
+
+    # ---- números ao vivo (a cada 2 s, só com a página aberta)
+    def _sc_tick(self):
+        if self.abas.get_visible_child_name() != "saude" or not self.sc_comps or self.sc_vivo \
+                or not self.is_active():
+            return True
+        self.sc_vivo = True
+        comps = list(self.sc_comps)
+
+        def trabalho():
+            try:
+                import saude_componentes
+                r = saude_componentes.ao_vivo(comps)
+            except Exception:          # noqa: BLE001 - tenta de novo no próximo tique
+                r = {}
+            GLib.idle_add(self._sc_vivo_pronto, r)
+        threading.Thread(target=trabalho, daemon=True).start()
+        return True
+
+    def _sc_vivo_pronto(self, r):
+        self.sc_vivo = False
+        for ident, metricas in r.items():
+            w = self.sc_w.get(ident)
+            if w and metricas:
+                self._sc_grade(w["grade"], metricas)
+        return False
+
+    # ---- teste de carga do processador
+    def _sc_teste_cpu(self, ident):
+        w = self.sc_w.get(ident)
+        if not w or w["ocupado"]:
+            return
+        if SIMULAR:
+            w["status"].set_text("Simulação: o teste de carga não foi iniciado")
+            return
+        w.update(ocupado=True, parar=False)
+        for b in w["botoes"]:
+            b.set_sensitive(False)
+        w["b_cancelar"].show()
+        w["p_barra"].set_fraction(0)
+        w["p_texto"].set_text("Colocando todos os núcleos a 100 %…")
+        w["progresso"].set_reveal_child(True)
+        segundos = 60
+
+        def avisar(seg, temp, mhz):
+            import saude_componentes as sc
+            texto = (f"{seg:.0f} de {segundos} s · " + (f"{temp:.0f} °C · " if temp is not None else "")
+                     + (sc.ghz(mhz) if mhz else "") + " · o PC fica mais lento até o fim")
+            GLib.idle_add(lambda: (w["p_texto"].set_text(texto), w["p_barra"].set_fraction(min(seg / segundos, 1)),
+                                   False)[-1])
+
+        def trabalho():
+            import saude_componentes
+            try:
+                r, erro = saude_componentes.teste_cpu(segundos, avisar, lambda: w.get("parar")), ""
+            except Exception as e:     # noqa: BLE001
+                r, erro = None, str(e)
+            GLib.idle_add(self._sc_teste_pronto, ident, r, erro)
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _sc_teste_pronto(self, ident, r, erro):
+        w = self.sc_w.get(ident)
+        if not w:
+            return False
+        w["ocupado"] = False
+        w["progresso"].set_reveal_child(False)
+        for b in w["botoes"]:
+            b.set_sensitive(True)
+        if erro:
+            w["status"].set_text(f"Teste de carga: {erro}")
+        elif r is None:
+            w["status"].set_text("Teste de carga parado antes do fim")
+        else:
+            w["status"].set_text("")
+            self._sc_mostrar_teste(ident, r)
+        return False
+
+    def _sc_mostrar_teste(self, ident, r):
+        import saude_componentes as sc
+        w = self.sc_w[ident]
+        for x in w["resultado"].get_children():
+            w["resultado"].remove(x)
+        topo = Gtk.Box(spacing=8)
+        topo.pack_start(rotulo("Teste de carga", "linha-titulo"), False, False, 0)
+        topo.pack_start(rotulo(f"em {r['data']} · {r['segundos']} s com {r['threads']} threads a 100 %", "status"),
+                        False, False, 0)
+        w["resultado"].pack_start(topo, False, False, 0)
+        grade = Gtk.Grid(column_spacing=12, column_homogeneous=True)
+        lim = r.get("limite") or 95
+        nt = "critico" if r["temp_max"] >= lim - 2 else "atencao" if r["temp_max"] >= lim - 10 else "ok"
+        cards = [("Temperatura máxima", f"{r['temp_max']:.0f} °C", f"freia em {lim:.0f} °C", r["temp_max"] / lim, nt),
+                 ("Começou em", f"{r['temp_ini']:.0f} °C" if r.get("temp_ini") else "—", "antes da carga", None, "ok"),
+                 ("Clock com carga", sc.ghz(r["mhz_carga"]),
+                  f"no início {sc.ghz(r['mhz_inicio'])}", r["mhz_carga"] / r["mhz_max"] if r.get("mhz_max") else None,
+                  "atencao" if r["queda"] > 0.12 else "ok"),
+                 ("Queda do clock", f"{max(r['queda'], 0):.0%}".replace("%", " %"), "do início ao fim do teste",
+                  None, "atencao" if r["queda"] > 0.12 else "ok")]
+        for i, (t, v, s, f, n) in enumerate(cards):
+            grade.attach(self._metrica(t, v, s, f, n), i, 0, 1, 1)
+        w["resultado"].pack_start(grade, False, False, 0)
+        linha = Gtk.Box(spacing=8)
+        linha.pack_start(classe(Gtk.Image.new_from_icon_name(self.SD_ICONE_NIVEL[r["nivel"]], Gtk.IconSize.BUTTON),
+                                f"cor-{r['nivel']}"), False, False, 0)
+        linha.pack_start(rotulo(r["texto"], "linha-sub", wrap=True, chars=80), True, True, 0)
+        w["resultado"].pack_start(linha, False, False, 0)
+        w["resultado"].show_all()
+
+    # ---- teste completo da memória (memtest86+ no próximo boot)
+    def _sc_memtest(self, ident):
+        import saude_componentes as sc
+        w = self.sc_w.get(ident)
+        if not w or w["ocupado"]:
+            return
+        como = ("Para rodar: reinicie o PC e, logo depois do logo da placa-mãe, aperte Esc algumas vezes (ou segure "
+                "Shift, em PC antigo) para abrir o menu de boot. Escolha \"Memory test (memtest86+)\". O teste roda "
+                "sozinho e fica repetindo; uma passada completa sem nada vermelho (\"Pass: 1\", \"Errors: 0\") "
+                "quer dizer que a memória está boa. Aperte Esc para sair e o PC reinicia.")
+        if sc.secure_boot():
+            como += ("\n\nO Secure Boot está ligado: talvez o memtest86+ não abra. Se não aparecer ou der erro, "
+                     "desligue o Secure Boot no BIOS só para o teste.")
+        if sc.memtest_instalado():
+            self._avisar("Teste completo da memória", "O memtest86+ já está instalado. " + como)
+            return
+        if not self._confirmar("Instalar o teste completo da memória?",
+                               "O memtest86+ (uns 500 KB, do repositório do Mint) vai ser instalado e entra no menu "
+                               "de boot. Ele testa a RAM antes do sistema abrir, que é o único jeito de testar cada "
+                               "pedaço dela. Pede a senha de administrador.\n\n" + como):
+            return
+        if SIMULAR:
+            w["status"].set_text("Simulação: o memtest86+ não foi instalado")
+            return
+        w["ocupado"] = True
+        for b in w["botoes"]:
+            b.set_sensitive(False)
+        w["b_cancelar"].hide()
+        w["p_texto"].set_text("Instalando o memtest86+…")
+        w["progresso"].set_reveal_child(True)
+
+        def pulsar():
+            if not w["ocupado"]:
+                return False
+            w["p_barra"].pulse()
+            return True
+        GLib.timeout_add(150, pulsar)
+
+        def trabalho():
+            liberado = subprocess.run(["sudo", "-n", "true"], stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL).returncode == 0
+            if not liberado:
+                liberado = subprocess.run([SCRIPT, "--autorizar"], stdin=subprocess.DEVNULL,
+                                          capture_output=True).returncode == 0
+            r = None
+            if liberado:
+                r = subprocess.run(["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install",
+                                    "-y", "-q", "memtest86+"], capture_output=True, text=True)
+            GLib.idle_add(self._sc_memtest_pronto, ident, liberado, r, como)
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _sc_memtest_pronto(self, ident, liberado, r, como):
+        import saude_componentes as sc
+        w = self.sc_w.get(ident)
+        if not w:
+            return False
+        w["ocupado"] = False
+        w["progresso"].set_reveal_child(False)
+        w["b_cancelar"].show()
+        for b in w["botoes"]:
+            b.set_sensitive(True)
+        if not liberado:
+            w["status"].set_text("Não instalado: senha não informada")
+        elif r is None or r.returncode != 0 or not sc.memtest_instalado():
+            erro = (r.stderr.strip().splitlines() or ["erro"])[-1] if r else "erro"
+            w["status"].set_text(f"Não deu para instalar: {erro}")
+        else:
+            w["status"].set_text("memtest86+ instalado: está no menu de boot")
+            self._avisar("Pronto: o teste está no menu de boot", como)
+        return False
 
     def _metrica(self, titulo, valor, sub, frac=None, nivel="ok"):
         c = classe(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4), "metrica")
@@ -3871,13 +4193,29 @@ class Janela(Gtk.ApplicationWindow):
         row.add(caixa)
         return row
 
-    def _dicas_discos(self, discos):
+    def _dicas_discos(self, discos, comps=()):
         for row in self.sd_dicas.get_children():
             self.sd_dicas.remove(row)
         tipos = {d["tipo"] for d in discos}
+        ctipos = {c["tipo"] for c in comps}
         dicas = [("document-save-symbolic", "Tenha backup dos seus arquivos",
                   "Todo disco um dia falha, às vezes sem aviso. Copie Documentos, Imagens e o que importa para um "
-                  "disco externo ou para a nuvem. O Timeshift guarda o sistema, não os seus arquivos pessoais.")]
+                  "disco externo ou para a nuvem. O Timeshift guarda o sistema, não os seus arquivos pessoais."),
+                 ("weather-windy-symbolic", "Tire a poeira a cada 6 meses a 1 ano",
+                  "Poeira no cooler, na placa de vídeo e nos filtros do gabinete é o que mais esquenta um PC. Com o "
+                  "PC desligado da tomada, use ar comprimido segurando as ventoinhas paradas.")]
+        if "cpu" in ctipos:
+            dicas.append(("power-profile-performance-symbolic", "Troque a pasta térmica a cada 3 a 5 anos",
+                          "Ela seca com o tempo e o processador passa a esquentar mais. O teste de carga mostra se o "
+                          "cooler ainda dá conta."))
+        if "gpu" in ctipos:
+            dicas.append(("video-display-symbolic", "Placa de vídeo: deixe o ar circular",
+                          "Ela solta o ar quente dentro do gabinete. Uma ventoinha puxando ar pela frente e outra "
+                          "tirando por trás baixam a temperatura de tudo."))
+        if "bateria" in ctipos:
+            dicas.append(("battery-good-symbolic", "Bateria: evite 0 % e 100 % o tempo todo",
+                          "Quem fica sempre na tomada deve limitar a carga a 80 % (página Energia). Calor também "
+                          "gasta a bateria: não use o notebook em cima da cama ou do colo."))
         if tipos & {"SSD", "NVMe"}:
             dicas += [("media-flash-symbolic", "SSD: deixe 10 a 20% livre",
                        "Com espaço sobrando o SSD espalha as gravações pelas células e continua rápido. Cheio, ele "
@@ -3902,8 +4240,9 @@ class Janela(Gtk.ApplicationWindow):
                       "Desligar no botão ou faltar luz no meio de uma gravação pode corromper arquivos. Um nobreak "
                       "protege contra quedas de energia."))
         dicas.append(("alarm-symbolic", "O Otimizador avisa sozinho",
-                      "Um minuto depois do login o app confere os discos e mostra uma notificação se aparecer um "
-                      "problema novo (setores ruins, erros, desgaste alto, calor)."))
+                      "Um minuto depois do login o app confere os discos e os componentes e mostra uma notificação "
+                      "se aparecer um problema novo (setores ruins, desgaste alto, erros de hardware do processador, "
+                      "da placa de vídeo ou da memória, bateria gasta)."))
         for icone, titulo, texto in dicas:
             self.sd_dicas.add(linha_lista(icone, titulo, texto)[0])
         self.sd_dicas.show_all()
@@ -5670,28 +6009,38 @@ def rodar_guardiao():
 
 
 def avisar_discos():
-    """Notificação quando um disco mostra um problema novo (cada problema é avisado uma vez só)."""
+    """Notificação quando um disco ou outro componente mostra um problema novo (cada um é avisado uma vez só)."""
+    novos = []
     try:
         import saude_discos
-        novos = saude_discos.alertas_novos()
-    except Exception as e:     # noqa: BLE001 - o aviso dos discos nunca pode travar a verificação do login
+        novos += [("disco",) + n for n in saude_discos.alertas_novos()]
+    except Exception as e:     # noqa: BLE001 - o aviso nunca pode travar a verificação do login
         print("Saúde dos discos: não deu para ler:", e)
-        return
+    try:
+        import saude_componentes
+        novos += [("comp",) + n for n in saude_componentes.alertas_novos()]
+    except Exception as e:     # noqa: BLE001
+        print("Saúde dos componentes: não deu para ler:", e)
     if not novos:
-        print("Discos: nada novo.")
+        print("Discos e componentes: nada novo.")
         return
-    critico = any(n == "critico" for _m, n, _t in novos)
-    modelos = sorted({m for m, _n, _t in novos})
-    titulo = ("Disco com problema: faça backup agora" if critico else "Um disco precisa de atenção") + \
-        f" ({', '.join(modelos)})"
-    texto = "\n".join(t for _m, _n, t in novos[:4])
+    critico = any(n == "critico" for _t, _m, n, _x in novos)
+    so_disco = all(t == "disco" for t, *_ in novos)
+    modelos = sorted({m for _t, m, _n, _x in novos})
+    if so_disco:
+        titulo = "Disco com problema: faça backup agora" if critico else "Um disco precisa de atenção"
+    else:
+        titulo = "Componente com problema" if critico else "Um componente precisa de atenção"
+    titulo += f" ({', '.join(modelos)})"
+    texto = "\n".join(x for _t, _m, _n, x in novos[:4])
     print(titulo, "|", texto)
     if SIMULAR:
         return
-    base = ["notify-send", "-i", "drive-harddisk", "-a", "Otimizador Mint", "-u", "critical" if critico else "normal",
-            titulo, texto]
+    base = ["notify-send", "-i", "drive-harddisk" if so_disco else "computer", "-a", "Otimizador Mint",
+            "-u", "critical" if critico else "normal", titulo, texto]
     try:
-        r = subprocess.run(base + ["-A", "abrir=Ver os discos", "--wait"], capture_output=True, text=True, timeout=1800)
+        r = subprocess.run(base + ["-A", "abrir=Ver a saúde do PC", "--wait"], capture_output=True, text=True,
+                           timeout=1800)
         if r.returncode != 0:
             subprocess.run(base)
         elif r.stdout.strip() == "abrir":

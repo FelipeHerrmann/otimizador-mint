@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.19"
+VERSAO="1.20"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
