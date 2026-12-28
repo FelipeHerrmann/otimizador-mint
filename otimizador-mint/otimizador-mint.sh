@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.15"
+VERSAO="1.16"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
@@ -27,6 +27,7 @@ REVERTER=0
 PURGAR=0
 AUTOMATICO=0        # 1 = rodado pelo agendamento semanal (avisa com notificação)
 DESINSTALAR=0
+PLANO_APPS=""       # plano da página "Desinstalar programas"
 ATUALIZAR=0
 MANTER_AJUSTES=0    # 1 = desinstala o app mas deixa as otimizações aplicadas
 CONFIRMADO=0        # 1 = o usuário já confirmou (não pergunta de novo)
@@ -43,6 +44,7 @@ while [ $# -gt 0 ]; do
         --servicos) SERVICOS="${2:-}"; SEM_MENU=1; shift 2 ;;
         --purgar) PURGAR=1; shift ;;
         --desinstalar) DESINSTALAR=1; SEM_MENU=1; shift ;;
+        --desinstalar-apps) PLANO_APPS="${2:-}"; SEM_MENU=1; shift 2 ;;
         --atualizar) ATUALIZAR=1; shift ;;
         --manter-ajustes) MANTER_AJUSTES=1; shift ;;
         --automatico) AUTOMATICO=1; shift ;;
@@ -2723,6 +2725,19 @@ trocar_perfil() {
         19 78 3 4gb "PC com 4 GB (ou menos)" 8gb "PC com 8 GB" 16gb "PC com 16 GB ou mais" 3>&1 1>&2 2>&3) || return
     PERFIL="$novo"
 }
+
+# desinstalação completa de programas (o plano vem da janela, já revisado pela pessoa)
+if [ -n "$PLANO_APPS" ]; then
+    LOG=/dev/null          # não deixa no histórico do app o nome do que foi removido
+    motor="$(dirname "$(readlink -f "$0")")/desinstalador.py"
+    [ -f "$motor" ] || { echo "@@ERRO Não achei o desinstalador.py ao lado do script."; exit 1; }
+    opcoes=(); [ "$SIMULAR" -eq 1 ] && opcoes=(--simular)
+    python3 "$motor" executar "$PLANO_APPS" "${opcoes[@]}"; codigo=$?
+    # o Harpy saiu: o ajuste dele não existe mais
+    [ -x "$HARPY_PASTA/app/navegador-leve" ] || { grep -q '^harpyram|' "$ATIVADOS" 2>/dev/null && registrar_item harpyramoff; }
+    echo "@@FIM"
+    exit "$codigo"
+fi
 
 # modo sem menu (interface gráfica)
 if [ "$SEM_MENU" -eq 1 ]; then

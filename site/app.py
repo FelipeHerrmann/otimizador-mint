@@ -24,12 +24,14 @@ PERMITIDOS = {
     "otimizador-mint.sh": "Versão de terminal",
     "otimizador-mint-gui.py": "Janela gráfica (GTK)",
     "harpy-ram.py": "Mantém o Harpy na RAM",
+    "desinstalador.py": "Desinstalação completa de programas",
     "instalar.sh": "Instalador (coloca no menu)",
     "otimizador-mint.svg": "Ícone",
     "LEIAME.md": "Manual",
     "NOVIDADES.md": "O que mudou em cada versão",
 }
-EXECUTAVEIS = {"otimizador-mint.sh", "otimizador-mint-gui.py", "harpy-ram.py", "instalar.sh"}
+EXECUTAVEIS = {"otimizador-mint.sh", "otimizador-mint-gui.py", "harpy-ram.py", "desinstalador.py",
+               "instalar.sh"}
 
 app = Flask(__name__)
 

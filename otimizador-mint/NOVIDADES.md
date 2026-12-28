@@ -1,5 +1,11 @@
 # Novidades do Otimizador Mint
 
+## 1.16
+- Nova página "Desinstalar programas": marque um ou vários e remova de uma vez o programa, as dependências que ninguém mais usa, configurações, cache, atalhos, serviços, repositório e registros. Vale para pacotes, Flatpak, Snap, apps da web e programas instalados à mão
+- Uma dependência só sai se nenhum pacote que fica usa ela e nenhum programa de fora do apt (/opt, ~/.local) cita a biblioteca
+- Tudo aparece para revisão antes; o que é só parecido vem desmarcado, e partes do sistema não podem ser removidas
+- Depois de remover, o app lê o sistema de novo e confere se saiu tudo
+
 ## 1.15
 - Nova opção "Harpy sempre na RAM" (página Navegador, só aparece com o Harpy instalado e mais de 6 GB de RAM): trava o programa inteiro na memória, então o sistema não pode tirar e ele abre sem ler o disco. Não pede senha
 - O status é medido no kernel, página por página: mostra quanto está travado e se o Harpy aberto está usando

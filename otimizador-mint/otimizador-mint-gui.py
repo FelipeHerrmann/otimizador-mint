@@ -658,6 +658,11 @@ ITENS = [
      "Instala o btop (monitor) e o BleachBit (limpeza)", lambda p, s: False, SEMPRE),
 ]
 NOMES = {i[0]: i[3] for i in ITENS}
+NOMES.update({"ap-ponto": "Criar o ponto de restauração", "ap-fechar": "Fechar os programas",
+              "ap-pacotes": "Remover os pacotes e as dependências sem uso", "ap-flatpak": "Remover os flatpaks",
+              "ap-snap": "Remover os snaps", "ap-programas": "Remover programas instalados à mão",
+              "ap-restos": "Apagar configurações, cache e atalhos", "ap-registros": "Limpar registros",
+              "ap-conferir": "Conferir se saiu tudo"})
 NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinstalando o Otimizador Mint", 
               "fraganalise": "Analisando a fragmentação do HD", "desfrag": "Desfragmentando o HD",
               "desfragsemanal": "Desfragmentação automática toda semana",
@@ -1760,6 +1765,8 @@ PAGINAS = [
         ("inicializacao", "Inicialização", "system-run-symbolic", "Boot, programas e serviços que abrem com o sistema"),
     ]),
     ("Ferramentas", [
+        ("programas", "Desinstalar programas", "edit-delete-symbolic",
+         "Remove o programa e tudo que ele deixou, sem mexer no que os outros usam"),
         ("monitor", "Monitor", "utilities-system-monitor-symbolic", "CPU, RAM, temperatura e disco ao vivo"),
         ("espaco", "Espaço em disco", "folder-symbolic", "O que está ocupando o disco"),
     ]),
@@ -2013,6 +2020,7 @@ class Janela(Gtk.ApplicationWindow):
             "processador": self._pagina_processador, "disco": self._pagina_disco, "rede": self._pagina_rede,
             "navegador": self._pagina_navegador, "inicializacao": self._pagina_inicializacao_completa,
             "monitor": self._pagina_monitor, "espaco": self._pagina_espaco, "sistema": self._pagina_sistema,
+            "programas": self._pagina_programas,
         }
         for _g, paginas in PAGINAS:
             for nome, titulo, _i, desc in paginas:
@@ -2147,6 +2155,8 @@ class Janela(Gtk.ApplicationWindow):
         aba = self.abas.get_visible_child_name()
         if aba == "espaco" and not self.espaco_carregado:
             self.analisar_espaco()
+        if aba == "programas" and not self.ap_lidos:
+            self._ler_programas()
         if aba == "monitor":
             self._tick_monitor()
             if not self.disco_lido:
@@ -2793,6 +2803,8 @@ class Janela(Gtk.ApplicationWindow):
             self._ler_servicos()
         if self.voltar_aba == "navegador":
             self._ler_navegadores()
+        if self.voltar_aba == "programas":
+            self._ler_programas()
         if self.voltar_aba == "disco":
             self._ler_discos()
         if self.voltar_aba in ("memoria", "processador"):
@@ -3001,13 +3013,13 @@ class Janela(Gtk.ApplicationWindow):
         for row in self.p_passos.get_children():
             self.p_passos.remove(row)
         self.passos = {}
-        unico = None if modo == "executar" else modo
+        unico = None if modo in ("executar", "apps") else modo
         for iid in ([unico] if unico else itens):
             self._linha_passo(iid)
         self.p_passos.show_all()
         self.p_texto.get_buffer().set_text("")
         self.p_titulo.set_text({"executar": "Otimizando…", "reverter": "Desfazendo…",
-                                "desinstalar": "Desinstalando…", "servicos": "Aplicando…"}[modo])
+                                "desinstalar": "Desinstalando…", "servicos": "Aplicando…", "apps": "Desinstalando…"}[modo])
         sem_senha = (modo == "executar" and all(i in SEM_SENHA for i in itens)) or (modo == "desinstalar" and manter)
         self.manter_ajustes = manter
         self.p_atual.set_text("Simulando…" if SIMULAR else
@@ -3034,6 +3046,8 @@ class Janela(Gtk.ApplicationWindow):
             argv += ["--reverter"] + (["--purgar"] if purgar else [])
         elif modo == "desinstalar":
             argv += ["--desinstalar"] + (["--purgar"] if purgar else []) + (["--manter-ajustes"] if manter else [])
+        elif modo == "apps":
+            argv += ["--desinstalar-apps", extra]
         elif modo == "servicos":
             argv += ["--servicos", extra]
         else:
@@ -3117,6 +3131,8 @@ class Janela(Gtk.ApplicationWindow):
                 self.p_atual.set_text("Veja os detalhes abaixo.")
         if self.modo == "executar" and codigo in (0, 2) and not SIMULAR:
             self._confirmar_resultado()
+        if self.modo == "apps":
+            self._apagar_plano()
         if self.modo == "desinstalar" and codigo in (0, 2) and not SIMULAR:
             self.desinstalado = True
             self.p_titulo.set_text("Otimizador Mint desinstalado" + ("" if ok else " (com avisos)"))
@@ -3146,6 +3162,8 @@ class Janela(Gtk.ApplicationWindow):
             return fim if self.manter_ajustes else fim + " Reinicie o PC para a memória e o boot voltarem ao padrão."
         if self.modo == "reverter":
             return "Reinicie o PC para a memória e o boot voltarem ao padrão."
+        if self.modo == "apps":
+            return "Nada foi mudado." if SIMULAR else "Conferido: o programa e os restos dele saíram."
         if self.modo == "servicos":
             return "Já está valendo. O boot mais rápido você nota na próxima vez que ligar o PC."
         if self._precisa_reiniciar():
@@ -3404,6 +3422,269 @@ class Janela(Gtk.ApplicationWindow):
             self.iniciar([], modo="servicos", extra=" ".join(partes))
 
     # ================================================ ABA ESPAÇO
+    # ================================================ DESINSTALAR PROGRAMAS
+    AP_TIPOS = {"deb": "", "flatpak": "Flatpak", "snap": "Snap", "manual": "instalado à mão", "web": "app da web"}
+    AP_PLANO = os.path.join(LOG_DIR, "plano-desinstalar.json")
+
+    def _pagina_programas(self):
+        self.ap_lidos, self.ap_marcados, self.ap_apps, self.ap_plano = False, set(), {}, None
+        self.ap_pilha = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
+        # ---- passo 1: escolher
+        raiz = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
+        topo = Gtk.Box(spacing=10)
+        self.ap_busca = Gtk.SearchEntry(placeholder_text="Procurar programa")
+        self.ap_busca.connect("search-changed", lambda *_: self.ap_lista.invalidate_filter())
+        topo.pack_start(self.ap_busca, True, True, 0)
+        self.ap_spinner = Gtk.Spinner()
+        topo.pack_start(self.ap_spinner, False, False, 0)
+        raiz.pack_start(topo, False, False, 0)
+        self.ap_lista = nova_lista()
+        self.ap_lista.set_filter_func(lambda r: self.ap_busca.get_text().strip().casefold() in r.texto_busca)
+        raiz.pack_start(pagina_rolavel(self.ap_lista), True, True, 0)
+        rodape = Gtk.Box(spacing=10)
+        self.ap_resumo = rotulo("", "intro", wrap=True)
+        rodape.pack_start(self.ap_resumo, True, True, 0)
+        self.ap_analisar = classe(Gtk.Button(label="Analisar"), "botao-principal")
+        self.ap_analisar.connect("clicked", self._analisar_programas)
+        rodape.pack_end(self.ap_analisar, False, False, 0)
+        raiz.pack_end(rodape, False, False, 0)
+        self.ap_pilha.add_named(raiz, "escolher")
+        # ---- passo 2: revisar
+        raiz = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
+        self.ap_revisao = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        raiz.pack_start(pagina_rolavel(self.ap_revisao), True, True, 0)
+        rodape = Gtk.Box(spacing=10)
+        self.ap_total = rotulo("", "intro", wrap=True)
+        rodape.pack_start(self.ap_total, True, True, 0)
+        b = classe(Gtk.Button(label="Desinstalar tudo"), "destructive-action")
+        b.connect("clicked", self._desinstalar_programas)
+        rodape.pack_end(b, False, False, 0)
+        b = classe(Gtk.Button(label="Voltar"), "botao-secundario")
+        b.connect("clicked", lambda *_: self.ap_pilha.set_visible_child_name("escolher"))
+        rodape.pack_end(b, False, False, 0)
+        raiz.pack_end(rodape, False, False, 0)
+        self.ap_pilha.add_named(raiz, "revisar")
+        self._resumir_programas()
+        return self.ap_pilha
+
+    def _ler_programas(self):
+        self.ap_lidos = True
+        self.ap_pilha.set_visible_child_name("escolher")
+        self.ap_spinner.start()
+
+        def trabalho():
+            try:
+                import desinstalador
+                apps, erro = desinstalador.listar(), ""
+            except Exception as e:                       # noqa: BLE001 (mostra na tela em vez de sumir)
+                apps, erro = [], str(e)
+            GLib.idle_add(self._mostrar_programas, apps, erro)
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    @staticmethod
+    def _icone_app(nome):
+        img = Gtk.Image()
+        try:
+            if nome.startswith("/"):
+                from gi.repository import GdkPixbuf
+                img.set_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_size(nome, 32, 32))
+            else:
+                tema = Gtk.IconTheme.get_default()
+                img.set_from_icon_name(nome if tema.has_icon(nome) else "application-x-executable", Gtk.IconSize.DND)
+        except GLib.Error:
+            img.set_from_icon_name("application-x-executable", Gtk.IconSize.DND)
+        img.set_pixel_size(32)
+        return img
+
+    def _mostrar_programas(self, apps, erro):
+        self.ap_spinner.stop()
+        for row in self.ap_lista.get_children():
+            self.ap_lista.remove(row)
+        self.ap_apps = {a["id"]: a for a in apps}
+        self.ap_marcados &= set(self.ap_apps)
+        if not apps:
+            row = linha_lista(None, "Não consegui ler os programas", erro)[0]
+            row.texto_busca = ""
+            self.ap_lista.add(row)
+        for a in apps:
+            marca = Gtk.CheckButton(active=a["id"] in self.ap_marcados)
+            marca.connect("toggled", self._marcou_programa, a["id"])
+            row, _d = linha_lista(None, a["nome"], a["desc"], rotulo(humano(a["tam"]) if a["tam"] else "", "linha-sub"),
+                                  (self.AP_TIPOS[a["tipo"]],))
+            caixa = row.get_child()
+            for w in (self._icone_app(a["icone"]), marca):
+                caixa.pack_start(w, False, False, 0)
+                caixa.reorder_child(w, 0)
+            row.texto_busca = f"{a['nome']} {a['desc']} {a['id']}".casefold()
+            self.ap_lista.add(row)
+        self.ap_lista.show_all()
+        self._resumir_programas()
+        return False
+
+    def _marcou_programa(self, marca, iid):
+        (self.ap_marcados.add if marca.get_active() else self.ap_marcados.discard)(iid)
+        self._resumir_programas()
+
+    def _resumir_programas(self):
+        n = len(self.ap_marcados)
+        nomes = ", ".join(sorted(self.ap_apps[i]["nome"] for i in self.ap_marcados))
+        self.ap_resumo.set_text(f"{n} selecionado{'s' if n > 1 else ''}: {nomes}" if n else
+                                "Marque um ou mais programas. Nada é apagado antes de você revisar.")
+        self.ap_analisar.set_sensitive(bool(n))
+
+    def _analisar_programas(self, *_):
+        ids = sorted(self.ap_marcados)
+        self.ap_analisar.set_sensitive(False)
+        self.ap_spinner.start()
+        self.ap_resumo.set_text("Procurando dependências, configurações, cache e registros…")
+
+        def trabalho():
+            try:
+                import desinstalador
+                plano = desinstalador.analisar(ids)
+            except Exception as e:                       # noqa: BLE001
+                plano = {"erro": f"A análise falhou: {e}"}
+            GLib.idle_add(self._revisar_programas, plano)
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _avisar(self, titulo, texto):
+        d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.WARNING,
+                              buttons=Gtk.ButtonsType.OK, text=titulo)
+        d.format_secondary_text(texto)
+        d.run()
+        d.destroy()
+
+    def _revisar_programas(self, p):
+        self.ap_spinner.stop()
+        self._resumir_programas()
+        if p.get("erro"):
+            self._avisar("Não dá para remover assim", p["erro"])
+            return False
+        self.ap_plano = p
+        for w in self.ap_revisao.get_children():
+            self.ap_revisao.remove(w)
+        nomes = {a["id"]: a["nome"] for a in p["apps"]}
+
+        def grupo(titulo, intro, itens):
+            """itens: [(título, detalhe, tamanho, marcado ou None)] -> caixinhas criadas"""
+            if not itens:
+                return []
+            self.ap_revisao.pack_start(rotulo(titulo, "secao"), False, False, 0)
+            if intro:
+                self.ap_revisao.pack_start(rotulo(intro, "intro", wrap=True), False, False, 0)
+            lista, marcas = nova_lista(), []
+            for t, det, tam, marcado in itens:
+                row, _d = linha_lista(None, t, det, rotulo(humano(tam) if tam else "", "linha-sub"))
+                m = None
+                if marcado is not None:
+                    m = Gtk.CheckButton(active=marcado)
+                    m.connect("toggled", lambda *_: self._somar_programas())
+                    row.get_child().pack_start(m, False, False, 0)
+                    row.get_child().reorder_child(m, 0)
+                marcas.append(m)
+                lista.add(row)
+            self.ap_revisao.pack_start(lista, False, False, 0)
+            return marcas
+
+        curto = lambda c: c.replace(CASA, "~", 1)  # noqa: E731
+        avisos = list(p["avisos"])
+        if p["abertos"]:
+            avisos.insert(0, "Estão abertos e serão fechados: " + ", ".join(p["abertos"]) + ". Salve o que precisar.")
+        if p["entram"]:
+            avisos.append("O apt vai instalar no lugar: " + ", ".join(p["entram"]))
+        grupo("Atenção", None, [(a, "", 0, None) for a in avisos])
+        grupo("Programas", None, [(a["nome"], a["id"].split(":", 1)[1], a["tam"], None) for a in p["apps"]])
+        grupo("Saem junto, porque não funcionam sem eles", "Se você usa algum destes, volte e desmarque o programa.",
+              [(f["nome"], f["desc"], f["tam"], None) for f in p["forcados"]])
+        self.ap_m_deps = grupo("Dependências que ninguém mais usa", None,
+                               [(d["nome"], d["desc"], d["tam"], True) for d in p["deps"]])
+        self.ap_m_manuais = grupo(
+            "Dependências em dúvida", "Nenhum outro pacote usa, mas constam como instaladas de propósito. "
+            "O Mint marca assim quase tudo que vem com ele. Na dúvida, deixe.",
+            [(d["nome"], d["desc"], d["tam"], False) for d in p["deps_manuais"]])
+        certos = [r for r in p["restos"] if r["certo"]]
+        duvida = [r for r in p["restos"] if not r["certo"]]
+        varios = len(nomes) > 1
+        det = lambda r: r["motivo"] + (f" · {nomes.get(r['app'], r['app'].split(':', 1)[-1])}" if varios else "")  # noqa: E731
+        self.ap_m_certos = grupo("Configurações, dados e cache", "Inclui senhas, favoritos e histórico guardados pelo "
+                                 "programa. Desmarque o que quiser manter.",
+                                 [(curto(r["caminho"]), det(r), r["tam"], True) for r in certos])
+        self.ap_m_duvida = grupo("Talvez sejam deste programa", "O nome é parecido. Marque só o que você reconhecer.",
+                                 [(curto(r["caminho"]), det(r), r["tam"], False) for r in duvida])
+        self.ap_certos, self.ap_duvida = certos, duvida
+        self.ap_m_regs = grupo("Registros", None, [(r["texto"], "", 0, True) for r in p["registros"]])
+        # uma dependência só pode sair junto com as outras que precisam dela
+        for lista, marcas in ((p["deps"], self.ap_m_deps), (p["deps_manuais"], self.ap_m_manuais)):
+            por_nome = {d["nome"]: m for d, m in zip(lista, marcas)}
+            for d, m in zip(lista, marcas):
+                for u in d["usado_por"]:
+                    dono = por_nome[u]
+                    m.connect("toggled", lambda b, o=dono: b.get_active() and o.set_active(True))
+                    dono.connect("toggled", lambda b, o=m: b.get_active() or o.set_active(False))
+        self.ap_revisao.pack_start(rotulo("Segurança", "secao"), False, False, 0)
+        self.ap_lixeira = Gtk.CheckButton(label="Mandar os arquivos da sua pasta para a lixeira em vez de apagar")
+        self.ap_ponto = Gtk.CheckButton(label="Criar um ponto de restauração antes (Timeshift; não inclui a sua pasta)")
+        self.ap_revisao.pack_start(self.ap_lixeira, False, False, 0)
+        if shutil.which("timeshift"):
+            self.ap_revisao.pack_start(self.ap_ponto, False, False, 0)
+        self.ap_revisao.pack_start(rotulo(
+            "Documentos, Imagens e outras pastas pessoais nunca são tocadas. O registro de instalações do próprio Linux "
+            "(/var/log/apt e /var/log/dpkg.log) também fica: é compartilhado por todo o sistema.", "intro", wrap=True),
+            False, False, 0)
+        self.ap_revisao.show_all()
+        self._somar_programas()
+        self.ap_pilha.set_visible_child_name("revisar")
+        return False
+
+    def _plano_escolhido(self):
+        """O plano só com o que está marcado na revisão."""
+        def so(itens, marcas):
+            return [i for i, m in zip(itens, marcas) if m.get_active()]
+        p = dict(self.ap_plano)
+        p["deps"] = so(p["deps"], self.ap_m_deps)
+        p["deps_manuais"] = so(p["deps_manuais"], self.ap_m_manuais)
+        p["restos"] = so(self.ap_certos, self.ap_m_certos) + so(self.ap_duvida, self.ap_m_duvida)
+        p["registros"] = so(p["registros"], self.ap_m_regs)
+        p["lixeira"], p["timeshift"] = self.ap_lixeira.get_active(), self.ap_ponto.get_active()
+        return p
+
+    def _somar_programas(self):
+        if not self.ap_plano:
+            return
+        p = self._plano_escolhido()
+        tam = sum(i["tam"] for i in p["apps"] + p["forcados"] + p["deps"] + p["deps_manuais"] + p["restos"])
+        partes = [f"{len(p['apps'])} programa(s)"]
+        if p["deps"] or p["deps_manuais"]:
+            partes.append(f"{len(p['deps']) + len(p['deps_manuais'])} dependência(s)")
+        if p["restos"]:
+            partes.append(f"{len(p['restos'])} pasta(s) e arquivo(s)")
+        self.ap_total.set_text(", ".join(partes) + f": cerca de {humano(tam)}")
+
+    def _desinstalar_programas(self, *_):
+        p = self._plano_escolhido()
+        nomes = ", ".join(a["nome"] for a in p["apps"])
+        junto = [f["nome"] for f in p["forcados"]]
+        texto = f"{self.ap_total.get_text()}."
+        if junto:
+            texto += "\nSaem junto: " + ", ".join(junto) + "."
+        texto += "\n\nOs arquivos da sua pasta vão para a lixeira." if p["lixeira"] else \
+            "\n\nNão dá para desfazer: configurações, senhas e dados guardados por eles são apagados de vez."
+        if not self._confirmar(f"Desinstalar {nomes}?", texto):
+            return
+        import desinstalador
+        os.makedirs(LOG_DIR, exist_ok=True)
+        with open(os.open(self.AP_PLANO, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump(p, f)
+        if not SIMULAR:
+            self.ap_marcados.clear()
+        self.iniciar(desinstalador.Executor(p).etapas(), modo="apps", extra=self.AP_PLANO)
+
+    def _apagar_plano(self):
+        try:
+            os.remove(self.AP_PLANO)
+        except OSError:
+            pass
+
     def _pagina_espaco(self):
         raiz = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22)
         topo = Gtk.Box(spacing=10)

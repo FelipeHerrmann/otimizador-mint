@@ -127,6 +127,14 @@ Tudo foi conferido para funcionar ligado ao mesmo tempo, sem um ajuste desfazer 
     (desempenho, equilibrado, economia) que valem na hora, e "manter ao reiniciar" (via TLP ou serviço).
   - Pastas na RAM: /tmp (tmp.mount) e ~/.cache (unidade .mount do systemd, sem mexer no fstab). Valem no próximo boot.
   - Apps na RAM: escolha os apps; o vmtouch lê os arquivos deles para a RAM 45 s depois do login.
+- **Desinstalar programas**: escolha um ou mais, clique em Analisar, revise e confirme.
+  - Sai: o programa, dependências sem uso, configurações, cache, dados, atalhos, inicialização automática, serviços do
+    usuário, repositório e chave que só serviam a ele, preferências no dconf, associações de arquivo e "recentes".
+  - Fica: o que outro programa usa, a base do sistema, suas pastas pessoais (Documentos, Imagens...), senhas no
+    chaveiro, pontos do Timeshift e os logs do Linux (/var/log/apt, /var/log/dpkg.log e o journal).
+  - "Dependências em dúvida" vêm desmarcadas: o Mint marca quase todos os pacotes dele como instalados de propósito.
+  - Pastas só com nome parecido também vêm desmarcadas. AppImages não são abertas para ver quais bibliotecas usam.
+  - Para olhar sem mudar nada: `otimizador-mint-gui --simular`.
 - **Harpy sempre na RAM** (página Navegador): um serviço do usuário (`otimizador-harpy-ram.service`) trava os arquivos
   do programa com `mlock`, cerca de 280 MB. Diferente de "Apps na RAM", o sistema não pode liberar essa memória.
   Precisa do Harpy instalado em `~/.local/opt/navegador-leve` e de mais de 6 GB de RAM. O perfil (histórico, senhas,
