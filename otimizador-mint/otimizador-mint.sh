@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.17"
+VERSAO="1.18"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
@@ -151,6 +151,47 @@ elif [ "$SEM_MENU" -eq 1 ] && ! [ -t 0 ]; then
     export SUDO_ASKPASS="$ASKPASS"
     SUDO=(sudo -A)
 fi
+
+# senha de administrador: pedida no máximo uma vez a cada 30 minutos.
+# Sem isto, cada clique na janela abre um processo novo, e o sudo (sem terminal) guarda a
+# autorização só para aquele processo: a senha voltava a ser pedida a cada ajuste.
+# A regra abaixo faz o sudo lembrar da senha para o usuário inteiro por 30 minutos.
+SUDO_REGRA="/etc/sudoers.d/otimizador-mint"
+SUDO_MINUTOS=30
+pedir_senha() {
+    { [ "$SIMULAR" -eq 1 ] || [ "$GUARDIAO" -eq 1 ]; } && return 0
+    # já liberado: sudo sem senha, ou senha digitada há menos de 30 minutos
+    sudo -n true 2>/dev/null && return 0
+    local pw="" tentativa
+    for tentativa in 1 2 3; do
+        if [ "${SUDO[*]}" = "sudo" ]; then
+            read -rsp "Digite sua senha (necessária para mexer no sistema): " pw </dev/tty || return 1; echo >/dev/tty
+        else
+            local msg="Digite a sua senha para o Otimizador Mint mexer no sistema.\nEla fica valendo por $SUDO_MINUTOS minutos."
+            [ "$tentativa" -gt 1 ] && msg="Senha incorreta. Tente de novo."
+            pw=$(zenity --password --title="Otimizador Mint - senha de administrador" --text="$msg" 2>/dev/null) || return 1
+        fi
+        if printf '%s\n' "$pw" | sudo -S -p '' -v 2>/dev/null; then
+            sudo_lembrar "$pw"; pw=""
+            return 0
+        fi
+    done
+    pw=""
+    return 1
+}
+# grava a regra (uma vez só) e já deixa a senha valendo nela
+sudo_lembrar() {
+    [ -f "$SUDO_REGRA" ] && return 0
+    local tmp; tmp=$(mktemp)
+    printf '# Otimizador Mint: lembra a senha de administrador por %s minutos, para a janela\n# não pedir a senha de novo a cada ajuste. Sai junto com a desinstalação do app.\nDefaults:%s timestamp_type=global, timestamp_timeout=%s\n' \
+        "$SUDO_MINUTOS" "$USER" "$SUDO_MINUTOS" >"$tmp"
+    if visudo -cqf "$tmp" >/dev/null 2>&1 && sudo -n install -m 440 -o root -g root "$tmp" "$SUDO_REGRA" 2>/dev/null; then
+        # a autorização de antes era só deste processo: refaz já no modo novo (sem perguntar de novo)
+        printf '%s\n' "$1" | sudo -S -p '' -v 2>/dev/null
+    fi
+    rm -f "$tmp"
+    return 0
+}
 
 # saída dos comandos: no menu vai só para o log; na janela gráfica aparece ao vivo
 saida() {
@@ -2741,6 +2782,8 @@ desinstalar() {
     fi
     otim_harpyramoff      # o serviço roda de dentro da pasta do app, que vai ser apagada
     otim_guardiaooff
+    # a regra que lembra a senha por 30 minutos sai junto
+    [ -f "$SUDO_REGRA" ] && { log "  removendo $SUDO_REGRA"; root rm -f "$SUDO_REGRA"; }
     titulo "Removendo os arquivos do programa"
     local alvos=(
         "$HOME/.local/bin/otimizador-mint"
@@ -2798,8 +2841,7 @@ executar() {
     for i in $escolhas; do case "$i" in cache|lixeira|navegadores|compositor|compositoroff|animacoes|animacoesoff|psdoff|firefox|firefoxoff|videogpuoff|harpyram|harpyramoff|jogosgpu|jogosgpuoff) ;; videogpu) vainfo >/dev/null 2>&1 || precisa_root=1 ;; lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;; psd) dpkg-query -W -f='${Status}' profile-sync-daemon 2>/dev/null | grep -q " installed$" || precisa_root=1 ;; appsram) command -v vmtouch >/dev/null || precisa_root=1 ;; appsramoff) ;; *) precisa_root=1 ;; esac; done
     if [ "$SIMULAR" -eq 0 ] && [ "$precisa_root" -eq 1 ] && [ -z "${SUDO_VIVO:-}" ] && [ "$GUARDIAO" -eq 0 ]; then
         SUDO_VIVO=1
-        [ "${SUDO[*]}" = "sudo" ] && echo "Digite sua senha (necessária para mexer no sistema):"
-        "${SUDO[@]}" -v || { echo "@@ERRO Senha não informada ou sem permissão de administrador."; exit 1; }
+        pedir_senha || { echo "@@ERRO Senha não informada ou sem permissão de administrador."; exit 1; }
         # mantém o sudo vivo enquanto o script roda
         ( while kill -0 $$ 2>/dev/null; do sudo -n true; sleep 50; done ) 2>/dev/null &
     fi
@@ -3022,7 +3064,7 @@ if [ "$SEM_MENU" -eq 1 ]; then
     if [ "$REVERTER" -eq 1 ] || [ "$DESINSTALAR" -eq 1 ] || [ -n "$SERVICOS" ]; then
         precisa_senha=1
         [ "$DESINSTALAR" -eq 1 ] && [ "$MANTER_AJUSTES" -eq 1 ] && precisa_senha=0
-        if [ "$SIMULAR" -eq 0 ] && [ "$precisa_senha" -eq 1 ]; then "${SUDO[@]}" -v || { echo "@@ERRO Senha não informada."; exit 1; }; fi
+        if [ "$SIMULAR" -eq 0 ] && [ "$precisa_senha" -eq 1 ]; then pedir_senha || { echo "@@ERRO Senha não informada."; exit 1; }; fi
         if [ "$DESINSTALAR" -eq 1 ]; then desinstalar
         elif [ "$REVERTER" -eq 1 ]; then reverter
         else servicos "$SERVICOS"; fi

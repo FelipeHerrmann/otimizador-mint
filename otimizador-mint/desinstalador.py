@@ -823,6 +823,12 @@ class Executor:
     def diz(self, texto):
         print(texto, flush=True)
 
+    def sem_permissao(self):
+        # já liberado (sudo sem senha, ou senha digitada há pouco): não pergunta de novo
+        if subprocess.run(["sudo", "-n", "true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+            return False
+        return subprocess.run([*self.sudo, "-v"]).returncode != 0
+
     def falhou(self, texto):
         self.falhas.append((self.etapa, texto))
         self.diz(f"[falhou] {texto}")
@@ -878,7 +884,7 @@ class Executor:
         precisa_root = self.pl["pacotes"] or self.pl.get("timeshift") or any(r["root"] for r in self.pl["restos"]) \
             or any(a["tipo"] == "snap" or a.get("instalacao") == "system"
                    or any(not x.startswith(CASA + "/") for x in a.get("programas", [])) for a in self.pl["apps"])
-        if precisa_root and self.sudo and not self.simular and subprocess.run([*self.sudo, "-v"]).returncode:
+        if precisa_root and self.sudo and not self.simular and self.sem_permissao():
             self.diz("@@ERRO Senha não informada ou sem permissão de administrador. Nada foi removido.")
             return 1
         for n, e in enumerate(etapas, 1):

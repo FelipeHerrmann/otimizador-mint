@@ -1,5 +1,10 @@
 # Novidades do Otimizador Mint
 
+## 1.18
+- A senha de administrador não é mais pedida a cada ajuste: depois de digitada, vale por 30 minutos para todos os ajustes e para a desinstalação de programas. Em PCs com sudo sem senha, ela nunca é pedida
+- Senha digitada errada: a janelinha pede de novo (até 3 vezes) em vez de cancelar tudo
+- A regra que guarda a senha por 30 minutos (/etc/sudoers.d/otimizador-mint) sai junto quando o app é desinstalado
+
 ## 1.17
 - Nova página Jogos: mostra o processador, cada placa de vídeo (qual roda os jogos, qual desenha a tela e os monitores ligados em cada uma) e avisa do que atrapalha, como monitor ligado na placa-mãe, driver nouveau, tela desenhada pelo processador, jogos num HD e pouca RAM
 - GameMode sob medida: enquanto o jogo está aberto, processador no máximo, placa NVIDIA em desempenho máximo (PowerMizer) ou AMD no clock máximo, compositor desligado e tela sem apagar; tudo volta quando o jogo fecha. Não mexe na prioridade quando o ananicy está ligado

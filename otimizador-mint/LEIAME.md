@@ -12,7 +12,8 @@ bash instalar.sh                         # coloca "Otimizador Mint" no menu
 ```
 Na janela, o perfil (4 GB / 8 GB / 16 GB ou mais) fica na página Início e já vem no recomendado.
 Se você trocar o perfil, os ajustes de memória feitos com o outro aparecem com "Corrigir".
-Rode como seu usuário (sem sudo): a senha de administrador é pedida numa janelinha.
+Rode como seu usuário (sem sudo): a senha de administrador é pedida numa janelinha e fica valendo por 30 minutos
+(regra em `/etc/sudoers.d/otimizador-mint`, removida na desinstalação). Com sudo sem senha, ela nunca é pedida.
 
 ## O que muda entre os perfis
 | Ajuste | 4 GB | 8 GB | 16 GB ou mais |
