@@ -20,12 +20,15 @@ Limpa o lixo e deixa o **Linux Mint 22.x XFCE** mais rápido, com segurança e b
 - **Saúde dos componentes:** processador, placa de vídeo, memória RAM, placa-mãe, bateria e discos, com temperatura
   ao vivo, erros de hardware, cada pente de RAM e o canal, teste de carga do processador, teste completo da memória,
   SMART explicado, autoteste e velocidade do disco e aviso no login quando surge um problema.
+- **Ventoinhas e RGB:** perfis prontos (silencioso, equilibrado, desempenho, máximo) ou a curva de cada ventoinha,
+  arrastando os pontos, para a placa-mãe e as placas de vídeo NVIDIA e AMD, com travas de segurança. Instala o driver
+  das ventoinhas das placas Gigabyte que o kernel não reconhece e controla o RGB pelo OpenRGB (cor, efeito, brilho).
 - **Central de rede:** latência, perda, MTU, DNS mais rápido, teste de velocidade, pacotes TCP e duplex da placa.
 - **Status real:** cada ajuste mostra se está ativo agora e desde quando, e é conferido depois de aplicar.
 - **Permanente:** tudo continua depois de reiniciar, até você desligar. O DNS vale em redes novas, e 1 minuto
   depois do login o app confere os ajustes e avisa se algum parou de valer.
-- **Interface organizada:** menu lateral com 14 páginas (Início, Limpeza, Memória, Processador e energia, Disco,
-  Rede, Navegador, Jogos, Inicialização, Desinstalar programas, Saúde dos componentes, Monitor, Espaço em disco e Manutenção). Os interruptores mostram o estado real;
+- **Interface organizada:** menu lateral com 15 páginas (Início, Limpeza, Memória, Processador e energia, Disco,
+  Rede, Navegador, Jogos, Inicialização, Desinstalar programas, Saúde dos componentes, Ventoinhas e RGB, Monitor, Espaço em disco e Manutenção). Os interruptores mostram o estado real;
   mudar marca para aplicar, e a barra “Aplicar” faz tudo de uma vez.
 - **Desfazer:** backups em `/var/backups/otimizador-mint` e modo `--simular`, que mostra o que seria feito sem mudar nada.
 - **Desinstalar com um clique:** na aba Sistema. Você escolhe se as otimizações ficam ou são desfeitas.

@@ -27,13 +27,15 @@ PERMITIDOS = {
     "desinstalador.py": "Desinstalação completa de programas",
     "saude_discos.py": "Saúde dos discos (SMART, autoteste e velocidade)",
     "saude_componentes.py": "Saúde dos componentes (processador, placa de vídeo, RAM, placa-mãe, bateria)",
+    "ventoinhas.py": "Controle das ventoinhas (curvas e serviço)",
+    "rgb.py": "RGB pelo OpenRGB",
     "instalar.sh": "Instalador (coloca no menu)",
     "otimizador-mint.svg": "Ícone",
     "LEIAME.md": "Manual",
     "NOVIDADES.md": "O que mudou em cada versão",
 }
 EXECUTAVEIS = {"otimizador-mint.sh", "otimizador-mint-gui.py", "harpy-ram.py", "desinstalador.py", "saude_discos.py",
-               "saude_componentes.py",
+               "saude_componentes.py", "ventoinhas.py", "rgb.py",
                "instalar.sh"}
 
 app = Flask(__name__)
@@ -130,6 +132,9 @@ RECURSOS = [
      "Processador, placa de vídeo, memória, placa-mãe, bateria e discos: temperatura ao vivo, erros de hardware, "
      "cada pente de RAM e o canal, teste de carga do processador, teste completo da memória, SMART explicado, "
      "autoteste e velocidade do disco e aviso no login quando surge um problema."),
+    ("pulse", "Ventoinhas e RGB",
+     "Perfis prontos ou a curva de cada ventoinha, arrastando os pontos, para a placa-mãe e as placas de vídeo, "
+     "com travas de segurança, o driver das ventoinhas das placas Gigabyte e o RGB pelo OpenRGB."),
     ("disk", "Espaço em disco",
      "Maiores pastas, arquivos grandes, cache de cada programa e kernels instalados."),
     ("shield", "Sistema",

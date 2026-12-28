@@ -729,6 +729,10 @@ NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinst
               "cacheram": "Cache dos programas na RAM", "cacheramoff": "Cache dos programas de volta ao disco",
               "appsram": "Apps pré-carregados na RAM", "appsramoff": "Desligando os apps na RAM",
               "harpyramoff": "Harpy na RAM: desligado",
+              "ventoinhas": "Ligando o controle das ventoinhas", "ventoinhasoff": "Ventoinhas de volta ao automático",
+              "it87": "Instalando o driver das ventoinhas da placa-mãe",
+              "it87off": "Removendo o driver das ventoinhas da placa-mãe",
+              "openrgb": "Instalando o OpenRGB", "openrgboff": "Removendo o OpenRGB",
               "redeplus": "Ajustes de pacotes TCP", "redeplusoff": "Pacotes TCP de volta ao padrão",
               "redeoff": "BBR desligado", "cpufixooff": "Processador: modo fixo desligado", "servicos": "Aplicando mudanças nos serviços",
               "psd": "Levando o perfil do navegador para a RAM", "psdoff": "Devolvendo o perfil para o disco",
@@ -1030,6 +1034,141 @@ def linha_lista(icone, titulo, sub, direita=None, tags=()):
 
 def nova_lista():
     return classe(Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE), "lista")
+
+
+def ventoinhas_mod():
+    import ventoinhas
+    return ventoinhas
+
+
+# ================================================================ editor de curva das ventoinhas
+class EditorCurva(Gtk.DrawingArea):
+    """Curva temperatura -> % arrastável. Clique duplo põe um ponto; botão direito tira."""
+    T0, T1 = 20, 100
+
+    def __init__(self, pontos, minimo=0, mudou=None):
+        super().__init__()
+        self.pontos = [list(p) for p in sorted(pontos)]
+        self.minimo = minimo
+        self.mudou = mudou
+        self.agora = None          # temperatura atual (linha tracejada)
+        self.arrastando = None
+        self.set_size_request(-1, 220)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK
+                        | Gdk.EventMask.POINTER_MOTION_MASK)
+        self.connect("draw", self._desenhar)
+        self.connect("button-press-event", self._apertou)
+        self.connect("button-release-event", lambda *_: setattr(self, "arrastando", None))
+        self.connect("motion-notify-event", self._moveu)
+
+    def _area(self):
+        a = self.get_allocation()
+        return 44, 12, a.width - 56, a.height - 40      # x, y, largura, altura do gráfico
+
+    def _xy(self, t, p):
+        x, y, w, h = self._area()
+        return x + (t - self.T0) / (self.T1 - self.T0) * w, y + h - p / 100 * h
+
+    def _tp(self, px, py):
+        x, y, w, h = self._area()
+        t = self.T0 + (px - x) / max(w, 1) * (self.T1 - self.T0)
+        p = (y + h - py) / max(h, 1) * 100
+        return max(self.T0, min(self.T1, round(t))), max(self.minimo, min(100, round(p)))
+
+    def _desenhar(self, _w, cr):
+        x, y, w, h = self._area()
+        cor = self.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+        fg = (cor.red, cor.green, cor.blue)
+        cr.set_line_width(1)
+        cr.select_font_face("Sans")
+        cr.set_font_size(10)
+        for t in range(self.T0, self.T1 + 1, 10):            # grade
+            px, _ = self._xy(t, 0)
+            cr.set_source_rgba(*fg, 0.08)
+            cr.move_to(px, y); cr.line_to(px, y + h); cr.stroke()
+            cr.set_source_rgba(*fg, 0.55)
+            cr.move_to(px - 10, y + h + 16); cr.show_text(f"{t}°")
+        for p in range(0, 101, 25):
+            _, py = self._xy(0, p)
+            cr.set_source_rgba(*fg, 0.08)
+            cr.move_to(x, py); cr.line_to(x + w, py); cr.stroke()
+            cr.set_source_rgba(*fg, 0.55)
+            cr.move_to(4, py + 4); cr.show_text(f"{p} %")
+        if self.minimo:                                       # abaixo do mínimo a ventoinha não vai
+            _, pm = self._xy(0, self.minimo)
+            cr.set_source_rgba(*fg, 0.05)
+            cr.rectangle(x, pm, w, y + h - pm); cr.fill()
+        pts = sorted(self.pontos)
+        linha = [self._xy(self.T0, pts[0][1])] + [self._xy(t, p) for t, p in pts] + [self._xy(self.T1, pts[-1][1])]
+        cr.move_to(*linha[0])
+        for px, py in linha[1:]:
+            cr.line_to(px, py)
+        cr.line_to(x + w, y + h); cr.line_to(x, y + h); cr.close_path()
+        cr.set_source_rgba(0.24, 0.65, 0.98, 0.16); cr.fill()
+        cr.set_line_width(2.5)
+        cr.set_source_rgba(0.24, 0.65, 0.98, 1)
+        cr.move_to(*linha[0])
+        for px, py in linha[1:]:
+            cr.line_to(px, py)
+        cr.stroke()
+        for t, p in pts:
+            px, py = self._xy(t, p)
+            cr.arc(px, py, 6, 0, 6.2832)
+            cr.set_source_rgba(0.24, 0.65, 0.98, 1); cr.fill_preserve()
+            cr.set_source_rgba(1, 1, 1, 0.9); cr.set_line_width(1.5); cr.stroke()
+        if self.agora is not None and self.T0 <= self.agora <= self.T1:
+            import ventoinhas as vt
+            px, _ = self._xy(self.agora, 0)
+            p = max(self.minimo, vt.na_curva(pts, self.agora))
+            cr.set_source_rgba(0.98, 0.62, 0.2, 0.9)
+            cr.set_line_width(1.5); cr.set_dash([4, 3])
+            cr.move_to(px, y); cr.line_to(px, y + h); cr.stroke(); cr.set_dash([])
+            _, py = self._xy(0, p)
+            cr.arc(px, py, 5, 0, 6.2832); cr.fill()
+            cr.move_to(min(px + 8, x + w - 90), y + 12)
+            cr.show_text(f"agora {self.agora:.0f}° → {p:.0f} %")
+        return False
+
+    def _perto(self, px, py):
+        for i, (t, p) in enumerate(self.pontos):
+            qx, qy = self._xy(t, p)
+            if abs(qx - px) < 10 and abs(qy - py) < 10:
+                return i
+        return None
+
+    def _apertou(self, _w, ev):
+        i = self._perto(ev.x, ev.y)
+        if ev.button == 3 and i is not None and len(self.pontos) > 2:
+            del self.pontos[i]
+        elif ev.type == Gdk.EventType._2BUTTON_PRESS and i is None and len(self.pontos) < 8:
+            self.pontos.append(list(self._tp(ev.x, ev.y)))
+            self.pontos.sort()
+        elif ev.button == 1 and i is not None:
+            self.arrastando = i
+            return True
+        else:
+            return False
+        self.queue_draw()
+        if self.mudou:
+            self.mudou(self.pontos)
+        return True
+
+    def _moveu(self, _w, ev):
+        if self.arrastando is None:
+            return False
+        i = self.arrastando
+        t, p = self._tp(ev.x, ev.y)
+        ant = self.pontos[i - 1][0] + 1 if i > 0 else self.T0
+        prox = self.pontos[i + 1][0] - 1 if i + 1 < len(self.pontos) else self.T1
+        self.pontos[i] = [max(ant, min(prox, t)), p]
+        self.queue_draw()
+        if self.mudou:
+            self.mudou(self.pontos)
+        return True
+
+    def definir(self, pontos):
+        self.pontos = [list(p) for p in sorted(pontos)]
+        self.queue_draw()
 
 
 def pagina_rolavel(conteudo):
@@ -1915,6 +2054,8 @@ PAGINAS = [
          "Remove o programa e tudo que ele deixou, sem mexer no que os outros usam"),
         ("saude", "Saúde dos componentes", "computer-symbolic",
          "Processador, placa de vídeo, memória, placa-mãe, bateria e discos: temperatura, erros e testes"),
+        ("ventoinhas", "Ventoinhas e RGB", "weather-windy-symbolic",
+         "Curva de cada ventoinha, perfis prontos e o RGB da placa-mãe, memória e periféricos"),
         ("monitor", "Monitor", "utilities-system-monitor-symbolic", "CPU, RAM, temperatura e disco ao vivo"),
         ("espaco", "Espaço em disco", "folder-symbolic", "O que está ocupando o disco"),
     ]),
@@ -2170,6 +2311,7 @@ class Janela(Gtk.ApplicationWindow):
             "navegador": self._pagina_navegador, "jogos": self._pagina_jogos, "inicializacao": self._pagina_inicializacao_completa,
             "monitor": self._pagina_monitor, "espaco": self._pagina_espaco, "sistema": self._pagina_sistema,
             "programas": self._pagina_programas, "saude": self._pagina_saude,
+            "ventoinhas": self._pagina_ventoinhas,
         }
         for _g, paginas in PAGINAS:
             for nome, titulo, _i, desc in paginas:
@@ -2318,6 +2460,8 @@ class Janela(Gtk.ApplicationWindow):
             self._ler_discos()
         if aba == "saude":
             self._ler_saude_completa()
+        if aba == "ventoinhas":
+            self._vt_ler()
         if aba in ("memoria", "processador"):
             self._ler_cpuram()
         if aba == "rede":
@@ -4436,6 +4580,538 @@ class Janela(Gtk.ApplicationWindow):
         w["vel"].pack_start(linha, False, False, 0)
         w["vel"].show_all()
 
+    # ================================================ VENTOINHAS E RGB
+    def _pagina_ventoinhas(self):
+        conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=22, margin_top=14)
+        conteudo.pack_start(rotulo(
+            "Escolha um perfil ou monte a curva de cada ventoinha: quanto ela gira em cada temperatura. Quem aplica é "
+            "um serviço do sistema; se ele parar, as ventoinhas voltam sozinhas para o automático. Em qualquer modo, "
+            "com o processador a 90 °C ou a placa de vídeo perto do limite, elas vão a 100 %.", "intro", wrap=True,
+            chars=80), False, False, 0)
+        conteudo.pack_start(rotulo("Ventoinhas", "secao"), False, False, 0)
+        self.vt_topo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        conteudo.pack_start(self.vt_topo, False, False, 0)
+        linha = Gtk.Box(spacing=10)
+        linha.pack_start(rotulo("Perfil", "linha-titulo"), False, False, 0)
+        self.vt_perfis = {}
+        grupo = classe(Gtk.Box(), "linked")
+        for chave in ("auto", "silencioso", "equilibrado", "desempenho", "maximo", "personalizado"):
+            b = Gtk.ToggleButton(label="Automático" if chave == "auto" else ventoinhas_mod().NOME_PERFIL[chave])
+            b.connect("toggled", self._vt_perfil, chave)
+            grupo.pack_start(b, False, False, 0)
+            self.vt_perfis[chave] = b
+        self.vt_perfis["personalizado"].set_tooltip_text("Ajuste cada ventoinha abaixo")
+        self.vt_perfis["auto"].set_tooltip_text("O BIOS e o driver da placa de vídeo decidem, como sem o app")
+        linha.pack_start(grupo, False, False, 0)
+        self.vt_status = rotulo("", "status", xalign=1, wrap=True, chars=36)
+        linha.pack_end(self.vt_status, False, False, 0)
+        conteudo.pack_start(linha, False, False, 0)
+        self.vt_lista = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        self.vt_lista.pack_start(rotulo("Procurando as ventoinhas…", "intro"), False, False, 0)
+        conteudo.pack_start(self.vt_lista, False, False, 0)
+        botoes = Gtk.Box(spacing=8)
+        self.vt_aplicar = classe(Gtk.Button(label="Aplicar"), "botao-principal")
+        self.vt_aplicar.connect("clicked", self._vt_salvar)
+        botoes.pack_start(self.vt_aplicar, False, False, 0)
+        self.vt_msg = rotulo("", "status", wrap=True)
+        botoes.pack_start(self.vt_msg, False, False, 0)
+        conteudo.pack_start(botoes, False, False, 0)
+        conteudo.pack_start(rotulo("RGB", "secao"), False, False, 0)
+        self.rgb_caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        conteudo.pack_start(self.rgb_caixa, False, False, 0)
+        self.vt_w, self.vt_lido, self.vt_vivo, self.vt_mexendo = {}, 0, False, False
+        self.vt_cfg = {"perfil": "auto", "ventoinhas": {}}
+        self.vt_assinatura = None
+        self.rgb_lendo = False
+        GLib.timeout_add_seconds(2, self._vt_tick)
+        return pagina_rolavel(conteudo)
+
+    def _vt_ler(self, forcar=False):
+        if getattr(self, "vt_lendo", False) or (not forcar and time.time() - self.vt_lido < 30):
+            return
+        self.vt_lendo = True
+
+        def trabalho():
+            vt = ventoinhas_mod()
+            try:
+                dados = {"lista": vt.ventoinhas(), "fontes": vt.fontes(), "placa": vt.placa_sem_driver(),
+                         "it87": vt.it87_instalado(), "servico": os.path.exists("/etc/systemd/system/"
+                                                                                  "otimizador-mint-ventoinhas.service"),
+                         "cfg": vt.ler_config(), "erro": ""}
+            except Exception as e:     # noqa: BLE001 - mostra na página
+                dados = {"lista": [], "fontes": [], "placa": "", "it87": False, "servico": False,
+                         "cfg": vt.config_padrao(), "erro": str(e)}
+            GLib.idle_add(self._vt_montar, dados)
+        threading.Thread(target=trabalho, daemon=True).start()
+        self._rgb_ler()
+
+    def _vt_montar(self, dados):
+        vt = ventoinhas_mod()
+        self.vt_lendo = False
+        self.vt_lido = time.time()
+        self.vt_dados = dados
+        self.vt_assinatura = (dados["servico"], dados["it87"], tuple(v["id"] for v in dados["lista"]))
+        self.vt_cfg = json.loads(json.dumps(dados["cfg"]))
+        for w in self.vt_topo.get_children():
+            self.vt_topo.remove(w)
+        if dados["servico"]:
+            linha = Gtk.Box(spacing=10)
+            linha.pack_start(classe(Gtk.Image.new_from_icon_name("emblem-ok-symbolic", Gtk.IconSize.BUTTON),
+                                    "cor-ok"), False, False, 0)
+            linha.pack_start(rotulo("O controle das ventoinhas está ligado.", "linha-sub"), False, False, 0)
+            b = Gtk.Button(label="Desligar o controle")
+            b.set_tooltip_text("Para o serviço: todas as ventoinhas voltam para o automático do BIOS e do driver.")
+            b.connect("clicked", lambda *_: self.iniciar(["ventoinhasoff"]))
+            linha.pack_end(b, False, False, 0)
+            self.vt_topo.pack_start(linha, False, False, 0)
+        else:
+            self.vt_topo.pack_start(self._faixa(
+                "weather-windy-symbolic", "O controle ainda não está ligado",
+                "Escolha o perfil ou a curva e clique em Aplicar: o app liga um serviço do sistema que ajusta as "
+                "ventoinhas a cada 2 segundos (pede a senha de administrador uma vez)."), False, False, 0)
+        if dados["placa"] == "gigabyte" and not dados["it87"]:
+            caixa = self._faixa(
+                "dialog-information-symbolic", "As ventoinhas da placa-mãe não aparecem",
+                "O chip que controla as ventoinhas desta placa Gigabyte (IT8686E/IT8688E/IT8689E) não tem driver no "
+                "kernel. Dá para instalar o it87 do projeto frankcrawford, o driver mais usado para essas placas: ele "
+                "é compilado para o seu kernel e recompilado sozinho quando o kernel atualiza. Precisa de internet "
+                "e da senha de administrador.")
+            b = Gtk.Button(label="Instalar o driver da placa-mãe")
+            b.set_valign(Gtk.Align.CENTER)
+            b.connect("clicked", self._vt_instalar_it87)
+            caixa.pack_end(b, False, False, 0)
+            self.vt_topo.pack_start(caixa, False, False, 0)
+        elif dados["it87"]:
+            linha = Gtk.Box(spacing=10)
+            linha.pack_start(rotulo("Driver it87 das ventoinhas da placa-mãe instalado.", "status"), False, False, 0)
+            b = Gtk.Button(label="Remover o driver")
+            b.connect("clicked", lambda *_: self._confirmar(
+                "Remover o driver das ventoinhas da placa-mãe?",
+                "As ventoinhas da placa-mãe voltam a ser controladas só pelo BIOS.") and self.iniciar(["it87off"]))
+            linha.pack_end(b, False, False, 0)
+            self.vt_topo.pack_start(linha, False, False, 0)
+        elif dados["placa"] == "notebook":
+            self.vt_topo.pack_start(rotulo(
+                "Em notebook quem controla as ventoinhas é o firmware do fabricante; o Linux só deixa mexer em "
+                "alguns modelos (Dell, ThinkPad, alguns ASUS e MSI). Se a sua aparecer abaixo, dá para ajustar.",
+                "status", wrap=True), False, False, 0)
+        elif dados["placa"] == "desconhecido":
+            self.vt_topo.pack_start(rotulo(
+                "O Linux não encontrou as ventoinhas da placa-mãe: o chip dela não tem driver ou ele não está "
+                "carregado. Elas continuam funcionando pelo BIOS.", "status", wrap=True), False, False, 0)
+        self.vt_topo.show_all()
+        for w in self.vt_lista.get_children():
+            self.vt_lista.remove(w)
+        self.vt_w = {}
+        if dados["erro"]:
+            self.vt_lista.pack_start(rotulo(f"Não deu para ler as ventoinhas: {dados['erro']}", "intro", wrap=True),
+                                     False, False, 0)
+        elif not dados["lista"]:
+            self.vt_lista.pack_start(rotulo("Nenhuma ventoinha que o Linux deixe controlar foi encontrada.",
+                                            "intro", wrap=True), False, False, 0)
+        for v in dados["lista"]:
+            self.vt_lista.pack_start(self._vt_cartao(v, dados["fontes"]), False, False, 0)
+        self.vt_lista.show_all()
+        for w in self.vt_w.values():
+            self._vt_mostrar_modo(w)
+        self.vt_aplicar.set_sensitive(bool(dados["lista"]))
+        self._vt_marcar_perfil()
+        return False
+
+    def _vt_marcar_perfil(self):
+        self.vt_mexendo = True
+        atual = self.vt_cfg.get("perfil", "auto")
+        if self.vt_cfg.get("ventoinhas"):
+            atual = "personalizado"
+        for chave, b in self.vt_perfis.items():
+            b.set_active(chave == atual)
+        self.vt_mexendo = False
+
+    def _vt_perfil(self, botao, chave):
+        if self.vt_mexendo:
+            return
+        if not botao.get_active():
+            self.vt_mexendo = True
+            botao.set_active(True)          # um sempre fica marcado
+            self.vt_mexendo = False
+            return
+        if chave == "personalizado":
+            # parte do que cada ventoinha está fazendo agora
+            vt = ventoinhas_mod()
+            self.vt_cfg["ventoinhas"] = {i: vt.regra(self.vt_cfg, w["v"]) for i, w in self.vt_w.items()}
+        else:
+            self.vt_cfg = {"perfil": chave, "ventoinhas": {}}
+        self._vt_marcar_perfil()
+        self._vt_atualizar_cartoes()
+
+    def _vt_atualizar_cartoes(self):
+        vt = ventoinhas_mod()
+        self.vt_mexendo = True
+        for w in self.vt_w.values():
+            r = vt.regra(self.vt_cfg, w["v"])
+            w["modo"].set_active_id(r["modo"])
+            w["fonte"].set_active_id(r.get("fonte") or w["v"]["fonte_padrao"])
+            w["fixo"].set_value(float(r.get("fixo", 60)))
+            if r.get("curva"):
+                w["editor"].definir(r["curva"])
+            self._vt_mostrar_modo(w)
+        self.vt_mexendo = False
+
+    def _vt_cartao(self, v, fontes):
+        vt = ventoinhas_mod()
+        r = vt.regra(self.vt_cfg, v)
+        caixa = classe(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12), "cartao")
+        topo = Gtk.Box(spacing=12)
+        icone = "video-display-symbolic" if v["tipo"] == "nvidia" or v.get("chip") == "amdgpu" else \
+            "weather-windy-symbolic"
+        topo.pack_start(classe(Gtk.Image.new_from_icon_name(icone, Gtk.IconSize.DND), "icone-redondo"), False, False, 0)
+        textos = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        textos.pack_start(rotulo(v["nome"], "linha-titulo"), False, False, 0)
+        w = {"v": v}
+        w["vivo"] = rotulo("", "linha-sub")
+        textos.pack_start(w["vivo"], False, False, 0)
+        topo.pack_start(textos, True, True, 0)
+        w["modo"] = Gtk.ComboBoxText()
+        for chave, nome in (("auto", "Automático"), ("fixo", "Velocidade fixa"), ("curva", "Curva")):
+            w["modo"].append(chave, nome)
+        w["modo"].set_active_id(r["modo"])
+        w["modo"].set_valign(Gtk.Align.CENTER)
+        w["modo"].connect("changed", lambda *_: self._vt_mudou(w))
+        topo.pack_end(w["modo"], False, False, 0)
+        caixa.pack_start(topo, False, False, 0)
+        # fixo
+        w["caixa_fixo"] = Gtk.Box(spacing=10)
+        w["caixa_fixo"].pack_start(rotulo("Velocidade", "linha-sub"), False, False, 0)
+        w["fixo"] = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, max(v["min"], 0), 100, 5)
+        w["fixo"].set_value(float(r.get("fixo", 60)))
+        w["fixo"].set_hexpand(True)
+        w["fixo"].connect("format-value", lambda _s, x: f"{x:.0f} %")
+        w["fixo"].connect("value-changed", lambda *_: self._vt_mudou(w))
+        w["caixa_fixo"].pack_start(w["fixo"], True, True, 0)
+        caixa.pack_start(w["caixa_fixo"], False, False, 0)
+        # curva
+        w["caixa_curva"] = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        linha = Gtk.Box(spacing=8)
+        linha.pack_start(rotulo("Segue a temperatura de", "linha-sub"), False, False, 0)
+        w["fonte"] = Gtk.ComboBoxText()
+        for chave, nome in fontes:
+            w["fonte"].append(chave, nome)
+        w["fonte"].set_active_id(r.get("fonte") or v["fonte_padrao"])
+        w["fonte"].connect("changed", lambda *_: self._vt_mudou(w))
+        linha.pack_start(w["fonte"], False, False, 0)
+        linha.pack_end(rotulo("arraste os pontos · clique duplo põe um ponto · botão direito tira", "status"),
+                       False, False, 0)
+        w["caixa_curva"].pack_start(linha, False, False, 0)
+        nv = v["tipo"] == "nvidia" or v.get("chip") == "amdgpu"
+        w["editor"] = EditorCurva(r.get("curva") or vt.PERFIS["equilibrado"][1 if nv else 0], v["min"],
+                                  lambda _p: self._vt_mudou(w))
+        w["caixa_curva"].pack_start(w["editor"], False, False, 0)
+        base = Gtk.Box(spacing=6)
+        base.pack_start(rotulo("Começar de:", "status"), False, False, 0)
+        for p in ("silencioso", "equilibrado", "desempenho"):
+            b = Gtk.Button(label=vt.NOME_PERFIL[p])
+            b.connect("clicked", lambda _b, p=p: (w["editor"].definir(vt.PERFIS[p][1 if nv else 0]),
+                                                 self._vt_mudou(w)))
+            base.pack_start(b, False, False, 0)
+        if v["min"]:
+            base.pack_end(rotulo(f"a ventoinha não gira abaixo de {v['min']} %", "status"), False, False, 0)
+        w["caixa_curva"].pack_start(base, False, False, 0)
+        caixa.pack_start(w["caixa_curva"], False, False, 0)
+        self.vt_w[v["id"]] = w
+        return caixa
+
+    def _vt_mostrar_modo(self, w):
+        modo = w["modo"].get_active_id()
+        w["caixa_fixo"].set_visible(modo == "fixo")
+        w["caixa_curva"].set_visible(modo == "curva")
+
+    def _vt_mudou(self, w):
+        self._vt_mostrar_modo(w)
+        if self.vt_mexendo:
+            return
+        vt = ventoinhas_mod()
+        if not self.vt_cfg.get("ventoinhas"):
+            # saiu de um perfil pronto: as outras ventoinhas continuam como estavam
+            self.vt_cfg["ventoinhas"] = {i: vt.regra(self.vt_cfg, x["v"]) for i, x in self.vt_w.items()}
+        self.vt_cfg["perfil"] = "personalizado"
+        self.vt_cfg["ventoinhas"][w["v"]["id"]] = {
+            "modo": w["modo"].get_active_id(), "fonte": w["fonte"].get_active_id(),
+            "fixo": round(w["fixo"].get_value()), "curva": [list(p) for p in w["editor"].pontos]}
+        self._vt_marcar_perfil()
+        self.vt_msg.set_text("Alterações ainda não aplicadas")
+
+    def _vt_salvar(self, *_):
+        cfg = json.loads(json.dumps(self.vt_cfg))
+        baixo = [w["v"]["nome"] for i, w in self.vt_w.items()
+                 if cfg.get("ventoinhas", {}).get(i, {}).get("modo") == "fixo"
+                 and cfg["ventoinhas"][i].get("fixo", 100) < 40 and w["v"]["tipo"] == "pwm"]
+        if baixo and not self._confirmar(
+                "Velocidade fixa baixa", f"{', '.join(baixo)} vai ficar sempre devagar, mesmo com o PC esquentando "
+                "(só sobe sozinha na temperatura de emergência). Para o cooler do processador, uma curva é mais "
+                "segura. Aplicar assim mesmo?"):
+            return
+        if SIMULAR:
+            self.vt_msg.set_text("Simulação: nada foi aplicado")
+            return
+        self.vt_aplicar.set_sensitive(False)
+        self.vt_msg.set_text("Aplicando…")
+        servico = self.vt_dados.get("servico")
+
+        def trabalho():
+            liberado = subprocess.run(["sudo", "-n", "true"], stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL).returncode == 0
+            if not liberado:
+                liberado = subprocess.run([SCRIPT, "--autorizar"], stdin=subprocess.DEVNULL,
+                                          capture_output=True).returncode == 0
+            erro = "senha não informada" if not liberado else ""
+            if liberado:
+                tmp = os.path.join(CASA, ".cache/otimizador-mint-ventoinhas.json")
+                os.makedirs(os.path.dirname(tmp), exist_ok=True)
+                with open(tmp, "w") as f:
+                    json.dump(cfg, f, ensure_ascii=False, indent=1)
+                r = subprocess.run(["sudo", "-n", "install", "-D", "-m", "644", "-o", "root", "-g", "root", tmp,
+                                    "/etc/otimizador-mint/ventoinhas.json"], capture_output=True, text=True)
+                os.remove(tmp)
+                if r.returncode != 0:
+                    erro = (r.stderr.strip().splitlines() or ["erro"])[-1]
+            GLib.idle_add(self._vt_salvo, erro, servico)
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _vt_salvo(self, erro, servico):
+        self.vt_aplicar.set_sensitive(True)
+        if erro:
+            self.vt_msg.set_text(f"Não aplicado: {erro}")
+            return False
+        self.vt_msg.set_text("Aplicado: vale em até 2 segundos" if servico else "Salvo")
+        if not servico:
+            self.vt_lido = 0
+            self.iniciar(["ventoinhas"])      # primeira vez: liga o serviço que aplica as curvas
+        return False
+
+    def _vt_instalar_it87(self, *_):
+        if not self._confirmar(
+                "Instalar o driver das ventoinhas da placa-mãe?",
+                "O app vai baixar o it87 do GitHub (projeto frankcrawford/it87), compilar para o seu kernel com o "
+                "DKMS (instala dkms, build-essential e os headers do kernel) e carregar o driver com a opção que as "
+                "placas Gigabyte precisam (ignore_resource_conflict).\n\nÉ um driver de terceiros, fora do kernel "
+                "oficial. Ele é bem usado, mas em algumas placas Gigabyte divide o chip com o BIOS e pode dar "
+                "leituras erradas ou, raramente, travar o PC. Se algo estranho acontecer, use \"Remover o driver\" "
+                "nesta página (ou, no terminal: otimizador-mint --executar it87off)."):
+            return
+        self.vt_lido = 0
+        self.iniciar(["it87"])
+
+    def _vt_tick(self):
+        if self.abas.get_visible_child_name() != "ventoinhas" or not self.vt_w or self.vt_vivo:
+            if self.abas.get_visible_child_name() == "ventoinhas" and not self.vt_lido:
+                self._vt_ler(forcar=True)
+            return True
+        self.vt_vivo = True
+        ws = dict(self.vt_w)
+
+        def trabalho():
+            vt = ventoinhas_mod()
+            try:
+                agora = {v["id"]: v for v in vt.ventoinhas()}
+                temps = {}
+                for i, w in ws.items():
+                    f = w["fonte"].get_active_id() or w["v"]["fonte_padrao"]
+                    if f not in temps:
+                        temps[f] = vt.temperatura(f)[0]
+                estado = vt.estado_servico()
+                assinatura = (os.path.exists("/etc/systemd/system/otimizador-mint-ventoinhas.service"),
+                              vt.it87_instalado(), tuple(agora))
+            except Exception:          # noqa: BLE001
+                agora, temps, estado, assinatura = {}, {}, None, None
+            GLib.idle_add(self._vt_vivo_pronto, agora, temps, estado, assinatura)
+        threading.Thread(target=trabalho, daemon=True).start()
+        return True
+
+    def _vt_vivo_pronto(self, agora, temps, estado, assinatura):
+        self.vt_vivo = False
+        if assinatura and self.vt_assinatura and assinatura != self.vt_assinatura:
+            self._vt_ler(forcar=True)     # serviço ou driver mudou (voltou de uma instalação): monta de novo
+            return False
+        for i, w in self.vt_w.items():
+            v = agora.get(i)
+            f = w["fonte"].get_active_id() or w["v"]["fonte_padrao"]
+            t = temps.get(f)
+            partes = []
+            if v:
+                if v.get("rpm") is not None:
+                    partes.append("parada" if v["rpm"] == 0 else f"{v['rpm']:,} rpm".replace(",", "."))
+                if v.get("pct") is not None:
+                    partes.append(f"{v['pct']} %")
+            if t is not None:
+                curto = "processador" if f == "cpu" else "placa de vídeo" if f.startswith("gpu-") else \
+                    "placa-mãe" if f == "placa" else "o mais quente"
+                partes.append(f"{curto} {t:.0f} °C")
+            info = (estado or {}).get("ventoinhas", {}).get(i, {})
+            if info.get("aviso"):
+                partes.append(info["aviso"])
+            elif info.get("modo") in ("curva", "fixo") and info.get("alvo") is not None:
+                partes.append(f"alvo {info['alvo']} %")
+            w["vivo"].set_text(" · ".join(partes))
+            w["editor"].agora = t
+            w["editor"].queue_draw()
+        if getattr(self, "vt_dados", None) and self.vt_dados.get("servico"):
+            self.vt_status.set_text("serviço aplicando agora" if estado else "o serviço não está respondendo")
+        return False
+
+    # ---- RGB
+    def _rgb_ler(self):
+        if self.rgb_lendo:
+            return
+        self.rgb_lendo = True
+        for w in self.rgb_caixa.get_children():
+            self.rgb_caixa.remove(w)
+        linha = Gtk.Box(spacing=8)
+        linha.pack_start(Gtk.Spinner(active=True), False, False, 0)
+        linha.pack_start(rotulo("Procurando o que tem RGB neste PC… (leva alguns segundos)", "status"), False, False, 0)
+        self.rgb_caixa.pack_start(linha, False, False, 0)
+        self.rgb_caixa.show_all()
+
+        def trabalho():
+            import rgb
+            cmd = rgb.comando()
+            ds = rgb.dispositivos() if cmd else None
+            GLib.idle_add(self._rgb_montar, bool(cmd), ds or [], rgb.ler_config())
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _rgb_montar(self, instalado, ds, cfg):
+        import rgb
+        self.rgb_lendo = False
+        for w in self.rgb_caixa.get_children():
+            self.rgb_caixa.remove(w)
+        if not instalado:
+            caixa = self._faixa(
+                "preferences-color-symbolic", "Para mexer no RGB, o app usa o OpenRGB",
+                "É o programa livre que conversa com o RGB da placa-mãe, da memória, da placa de vídeo, de coolers, "
+                "teclados e mouses de quase todas as marcas. O app instala o OpenRGB pelo Flathub (precisa de "
+                "internet e da senha de administrador) com as permissões de acesso ao USB e ao SMBus, e você controla "
+                "tudo daqui: cor, efeito e brilho.")
+            b = Gtk.Button(label="Instalar o OpenRGB")
+            b.set_valign(Gtk.Align.CENTER)
+            b.connect("clicked", lambda *_: self.iniciar(["openrgb"]))
+            caixa.pack_end(b, False, False, 0)
+            self.rgb_caixa.pack_start(caixa, False, False, 0)
+            self.rgb_caixa.show_all()
+            return False
+        self.rgb_ds = ds
+        self.rgb_checks = {}
+        if not ds:
+            self.rgb_caixa.pack_start(self._faixa(
+                "dialog-information-symbolic", "Nenhum aparelho com RGB encontrado",
+                "Se o PC tem RGB, reinicie uma vez depois de instalar o OpenRGB: as permissões novas do USB e do "
+                "SMBus só valem depois. Pentes e placas de vídeo sem RGB não aparecem."), False, False, 0)
+        else:
+            lista = nova_lista()
+            escolhidos = cfg.get("dispositivos")
+            for d in ds:
+                row = Gtk.ListBoxRow(activatable=False)
+                c = Gtk.Box(spacing=12, margin=10)
+                ck = Gtk.CheckButton()
+                ck.set_active(escolhidos is None or d["indice"] in escolhidos)
+                ck.connect("toggled", lambda *_: self._rgb_modos())
+                self.rgb_checks[d["indice"]] = ck
+                c.pack_start(ck, False, False, 0)
+                t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                t.pack_start(rotulo(d["nome"], "linha-titulo"), False, False, 0)
+                t.pack_start(rotulo(" · ".join(x for x in (rgb.TIPOS.get(d["tipo"], d["tipo"]),
+                                                           f"{d['leds']} LEDs" if d["leds"] else "",
+                                                           f"{len(d['zonas'])} zonas" if d["zonas"] else "") if x),
+                                    "linha-sub"), False, False, 0)
+                c.pack_start(t, True, True, 0)
+                row.add(c)
+                lista.add(row)
+            self.rgb_caixa.pack_start(lista, False, False, 0)
+            controles = Gtk.Box(spacing=10)
+            controles.pack_start(rotulo("Efeito", "linha-sub"), False, False, 0)
+            self.rgb_modo = Gtk.ComboBoxText()
+            controles.pack_start(self.rgb_modo, False, False, 0)
+            controles.pack_start(rotulo("Cor", "linha-sub"), False, False, 0)
+            self.rgb_cor = Gtk.ColorButton()
+            cor = Gdk.RGBA()
+            cor.parse("#" + cfg.get("cor", "3DA5FA"))
+            self.rgb_cor.set_rgba(cor)
+            controles.pack_start(self.rgb_cor, False, False, 0)
+            controles.pack_start(rotulo("Brilho", "linha-sub"), False, False, 0)
+            self.rgb_brilho = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
+            self.rgb_brilho.set_value(float(cfg.get("brilho", 100)))
+            self.rgb_brilho.set_size_request(160, -1)
+            self.rgb_brilho.connect("format-value", lambda _s, x: f"{x:.0f} %")
+            controles.pack_start(self.rgb_brilho, False, False, 0)
+            self.rgb_caixa.pack_start(controles, False, False, 0)
+            self._rgb_modos(cfg.get("modo"))
+            botoes = Gtk.Box(spacing=8)
+            b = classe(Gtk.Button(label="Aplicar no RGB"), "botao-principal")
+            b.connect("clicked", lambda *_: self._rgb_aplicar(False))
+            botoes.pack_start(b, False, False, 0)
+            b = Gtk.Button(label="Desligar as luzes")
+            b.connect("clicked", lambda *_: self._rgb_aplicar(True))
+            botoes.pack_start(b, False, False, 0)
+            self.rgb_msg = rotulo("A escolha é aplicada de novo em cada login." if cfg else "", "status", wrap=True)
+            botoes.pack_start(self.rgb_msg, False, False, 0)
+            self.rgb_caixa.pack_start(botoes, False, False, 0)
+        rodape = Gtk.Box(spacing=8)
+        b = Gtk.Button(label="Procurar de novo")
+        b.connect("clicked", lambda *_: self._rgb_ler())
+        rodape.pack_start(b, False, False, 0)
+        b = Gtk.Button(label="Remover o OpenRGB")
+        b.connect("clicked", lambda *_: self._confirmar("Remover o OpenRGB?", "O RGB fica como está até desligar o "
+                                                        "PC da tomada; depois volta ao padrão da placa.")
+                  and self.iniciar(["openrgboff"]))
+        rodape.pack_end(b, False, False, 0)
+        self.rgb_caixa.pack_start(rodape, False, False, 0)
+        self.rgb_caixa.show_all()
+        return False
+
+    def _rgb_escolhidos(self):
+        return [i for i, ck in self.rgb_checks.items() if ck.get_active()]
+
+    def _rgb_modos(self, preferido=None):
+        import rgb
+        if not hasattr(self, "rgb_modo"):
+            return
+        atual = preferido or self.rgb_modo.get_active_id()
+        sel = [d for d in self.rgb_ds if d["indice"] in self._rgb_escolhidos()]
+        comuns = None
+        for d in sel:
+            ms = {m.lower(): m for m in rgb.modos_visiveis(d)}
+            comuns = ms if comuns is None else {k: v for k, v in comuns.items() if k in ms}
+        self.rgb_modo.remove_all()
+        for k, m in (comuns or {}).items():
+            self.rgb_modo.append(m, rgb.nome_modo(m))
+        if not (atual and self.rgb_modo.set_active_id(atual)):
+            if not self.rgb_modo.set_active_id(next((m for k, m in (comuns or {}).items() if k == "static"), "")):
+                self.rgb_modo.set_active(0)
+
+    def _rgb_aplicar(self, desligar):
+        import rgb
+        escolhidos = self._rgb_escolhidos()
+        if not escolhidos:
+            self.rgb_msg.set_text("Marque pelo menos um aparelho")
+            return
+        c = self.rgb_cor.get_rgba()
+        cor = f"{round(c.red * 255):02X}{round(c.green * 255):02X}{round(c.blue * 255):02X}"
+        modo = self.rgb_modo.get_active_id() or "Static"
+        brilho = round(self.rgb_brilho.get_value())
+        todos = len(escolhidos) == len(self.rgb_ds)
+        cfg = {"dispositivos": None if todos else escolhidos, "modo": modo, "cor": cor, "brilho": brilho,
+               "desligado": desligar}
+        if SIMULAR:
+            self.rgb_msg.set_text("Simulação: o RGB não foi mudado")
+            return
+        self.rgb_msg.set_text("Aplicando…")
+
+        def trabalho():
+            ok, msg = rgb.desligar(escolhidos) if desligar else rgb.aplicar(escolhidos, modo, cor, brilho)
+            if ok:
+                rgb.salvar_config(cfg)
+            GLib.idle_add(self.rgb_msg.set_text, ("Luzes desligadas" if desligar else "Aplicado")
+                          + " · volta sozinho em cada login" if ok else f"Não deu: {msg}")
+        threading.Thread(target=trabalho, daemon=True).start()
+
     # ================================================ DESINSTALAR PROGRAMAS
     AP_TIPOS = {"deb": "", "flatpak": "Flatpak", "snap": "Snap", "manual": "instalado à mão", "web": "app da web"}
     AP_PLANO = os.path.join(LOG_DIR, "plano-desinstalar.json")
@@ -6069,6 +6745,13 @@ def verificar_no_login():
         tentados = ler_guardiao().get("tentados", [])
         problemas = [k for k in problemas if k not in GUARDIAO_REAPLICA or k in tentados]
     avisar_discos()
+    try:                       # o RGB volta ao padrão da placa quando o PC fica sem energia: aplica de novo
+        import rgb
+        r = rgb.reaplicar()
+        if r is not None:
+            print("RGB:", "aplicado de novo" if r[0] else f"não deu ({r[1]})")
+    except Exception as e:     # noqa: BLE001
+        print("RGB: não deu para aplicar:", e)
     if not problemas:
         print("Tudo valendo.")
         return

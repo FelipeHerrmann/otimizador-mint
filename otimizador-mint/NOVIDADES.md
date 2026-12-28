@@ -1,5 +1,12 @@
 # Novidades do Otimizador Mint
 
+## 1.21
+- Nova página "Ventoinhas e RGB" (Ferramentas): perfis prontos (Silencioso, Equilibrado, Desempenho, Máximo) ou, para cada ventoinha, velocidade fixa ou uma curva temperatura → velocidade que você monta arrastando os pontos, com a temperatura de agora marcada no gráfico
+- A curva pode seguir o processador, a placa de vídeo, a placa-mãe ou a mais quente; funciona com as ventoinhas da placa-mãe, das placas NVIDIA (sem precisar do Coolbits) e das AMD
+- Travas de segurança: nunca abaixo do mínimo da ventoinha, 100 % na temperatura de emergência em qualquer modo, volta para o automático se a temperatura não puder ser lida ou se o serviço parar
+- Placas Gigabyte cujo chip das ventoinhas o kernel não reconhece (IT8686E/IT8688E/IT8689E): botão para instalar o driver it87 (frankcrawford) pelo DKMS, com aviso e botão para remover
+- RGB pelo OpenRGB: instala pelo Flathub com as permissões do USB e do SMBus, lista o que tem RGB e muda efeito, cor e brilho ou desliga as luzes; a escolha volta sozinha em cada login
+
 ## 1.20
 - A página "Saúde dos discos" virou "Saúde dos componentes": além dos discos, um cartão para o processador, cada placa de vídeo, a memória RAM, a placa-mãe e a bateria (em notebook), com situação geral e os números principais atualizando a cada 2 segundos
 - Processador: temperatura com o limite em que ele freia, uso, clock, núcleos e cache, turbo, controle de frequência, erros de hardware (Machine Check) e avisos de calor dos últimos 30 dias

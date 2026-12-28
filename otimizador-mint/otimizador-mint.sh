@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.20"
+VERSAO="1.21"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
@@ -1543,7 +1543,7 @@ registrar_item() {   # registrar_item ITEM
         dnsusar) chave=dns; [ "$detalhe" = roteador ] && apagar=dns ;;
         memoria|zram|earlyoom) detalhe=$PERFIL ;;       # lembra com qual perfil foi aplicado
         eth) chave="eth:${detalhe%%:*}"; detalhe=${detalhe#*:} ;;
-        initramfsoff|bootlimpooff|manutencaooff|hwpboostoff|mglruoff|memfluidaoff|ksmoff|preemptoff|videogpuoff|nvmeapstoff|zramoff|zswapoff|guardiaooff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|animacoesoff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|harpyramoff|redeplusoff|cpufixooff|gamemodeoff|shadercacheoff|ntsyncoff|jogosgpuoff)
+        initramfsoff|bootlimpooff|manutencaooff|hwpboostoff|mglruoff|memfluidaoff|ksmoff|preemptoff|videogpuoff|nvmeapstoff|zramoff|zswapoff|guardiaooff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|animacoesoff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|harpyramoff|redeplusoff|cpufixooff|gamemodeoff|shadercacheoff|ntsyncoff|jogosgpuoff|ventoinhasoff|it87off|openrgboff)
             apagar=${chave%off} ;;
     esac
     {
@@ -1862,6 +1862,161 @@ otim_harpyramoff() {
     run rm -f "$HARPY_UNIT"
     run systemctl --user daemon-reload
     log "  a memória volta a ser do sistema; o Harpy continua funcionando normalmente"
+}
+
+# ======================= VENTOINHAS E RGB =======================
+VENT_DIR="/usr/local/lib/otimizador-mint-ventoinhas"
+VENT_SERV="otimizador-mint-ventoinhas"
+VENT_UNIT="/etc/systemd/system/$VENT_SERV.service"
+VENT_CONF="/etc/otimizador-mint/ventoinhas.json"
+IT87_VER="otimizador"
+IT87_SRC="/usr/src/it87-$IT87_VER"
+IT87_URL="https://github.com/frankcrawford/it87/archive/refs/heads/master.tar.gz"
+IT87_CONF="/etc/modprobe.d/otimizador-it87.conf"
+IT87_LOAD="/etc/modules-load.d/otimizador-it87.conf"
+OPENRGB_ID="org.openrgb.OpenRGB"
+OPENRGB_UDEV="/etc/udev/rules.d/60-openrgb.rules"
+OPENRGB_I2C="/etc/modules-load.d/otimizador-i2c-dev.conf"
+
+otim_ventoinhas() {
+    titulo "Controle das ventoinhas (velocidade fixa ou curva por temperatura)"
+    local aqui f; aqui=$(dirname "$(readlink -f "$0")")
+    for f in ventoinhas.py saude_componentes.py saude_discos.py; do
+        [ -f "$aqui/$f" ] || { falhou "não achei o $f ao lado do script"; return 1; }
+    done
+    # o serviço roda como root: usa uma cópia do root (o usuário não pode trocar o código que o root executa)
+    root install -d -m 755 -o root -g root "$VENT_DIR" /etc/otimizador-mint
+    for f in ventoinhas.py saude_componentes.py saude_discos.py; do
+        root install -m 644 -o root -g root "$aqui/$f" "$VENT_DIR/$f"
+    done
+    if [ "$SIMULAR" -eq 1 ] || ! [ -f "$VENT_CONF" ]; then
+        # começa no automático: nada muda até você escolher um perfil ou uma curva na página
+        grava_root "$VENT_CONF" <<<'{"perfil": "auto", "ventoinhas": {}}'
+    fi
+    grava_root "$VENT_UNIT" <<EOF
+# Gerado pelo $APP: aplica a curva de cada ventoinha a cada 2 segundos.
+# Ao parar (ou se cair), as ventoinhas voltam para o controle automático do BIOS e do driver.
+[Unit]
+Description=Otimizador Mint: controle das ventoinhas
+After=systemd-modules-load.service nvidia-persistenced.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I $VENT_DIR/ventoinhas.py --servico
+Restart=always
+RestartSec=5
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    root systemctl daemon-reload
+    root systemctl enable "$VENT_SERV.service"
+    root systemctl restart "$VENT_SERV.service"
+    if [ "$SIMULAR" -eq 0 ]; then
+        sleep 3
+        if systemctl is-active -q "$VENT_SERV.service"; then
+            log "  Conferido: o serviço está rodando. Escolha o perfil ou a curva na página Ventoinhas e RGB."
+        else
+            falhou "o serviço das ventoinhas não ficou rodando (veja: journalctl -u $VENT_SERV)"; return 1
+        fi
+    fi
+}
+otim_ventoinhasoff() {
+    [ -f "$VENT_UNIT" ] || [ -d "$VENT_DIR" ] || return 0
+    titulo "Controle das ventoinhas: desligado (voltam para o automático do BIOS e do driver)"
+    root systemctl disable --now "$VENT_SERV.service"       # ao parar, o serviço devolve o automático
+    root rm -f "$VENT_UNIT" "$VENT_CONF"
+    root rm -rf "$VENT_DIR"
+    root systemctl daemon-reload
+}
+
+otim_it87() {
+    titulo "Driver das ventoinhas da placa-mãe (it87, do projeto frankcrawford/it87)"
+    log "  O kernel não tem driver para o chip das ventoinhas de várias placas Gigabyte (IT8686E, IT8688E, IT8689E)."
+    log "  Este é o driver mais usado para elas; ele é compilado para o seu kernel (DKMS) e recompilado sozinho"
+    log "  quando o kernel atualiza."
+    apt_update
+    instalar dkms build-essential "linux-headers-$(uname -r)" curl || { falhou "instalar o que o driver precisa"; return 1; }
+    if [ "$SIMULAR" -eq 1 ]; then
+        log "  [simulação] baixaria $IT87_URL, compilaria com o DKMS e carregaria o it87"
+        log "  [simulação] gravaria $IT87_CONF (options it87 ignore_resource_conflict=1) e $IT87_LOAD"
+        return 0
+    fi
+    local tmp; tmp=$(mktemp -d)
+    curl -fsSL --max-time 120 -o "$tmp/it87.tar.gz" "$IT87_URL" || { rm -rf "$tmp"; falhou "baixar o driver (sem internet?)"; return 1; }
+    root dkms remove -m it87 -v "$IT87_VER" --all >/dev/null 2>&1
+    root rm -rf "$IT87_SRC"
+    root mkdir -p "$IT87_SRC"
+    root tar -xzf "$tmp/it87.tar.gz" --strip-components=1 -C "$IT87_SRC" || { rm -rf "$tmp"; falhou "abrir o driver baixado"; return 1; }
+    rm -rf "$tmp"
+    # dkms.conf próprio: compila do jeito padrão do kernel, com versão fixa (fica fácil de remover)
+    grava_root "$IT87_SRC/dkms.conf" <<'EOF'
+PACKAGE_NAME="it87"
+PACKAGE_VERSION="otimizador"
+BUILT_MODULE_NAME[0]="it87"
+DEST_MODULE_LOCATION[0]="/updates/dkms"
+MAKE[0]="make -C ${kernel_source_dir} M=${dkms_tree}/${PACKAGE_NAME}/${PACKAGE_VERSION}/build modules"
+CLEAN="make -C ${kernel_source_dir} M=${dkms_tree}/${PACKAGE_NAME}/${PACKAGE_VERSION}/build clean"
+AUTOINSTALL="yes"
+EOF
+    root dkms add -m it87 -v "$IT87_VER" || { falhou "registrar o driver no DKMS"; return 1; }
+    root dkms install -m it87 -v "$IT87_VER" || { falhou "compilar o driver (veja /var/lib/dkms/it87/$IT87_VER/build/make.log)"; return 1; }
+    # nas Gigabyte o BIOS reserva as portas do chip (ACPI): sem isso o driver se recusa a carregar
+    grava_root "$IT87_CONF" <<<"# Gerado pelo $APP: deixa o it87 usar o chip que o BIOS reserva
+options it87 ignore_resource_conflict=1"
+    grava_root "$IT87_LOAD" <<<"it87"
+    root modprobe -r it87 2>/dev/null
+    root modprobe it87 || { falhou "o driver não reconheceu o chip desta placa (desfaça pela página)"; return 1; }
+    sleep 1
+    if ls /sys/class/hwmon/hwmon*/pwm1 >/dev/null 2>&1 && grep -qlE '^it8' /sys/class/hwmon/hwmon*/name; then
+        log "  Conferido: o Linux agora vê as ventoinhas da placa-mãe ($(grep -hE '^it8' /sys/class/hwmon/hwmon*/name | sort -u | tr '\n' ' '))."
+        systemctl is-active -q "$VENT_SERV.service" && root systemctl restart "$VENT_SERV.service"
+    else
+        falhou "o driver carregou, mas não apareceu nenhuma ventoinha controlável"; return 1
+    fi
+}
+otim_it87off() {
+    [ -f "$IT87_CONF" ] || [ -d "$IT87_SRC" ] || [ -d /var/lib/dkms/it87 ] || return 0
+    titulo "Driver das ventoinhas da placa-mãe: removido (o BIOS volta a cuidar delas sozinho)"
+    systemctl is-active -q "$VENT_SERV.service" && root systemctl restart "$VENT_SERV.service"
+    root modprobe -r it87 2>/dev/null
+    root rm -f "$IT87_CONF" "$IT87_LOAD"
+    root dkms remove -m it87 -v "$IT87_VER" --all
+    root rm -rf "$IT87_SRC"
+}
+
+otim_openrgb() {
+    titulo "OpenRGB: controle do RGB da placa-mãe, memória, placa de vídeo e periféricos"
+    instalar flatpak || { falhou "instalar o Flatpak"; return 1; }
+    root flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+    root flatpak install -y --noninteractive flathub "$OPENRGB_ID" || { falhou "instalar o OpenRGB (sem internet?)"; return 1; }
+    # o Flatpak não instala as regras de acesso ao USB e ao SMBus: sem elas o OpenRGB não vê nada
+    local regras
+    regras=$(find /var/lib/flatpak/app/$OPENRGB_ID/current/active/files -name '60-openrgb.rules' 2>/dev/null | head -1)
+    if [ -n "$regras" ]; then
+        root install -m 644 "$regras" "$OPENRGB_UDEV"
+    else
+        grava_root "$OPENRGB_UDEV" <<'EOF'
+# Gerado pelo Otimizador Mint: acesso do usuário aos controladores de RGB (USB HID e SMBus)
+SUBSYSTEM=="hidraw", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{bInterfaceClass}=="03", TAG+="uaccess"
+KERNEL=="i2c-[0-9]*", TAG+="uaccess"
+EOF
+    fi
+    grava_root "$OPENRGB_I2C" <<<"i2c-dev"      # RGB de memória e de algumas placas de vídeo fica no SMBus
+    root modprobe i2c-dev
+    root udevadm control --reload-rules
+    root udevadm trigger
+    log "  Pronto: a página Ventoinhas e RGB mostra o que tem RGB neste PC."
+}
+otim_openrgboff() {
+    [ -f "$OPENRGB_UDEV" ] || flatpak info "$OPENRGB_ID" >/dev/null 2>&1 || return 0
+    titulo "OpenRGB: removido (o RGB fica como está até desligar o PC)"
+    root flatpak uninstall -y --noninteractive "$OPENRGB_ID"
+    root rm -f "$OPENRGB_UDEV" "$OPENRGB_I2C"
+    root udevadm control --reload-rules
+    rm -f "$HOME/.config/otimizador-mint/rgb.json"
 }
 
 # ======================= REDE: pacotes, DNS e placa de rede =======================
@@ -2742,6 +2897,7 @@ reverter() {
     ram_cache_off
     ram_apps_off
     otim_harpyramoff
+    otim_ventoinhasoff
     rede_pacotes_off
     rede_eth_reverter
     root rm -f "$DISPATCHER"
@@ -2784,6 +2940,7 @@ desinstalar() {
         fi
     fi
     otim_harpyramoff      # o serviço roda de dentro da pasta do app, que vai ser apagada
+    otim_ventoinhasoff
     otim_guardiaooff
     # a regra que lembra a senha por 30 minutos sai junto
     [ -f "$SUDO_REGRA" ] && { log "  removendo $SUDO_REGRA"; root rm -f "$SUDO_REGRA"; }
@@ -2953,6 +3110,12 @@ executar() {
             appsramoff) ram_apps_off ;;
             harpyram) otim_harpyram ;;
             harpyramoff) otim_harpyramoff ;;
+            ventoinhas) otim_ventoinhas ;;
+            ventoinhasoff) otim_ventoinhasoff ;;
+            it87) otim_it87 ;;
+            it87off) otim_it87off ;;
+            openrgb) otim_openrgb ;;
+            openrgboff) otim_openrgboff ;;
             redeoff) otim_redeoff ;;
             redeplus) rede_pacotes ;;
             redeplusoff) rede_pacotes_off ;;

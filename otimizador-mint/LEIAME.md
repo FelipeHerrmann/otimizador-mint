@@ -77,6 +77,28 @@ Na mesma página, sem senha (SMART pelo UDisks, o mesmo do app Discos):
 - No login, uma notificação avisa de problemas novos nos discos (cada um uma vez só).
 - Pelo terminal: `python3 ~/.local/share/otimizador-mint/app/saude_discos.py`.
 
+## Ventoinhas e RGB (versão 1.21)
+Página **Ferramentas → Ventoinhas e RGB**:
+- **Perfis:** Automático (o BIOS e o driver decidem, como sem o app), Silencioso, Equilibrado, Desempenho, Máximo e
+  Personalizado.
+- **Por ventoinha:** automático, velocidade fixa ou curva. A curva segue a temperatura do processador, da placa de vídeo,
+  da placa-mãe ou da mais quente; os pontos se arrastam com o mouse (clique duplo põe um ponto, botão direito tira) e a
+  linha laranja mostra a temperatura de agora.
+- **Quem aplica:** o serviço `otimizador-mint-ventoinhas` (root, uma cópia em `/usr/local/lib/otimizador-mint-ventoinhas`),
+  a cada 2 segundos, com a configuração em `/etc/otimizador-mint/ventoinhas.json`. Ventoinhas da placa-mãe pelo hwmon
+  (pwm), NVIDIA pelo NVML (sem Coolbits) e AMD pelo amdgpu.
+- **Travas:** nunca abaixo do mínimo da ventoinha; processador a 90 °C ou placa de vídeo a 3 °C do limite: 100 % em
+  qualquer modo; temperatura que não dá para ler: volta para o automático; para baixar, espera a temperatura cair 3 °C.
+  Se o serviço parar ou cair, todas as ventoinhas voltam para o automático.
+- **Placas Gigabyte (IT8686E/IT8688E/IT8689E):** o kernel não tem driver para o chip das ventoinhas. O botão "Instalar o
+  driver da placa-mãe" baixa o it87 do projeto frankcrawford, compila com o DKMS e carrega com
+  `ignore_resource_conflict=1`. É um driver de terceiros: em algumas placas pode dar leituras erradas ou travar.
+  Para tirar: botão "Remover o driver" ou `otimizador-mint --executar it87off`.
+- **RGB:** pelo OpenRGB (Flathub), com as regras de acesso ao USB e ao SMBus. A página lista o que tem RGB, e você
+  escolhe efeito, cor e brilho ou desliga as luzes. A escolha fica em `~/.config/otimizador-mint/rgb.json` e é aplicada
+  de novo em cada login.
+- O "Desfazer tudo" e a desinstalação desligam o serviço (as ventoinhas voltam para o automático).
+
 ## Desfazer
 Menu → "Desfazer otimizações". Backups ficam em `/var/backups/otimizador-mint`, logs em `~/.local/share/otimizador-mint`.
 
@@ -145,8 +167,8 @@ Tudo foi conferido para funcionar ligado ao mesmo tempo, sem um ajuste desfazer 
   "Otimizar o disco" mostra um aviso.
 
 ## Como a janela funciona (versão 1.4)
-- **Menu lateral** com 14 páginas, em 4 grupos: Visão geral (Início), Otimizar (Limpeza, Memória, Processador e
-  energia, Disco, Rede, Navegador, Jogos, Inicialização), Ferramentas (Desinstalar programas, Saúde dos componentes, Monitor, Espaço em disco) e Sistema (Manutenção).
+- **Menu lateral** com 15 páginas, em 4 grupos: Visão geral (Início), Otimizar (Limpeza, Memória, Processador e
+  energia, Disco, Rede, Navegador, Jogos, Inicialização), Ferramentas (Desinstalar programas, Saúde dos componentes, Ventoinhas e RGB, Monitor, Espaço em disco) e Sistema (Manutenção).
   Um número amarelo no menu indica ajustes que precisam de atenção naquela página.
 - **Início**: cartões de memória/disco/lixo/boot, a otimização recomendada (só liga o que ainda falta) e
   "Seus ajustes", com o botão **Corrigir** para o que estiver ligado mas sem efeito.
