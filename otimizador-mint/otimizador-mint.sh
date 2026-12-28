@@ -1932,57 +1932,67 @@ otim_ventoinhasoff() {
 }
 
 otim_it87() {
-    titulo "Driver das ventoinhas da placa-mãe (it87, do projeto frankcrawford/it87)"
+    titulo "Driver das ventoinhas da placa-mãe (it87, do projeto frankcrawford/it87): em teste até reiniciar"
     log "  O kernel não tem driver para o chip das ventoinhas de várias placas Gigabyte (IT8686E, IT8688E, IT8689E)."
     log "  Este é o driver mais usado para elas; ele é compilado para o seu kernel (DKMS) e recompilado sozinho"
-    log "  quando o kernel atualiza."
+    log "  quando o kernel atualiza. Fica valendo só até reiniciar: se estiver tudo bem, confirme na página."
     apt_update
     instalar dkms build-essential "linux-headers-$(uname -r)" curl || { falhou "instalar o que o driver precisa"; return 1; }
     if [ "$SIMULAR" -eq 1 ]; then
-        log "  [simulação] baixaria $IT87_URL, compilaria com o DKMS e carregaria o it87"
-        log "  [simulação] gravaria $IT87_CONF (options it87 ignore_resource_conflict=1) e $IT87_LOAD"
+        log "  [simulação] baixaria $IT87_URL, compilaria com o DKMS e carregaria o it87 (sem ignore_resource_conflict)"
         return 0
     fi
-    local tmp; tmp=$(mktemp -d)
-    curl -fsSL --max-time 120 -o "$tmp/it87.tar.gz" "$IT87_URL" || { rm -rf "$tmp"; falhou "baixar o driver (sem internet?)"; return 1; }
-    root dkms remove -m it87 -v "$IT87_VER" --all >/dev/null 2>&1
-    root rm -rf "$IT87_SRC"
-    root mkdir -p "$IT87_SRC"
-    root tar -xzf "$tmp/it87.tar.gz" --strip-components=1 -C "$IT87_SRC" || { rm -rf "$tmp"; falhou "abrir o driver baixado"; return 1; }
-    rm -rf "$tmp"
-    # dkms.conf próprio: compila do jeito padrão do kernel, com versão fixa (fica fácil de remover)
-    grava_root "$IT87_SRC/dkms.conf" <<'EOF'
+    if ! dkms status -m it87 -v "$IT87_VER" 2>/dev/null | grep -q "$(uname -r).*installed"; then
+        local tmp; tmp=$(mktemp -d)
+        curl -fsSL --max-time 180 -o "$tmp/it87.tar.gz" "$IT87_URL" || { rm -rf "$tmp"; falhou "baixar o driver (sem internet?)"; return 1; }
+        dkms status -m it87 -v "$IT87_VER" 2>/dev/null | grep -q . && root dkms remove -m it87 -v "$IT87_VER" --all
+        root rm -rf "$IT87_SRC"
+        root mkdir -p "$IT87_SRC"
+        # a pasta Research tem 29 MB de PDFs dos chips: não precisa para compilar
+        root tar -xzf "$tmp/it87.tar.gz" --strip-components=1 --exclude='*/Research' -C "$IT87_SRC" \
+            || { rm -rf "$tmp"; falhou "abrir o driver baixado"; return 1; }
+        rm -rf "$tmp"
+        grava_root "$IT87_SRC/VERSION" <<<"$IT87_VER"
+        grava_root "$IT87_SRC/dkms.conf" <<FIM_DKMS
 PACKAGE_NAME="it87"
-PACKAGE_VERSION="otimizador"
+PACKAGE_VERSION="$IT87_VER"
+MAKE[0]="make TARGET=\${kernelver} DRIVER_VERSION=$IT87_VER"
 BUILT_MODULE_NAME[0]="it87"
 DEST_MODULE_LOCATION[0]="/updates/dkms"
-MAKE[0]="make -C ${kernel_source_dir} M=${dkms_tree}/${PACKAGE_NAME}/${PACKAGE_VERSION}/build modules"
-CLEAN="make -C ${kernel_source_dir} M=${dkms_tree}/${PACKAGE_NAME}/${PACKAGE_VERSION}/build clean"
 AUTOINSTALL="yes"
-EOF
-    root dkms add -m it87 -v "$IT87_VER" || { falhou "registrar o driver no DKMS"; return 1; }
-    root dkms install -m it87 -v "$IT87_VER" || { falhou "compilar o driver (veja /var/lib/dkms/it87/$IT87_VER/build/make.log)"; return 1; }
-    # nas Gigabyte o BIOS reserva as portas do chip (ACPI): sem isso o driver se recusa a carregar
-    grava_root "$IT87_CONF" <<<"# Gerado pelo $APP: deixa o it87 usar o chip que o BIOS reserva
-options it87 ignore_resource_conflict=1"
-    grava_root "$IT87_LOAD" <<<"it87"
+FIM_DKMS
+        root dkms add -m it87 -v "$IT87_VER" || { falhou "registrar o driver no DKMS"; return 1; }
+        root dkms install -m it87 -v "$IT87_VER" || { falhou "compilar o driver (veja /var/lib/dkms/it87/$IT87_VER/build/make.log)"; return 1; }
+    fi
+    # sem ignore_resource_conflict: nas Gigabyte novas o driver usa o MMIO e não disputa o chip com o BIOS.
+    # Se o BIOS não deixar, é melhor ficar sem do que arriscar travamentos.
     root modprobe -r it87 2>/dev/null
-    root modprobe it87 || { falhou "o driver não reconheceu o chip desta placa (desfaça pela página)"; return 1; }
+    if ! root modprobe it87; then
+        falhou "o driver não reconheceu o chip desta placa ou o BIOS não liberou o acesso (nada ficou carregado)"
+        return 1
+    fi
     sleep 1
-    if ls /sys/class/hwmon/hwmon*/pwm1 >/dev/null 2>&1 && grep -qlE '^it8' /sys/class/hwmon/hwmon*/name; then
-        log "  Conferido: o Linux agora vê as ventoinhas da placa-mãe ($(grep -hE '^it8' /sys/class/hwmon/hwmon*/name | sort -u | tr '\n' ' '))."
+    if grep -qlE '^it8' /sys/class/hwmon/hwmon*/name 2>/dev/null; then
+        log "  Conferido: o Linux agora vê as ventoinhas da placa-mãe ($(grep -hE '^it8' /sys/class/hwmon/hwmon*/name | cut -d_ -f1 | sort -u | tr '\n' ' '))."
+        log "  Em teste: reiniciar o PC tira o driver. Use o PC um pouco e, se estiver tudo bem, clique em"
+        log "  \"Está funcionando, manter\" na página Ventoinhas e RGB."
         systemctl is-active -q "$VENT_SERV.service" && root systemctl restart "$VENT_SERV.service"
     else
         falhou "o driver carregou, mas não apareceu nenhuma ventoinha controlável"; return 1
     fi
 }
+otim_it87manter() {
+    titulo "Driver das ventoinhas da placa-mãe: carrega sozinho em todo boot"
+    dkms status -m it87 -v "$IT87_VER" 2>/dev/null | grep -q installed || { falhou "o driver não está instalado"; return 1; }
+    grava_root "$IT87_LOAD" <<<"it87"
+}
 otim_it87off() {
-    [ -f "$IT87_CONF" ] || [ -d "$IT87_SRC" ] || [ -d /var/lib/dkms/it87 ] || return 0
+    [ -f "$IT87_CONF" ] || [ -f "$IT87_LOAD" ] || [ -d "$IT87_SRC" ] || [ -d /var/lib/dkms/it87 ] || return 0
     titulo "Driver das ventoinhas da placa-mãe: removido (o BIOS volta a cuidar delas sozinho)"
     systemctl is-active -q "$VENT_SERV.service" && root systemctl restart "$VENT_SERV.service"
     root modprobe -r it87 2>/dev/null
     root rm -f "$IT87_CONF" "$IT87_LOAD"
-    root dkms remove -m it87 -v "$IT87_VER" --all
+    dkms status -m it87 -v "$IT87_VER" 2>/dev/null | grep -q . && root dkms remove -m it87 -v "$IT87_VER" --all
     root rm -rf "$IT87_SRC"
 }
 
@@ -3114,6 +3124,7 @@ executar() {
             ventoinhasoff) otim_ventoinhasoff ;;
             it87) otim_it87 ;;
             it87off) otim_it87off ;;
+            it87manter) otim_it87manter ;;
             openrgb) otim_openrgb ;;
             openrgboff) otim_openrgboff ;;
             redeoff) otim_redeoff ;;

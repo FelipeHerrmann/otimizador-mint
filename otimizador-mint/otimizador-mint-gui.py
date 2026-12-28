@@ -732,6 +732,7 @@ NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinst
               "ventoinhas": "Ligando o controle das ventoinhas", "ventoinhasoff": "Ventoinhas de volta ao automático",
               "it87": "Instalando o driver das ventoinhas da placa-mãe",
               "it87off": "Removendo o driver das ventoinhas da placa-mãe",
+              "it87manter": "Driver da placa-mãe carregando em todo boot",
               "openrgb": "Instalando o OpenRGB", "openrgboff": "Removendo o OpenRGB",
               "redeplus": "Ajustes de pacotes TCP", "redeplusoff": "Pacotes TCP de volta ao padrão",
               "redeoff": "BBR desligado", "cpufixooff": "Processador: modo fixo desligado", "servicos": "Aplicando mudanças nos serviços",
@@ -4635,7 +4636,8 @@ class Janela(Gtk.ApplicationWindow):
             vt = ventoinhas_mod()
             try:
                 dados = {"lista": vt.ventoinhas(), "fontes": vt.fontes(), "placa": vt.placa_sem_driver(),
-                         "it87": vt.it87_instalado(), "servico": os.path.exists("/etc/systemd/system/"
+                         "it87": vt.it87_instalado(), "it87_fixo": vt.it87_fixo(),
+                         "it87_carregado": vt.it87_carregado(), "servico": os.path.exists("/etc/systemd/system/"
                                                                                   "otimizador-mint-ventoinhas.service"),
                          "cfg": vt.ler_config(), "erro": ""}
             except Exception as e:     # noqa: BLE001 - mostra na página
@@ -4650,7 +4652,8 @@ class Janela(Gtk.ApplicationWindow):
         self.vt_lendo = False
         self.vt_lido = time.time()
         self.vt_dados = dados
-        self.vt_assinatura = (dados["servico"], dados["it87"], tuple(v["id"] for v in dados["lista"]))
+        self.vt_assinatura = (dados["servico"], (dados["it87"], dados.get("it87_fixo")),
+                              tuple(v["id"] for v in dados["lista"]))
         self.vt_cfg = json.loads(json.dumps(dados["cfg"]))
         for w in self.vt_topo.get_children():
             self.vt_topo.remove(w)
@@ -4681,9 +4684,35 @@ class Janela(Gtk.ApplicationWindow):
             b.connect("clicked", self._vt_instalar_it87)
             caixa.pack_end(b, False, False, 0)
             self.vt_topo.pack_start(caixa, False, False, 0)
+        elif dados["it87"] and not dados.get("it87_fixo"):
+            if dados.get("it87_carregado"):
+                caixa = self._faixa(
+                    "dialog-information-symbolic", "Driver da placa-mãe em teste até reiniciar",
+                    "As ventoinhas da placa-mãe já aparecem abaixo. Por segurança o driver só fica valendo até "
+                    "reiniciar: se o PC travar ou algo estranho acontecer, é só reiniciar que ele sai sozinho. Use o "
+                    "PC um pouco e, se estiver tudo bem, confirme.")
+            else:
+                caixa = self._faixa(
+                    "dialog-information-symbolic", "O driver da placa-mãe saiu ao reiniciar",
+                    "Ele estava em teste e não foi confirmado. Se no teste estava tudo bem, clique em manter: ele "
+                    "passa a carregar em todo boot. Se deu problema, remova.")
+            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            col.set_valign(Gtk.Align.CENTER)
+            b = classe(Gtk.Button(label="Está funcionando, manter"), "botao-principal")
+            b.connect("clicked", lambda *_: (setattr(self, "vt_lido", 0), self.iniciar(["it87manter"]
+                                             if dados.get("it87_carregado") else ["it87", "it87manter"])))
+            col.pack_start(b, False, False, 0)
+            b = Gtk.Button(label="Remover o driver")
+            b.connect("clicked", lambda *_: self._confirmar(
+                "Remover o driver das ventoinhas da placa-mãe?",
+                "As ventoinhas da placa-mãe voltam a ser controladas só pelo BIOS.") and self.iniciar(["it87off"]))
+            col.pack_start(b, False, False, 0)
+            caixa.pack_end(col, False, False, 0)
+            self.vt_topo.pack_start(caixa, False, False, 0)
         elif dados["it87"]:
             linha = Gtk.Box(spacing=10)
-            linha.pack_start(rotulo("Driver it87 das ventoinhas da placa-mãe instalado.", "status"), False, False, 0)
+            linha.pack_start(rotulo("Driver it87 das ventoinhas da placa-mãe instalado e carregando em todo boot.",
+                                    "status"), False, False, 0)
             b = Gtk.Button(label="Remover o driver")
             b.connect("clicked", lambda *_: self._confirmar(
                 "Remover o driver das ventoinhas da placa-mãe?",
@@ -4892,11 +4921,10 @@ class Janela(Gtk.ApplicationWindow):
         if not self._confirmar(
                 "Instalar o driver das ventoinhas da placa-mãe?",
                 "O app vai baixar o it87 do GitHub (projeto frankcrawford/it87), compilar para o seu kernel com o "
-                "DKMS (instala dkms, build-essential e os headers do kernel) e carregar o driver com a opção que as "
-                "placas Gigabyte precisam (ignore_resource_conflict).\n\nÉ um driver de terceiros, fora do kernel "
-                "oficial. Ele é bem usado, mas em algumas placas Gigabyte divide o chip com o BIOS e pode dar "
-                "leituras erradas ou, raramente, travar o PC. Se algo estranho acontecer, use \"Remover o driver\" "
-                "nesta página (ou, no terminal: otimizador-mint --executar it87off)."):
+                "DKMS (instala dkms, build-essential e os headers do kernel) e carregar o driver.\n\nÉ um driver de "
+                "terceiros, fora do kernel oficial. Por segurança ele entra em teste: vale só até reiniciar. Se o "
+                "PC travar ou algo estranho acontecer, reinicie e ele sai sozinho. Se estiver tudo bem, você "
+                "confirma nesta página e ele passa a carregar em todo boot."):
             return
         self.vt_lido = 0
         self.iniciar(["it87"])
@@ -4920,7 +4948,7 @@ class Janela(Gtk.ApplicationWindow):
                         temps[f] = vt.temperatura(f)[0]
                 estado = vt.estado_servico()
                 assinatura = (os.path.exists("/etc/systemd/system/otimizador-mint-ventoinhas.service"),
-                              vt.it87_instalado(), tuple(agora))
+                              (vt.it87_instalado(), vt.it87_fixo()), tuple(agora))
             except Exception:          # noqa: BLE001
                 agora, temps, estado, assinatura = {}, {}, None, None
             GLib.idle_add(self._vt_vivo_pronto, agora, temps, estado, assinatura)

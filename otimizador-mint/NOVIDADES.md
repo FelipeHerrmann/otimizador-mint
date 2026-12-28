@@ -4,7 +4,7 @@
 - Nova página "Ventoinhas e RGB" (Ferramentas): perfis prontos (Silencioso, Equilibrado, Desempenho, Máximo) ou, para cada ventoinha, velocidade fixa ou uma curva temperatura → velocidade que você monta arrastando os pontos, com a temperatura de agora marcada no gráfico
 - A curva pode seguir o processador, a placa de vídeo, a placa-mãe ou a mais quente; funciona com as ventoinhas da placa-mãe, das placas NVIDIA (sem precisar do Coolbits) e das AMD
 - Travas de segurança: nunca abaixo do mínimo da ventoinha, 100 % na temperatura de emergência em qualquer modo, volta para o automático se a temperatura não puder ser lida ou se o serviço parar
-- Placas Gigabyte cujo chip das ventoinhas o kernel não reconhece (IT8686E/IT8688E/IT8689E): botão para instalar o driver it87 (frankcrawford) pelo DKMS, com aviso e botão para remover
+- Placas Gigabyte cujo chip das ventoinhas o kernel não reconhece (IT8686E/IT8688E/IT8689E): botão para instalar o driver it87 (frankcrawford) pelo DKMS. Ele entra em teste, valendo só até reiniciar (se travar, reiniciar resolve), e só passa a carregar em todo boot quando você confirma que está tudo bem. Testado na Gigabyte B550M DS3H AC (chip IT8689E)
 - RGB pelo OpenRGB: instala pelo Flathub com as permissões do USB e do SMBus, lista o que tem RGB e muda efeito, cor e brilho ou desliga as luzes; a escolha volta sozinha em cada login
 
 ## 1.20

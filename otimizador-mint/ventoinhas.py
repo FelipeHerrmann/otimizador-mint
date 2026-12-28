@@ -168,13 +168,16 @@ def ventoinhas():
             n = re.sub(r"\D", "", os.path.basename(p))
             if not os.path.exists(p + "_enable"):
                 continue
+            if chip != "amdgpu" and not os.path.exists(f"{h}/fan{n}_input"):
+                continue          # canal sem sensor de rotação: não dá para conferir o que ele faz
             rpm = _int(f"{h}/fan{n}_input")
             amd = chip == "amdgpu"
             rotulo = _ler(f"{h}/fan{n}_label")
             if amd:
                 nome = "Ventoinhas da placa de vídeo AMD"
             else:
-                nome = rotulo or f"Ventoinha {n} da {CHIP_NOME.get(chip, chip)}"
+                tipo_chip = "placa-mãe" if chip.startswith("it8") else CHIP_NOME.get(chip, chip)
+                nome = rotulo or f"Ventoinha {n} da {tipo_chip}"
                 if not rotulo and n == "1" and not amd:
                     nome = "Ventoinha 1 (normalmente o cooler do processador)"
             r.append({"id": f"pwm:{_id_hwmon(h)}:{n}", "tipo": "pwm", "chip": chip, "hwmon": h, "n": n,
@@ -444,6 +447,15 @@ def placa_sem_driver():
 
 def it87_instalado():
     return bool(glob.glob("/var/lib/dkms/it87*")) or os.path.exists("/etc/modprobe.d/otimizador-it87.conf")
+
+
+def it87_fixo():
+    """O driver carrega sozinho em todo boot (já foi confirmado depois do teste)."""
+    return os.path.exists("/etc/modules-load.d/otimizador-it87.conf")
+
+
+def it87_carregado():
+    return os.path.isdir("/sys/module/it87")
 
 
 if __name__ == "__main__":

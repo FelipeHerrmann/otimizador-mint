@@ -91,8 +91,10 @@ Página **Ferramentas → Ventoinhas e RGB**:
   qualquer modo; temperatura que não dá para ler: volta para o automático; para baixar, espera a temperatura cair 3 °C.
   Se o serviço parar ou cair, todas as ventoinhas voltam para o automático.
 - **Placas Gigabyte (IT8686E/IT8688E/IT8689E):** o kernel não tem driver para o chip das ventoinhas. O botão "Instalar o
-  driver da placa-mãe" baixa o it87 do projeto frankcrawford, compila com o DKMS e carrega com
-  `ignore_resource_conflict=1`. É um driver de terceiros: em algumas placas pode dar leituras erradas ou travar.
+  driver da placa-mãe" baixa o it87 do projeto frankcrawford, compila com o DKMS e carrega o driver sem
+  `ignore_resource_conflict` (nas Gigabyte novas ele usa o acesso MMIO e não disputa o chip com o BIOS). É um driver
+  de terceiros, então entra **em teste**: vale só até reiniciar. Se o PC travar, reiniciar tira o driver. Se estiver
+  tudo bem, "Está funcionando, manter" faz ele carregar em todo boot (`/etc/modules-load.d/otimizador-it87.conf`).
   Para tirar: botão "Remover o driver" ou `otimizador-mint --executar it87off`.
 - **RGB:** pelo OpenRGB (Flathub), com as regras de acesso ao USB e ao SMBus. A página lista o que tem RGB, e você
   escolhe efeito, cor e brilho ou desliga as luzes. A escolha fica em `~/.config/otimizador-mint/rgb.json` e é aplicada
