@@ -952,6 +952,24 @@ stackswitcher button { padding: 4px 14px; }
 .faixa-atualizacao { background-image: linear-gradient(90deg, alpha(#35a854, 0.30), alpha(#35a854, 0.12));
                      border-bottom: 1px solid alpha(#35a854, 0.45); padding: 8px 22px; }
 .faixa-atualizacao image { color: #6fdc8c; }
+.metrica { background-color: alpha(@theme_fg_color, 0.04); border: 1px solid alpha(@theme_fg_color, 0.06);
+           border-radius: 12px; padding: 12px 14px; }
+.metrica-valor { font-size: 16pt; font-weight: 800; }
+.estado { border-radius: 12px; padding: 5px 16px; font-weight: 800; font-size: 11pt; }
+.estado-ok, .estado-info { background-color: alpha(#35a854, 0.22); color: #6fdc8c; }
+.estado-atencao { background-color: alpha(#e0a92e, 0.24); color: #f0c060; }
+.estado-critico { background-color: alpha(#e05a4f, 0.28); color: #f08a80; }
+.cartao.borda-ok, .cartao.borda-info { border-color: alpha(#35a854, 0.30); }
+.cartao.borda-atencao { border-color: alpha(#e0a92e, 0.55); }
+.cartao.borda-critico { border-color: alpha(#e05a4f, 0.70);
+                        background-image: linear-gradient(135deg, alpha(#e05a4f, 0.10), transparent); }
+image.cor-ok { color: #5fd17f; }
+image.cor-info { color: #8fbff0; }
+image.cor-atencao { color: #f0c060; }
+image.cor-critico { color: #f08a80; }
+.barra-ok block.filled { background-color: #43c063; }
+.barra-atencao block.filled { background-color: #e0a92e; }
+.barra-critico block.filled { background-color: #e05a4f; }
 """
 
 
@@ -977,7 +995,8 @@ def tag(texto):
            "recomendado": "tag-pode", "mais rápido": "tag-pode",
            "placa dos jogos": "tag-pode", "desenha a área de trabalho": "tag-opc", "vale no próximo login": "tag-opc",
            "instável": "tag-imp", "sem resposta": "tag-lento", "atenção": "tag-imp",
-           "apaga de vez": "tag-lento", "desgastado": "tag-lento", "NVMe": "tag-opc"}.get(texto, "tag-lento")
+           "apaga de vez": "tag-lento", "desgastado": "tag-lento", "NVMe": "tag-opc",
+           "informativo": "tag-opc", "crítico": "tag-lento"}.get(texto, "tag-lento")
     t = rotulo(texto, "tag", cls)
     t.set_valign(Gtk.Align.CENTER)
     return t
@@ -1894,6 +1913,8 @@ PAGINAS = [
     ("Ferramentas", [
         ("programas", "Desinstalar programas", "edit-delete-symbolic",
          "Remove o programa e tudo que ele deixou, sem mexer no que os outros usam"),
+        ("saude", "Saúde dos discos", "drive-harddisk-symbolic",
+         "Vida útil, temperatura, erros, autoteste e velocidade de cada HD, SSD e NVMe"),
         ("monitor", "Monitor", "utilities-system-monitor-symbolic", "CPU, RAM, temperatura e disco ao vivo"),
         ("espaco", "Espaço em disco", "folder-symbolic", "O que está ocupando o disco"),
     ]),
@@ -2148,7 +2169,7 @@ class Janela(Gtk.ApplicationWindow):
             "processador": self._pagina_processador, "disco": self._pagina_disco, "rede": self._pagina_rede,
             "navegador": self._pagina_navegador, "jogos": self._pagina_jogos, "inicializacao": self._pagina_inicializacao_completa,
             "monitor": self._pagina_monitor, "espaco": self._pagina_espaco, "sistema": self._pagina_sistema,
-            "programas": self._pagina_programas,
+            "programas": self._pagina_programas, "saude": self._pagina_saude,
         }
         for _g, paginas in PAGINAS:
             for nome, titulo, _i, desc in paginas:
@@ -2295,6 +2316,8 @@ class Janela(Gtk.ApplicationWindow):
             self._ler_navegadores()
         if aba == "disco":
             self._ler_discos()
+        if aba == "saude":
+            self._ler_saude_completa()
         if aba in ("memoria", "processador"):
             self._ler_cpuram()
         if aba == "rede":
@@ -3550,6 +3573,530 @@ class Janela(Gtk.ApplicationWindow):
             self.iniciar([], modo="servicos", extra=" ".join(partes))
 
     # ================================================ ABA ESPAÇO
+    # ================================================ SAÚDE DOS DISCOS
+    SD_ICONE_NIVEL = {"ok": "emblem-ok-symbolic", "info": "dialog-information-symbolic",
+                      "atencao": "dialog-warning-symbolic", "critico": "dialog-error-symbolic"}
+    SD_TAG_NIVEL = {"info": "informativo", "atencao": "atenção", "critico": "crítico"}
+
+    def _pagina_saude(self):
+        conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=22, margin_top=14)
+        topo = Gtk.Box(spacing=10)
+        topo.pack_start(rotulo(
+            "Lido do SMART, o relatório que o próprio disco faz de si mesmo, e do registro do sistema. Nada aqui "
+            "precisa de senha, só o autoteste do disco.", "intro", wrap=True, chars=70), True, True, 0)
+        self.sd_quando = rotulo("", "status")
+        topo.pack_end(self.sd_quando, False, False, 0)
+        b = Gtk.Button.new_from_icon_name("view-refresh-symbolic", Gtk.IconSize.BUTTON)
+        b.set_tooltip_text("Ler de novo")
+        b.connect("clicked", lambda *_: self._ler_saude_completa(forcar=True))
+        b.set_valign(Gtk.Align.CENTER)
+        topo.pack_end(b, False, False, 0)
+        conteudo.pack_start(topo, False, False, 0)
+        self.sd_caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        self.sd_caixa.pack_start(rotulo("Lendo os discos…", "intro"), False, False, 0)
+        conteudo.pack_start(self.sd_caixa, False, False, 0)
+        conteudo.pack_start(rotulo("Como fazer os discos durarem mais", "secao"), False, False, 0)
+        self.sd_dicas = nova_lista()
+        conteudo.pack_start(self.sd_dicas, False, False, 0)
+        self.sd_lido = 0
+        self.sd_w = {}
+        self.sd_ocupado = set()
+        return pagina_rolavel(conteudo)
+
+    def _ler_saude_completa(self, forcar=False):
+        if not forcar and time.time() - self.sd_lido < 60:
+            return
+        if getattr(self, "sd_lendo", False) or self.sd_ocupado:
+            return
+        self.sd_lendo = True
+        self.sd_quando.set_text("lendo…")
+
+        def trabalho():
+            try:
+                import saude_discos
+                discos = saude_discos.ler()
+                saude_discos.registrar(discos)
+                extra = {d["id"]: (saude_discos.estimativa(d), saude_discos.ultimo_teste_velocidade(d)) for d in discos}
+                erro = ""
+            except Exception as e:     # noqa: BLE001 - mostra na página em vez de derrubar a janela
+                discos, extra, erro = [], {}, str(e)
+            GLib.idle_add(self._mostrar_saude_completa, discos, extra, erro)
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _mostrar_saude_completa(self, discos, extra, erro):
+        import saude_discos
+        self.sd_lendo = False
+        self.sd_lido = time.time()
+        self.sd_quando.set_text("lido às " + time.strftime("%H:%M"))
+        for w in self.sd_caixa.get_children():
+            self.sd_caixa.remove(w)
+        self.sd_w = {}
+        if erro or not discos:
+            self.sd_caixa.pack_start(rotulo(f"Não deu para ler os discos: {erro}" if erro else
+                                            "Nenhum disco encontrado.", "intro", wrap=True), False, False, 0)
+        if len(discos) > 1:
+            resumo = Gtk.Box(spacing=12)
+            for d in discos:
+                resumo.pack_start(self._pilula_disco(d, saude_discos), False, False, 0)
+            self.sd_caixa.pack_start(resumo, False, False, 0)
+        for d in discos:
+            est, vel = extra.get(d["id"], (None, None))
+            self.sd_caixa.pack_start(self._cartao_disco(d, est, vel, saude_discos), False, False, 0)
+        self.sd_caixa.show_all()
+        for w in self.sd_w.values():
+            w["progresso"].set_reveal_child(False)
+        self._dicas_discos(discos)
+        # autoteste que já estava rodando (aberto por outra vez ou pelo app Discos)
+        for d in discos:
+            if d["teste_status"] == "inprogress":
+                self._acompanhar_teste(d)
+        return False
+
+    def _pilula_disco(self, d, sd):
+        c = classe(Gtk.Box(spacing=8), "metrica")
+        img = classe(Gtk.Image.new_from_icon_name(self.SD_ICONE_NIVEL[d["nivel"]], Gtk.IconSize.MENU), f"cor-{d['nivel']}")
+        c.pack_start(img, False, False, 0)
+        c.pack_start(rotulo(f"{d['modelo']}", "linha-titulo"), False, False, 0)
+        c.pack_start(rotulo(sd.NOME_NIVEL[d["nivel"]], "linha-sub"), False, False, 0)
+        return c
+
+    def _metrica(self, titulo, valor, sub, frac=None, nivel="ok"):
+        c = classe(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4), "metrica")
+        c.pack_start(rotulo(titulo.upper(), "cartao-titulo"), False, False, 0)
+        v = rotulo(valor, "metrica-valor")
+        v.set_ellipsize(3)
+        c.pack_start(v, False, False, 0)
+        if frac is not None:
+            b = Gtk.LevelBar(min_value=0, max_value=1)
+            for o in ("low", "high", "full"):
+                b.remove_offset_value(o)
+            b.set_value(min(max(frac, 0), 1))
+            classe(b, f"barra-{nivel}")
+            c.pack_start(b, False, False, 2)
+        c.pack_start(rotulo(sub, "cartao-sub", wrap=True, chars=22), False, False, 0)
+        return c
+
+    def _cartao_disco(self, d, est, vel, sd):
+        nivel = d["nivel"]
+        c = classe(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14), "cartao", f"borda-{nivel}")
+        # ---- cabeçalho
+        topo = Gtk.Box(spacing=14)
+        icone = "drive-harddisk-symbolic" if d["tipo"] == "HD" else "drive-harddisk-solidstate-symbolic"
+        if not Gtk.IconTheme.get_default().has_icon(icone):
+            icone = "drive-harddisk-symbolic"
+        img = classe(Gtk.Image.new_from_icon_name(icone, Gtk.IconSize.DIALOG), f"cor-{nivel}")
+        topo.pack_start(img, False, False, 0)
+        textos = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        textos.pack_start(rotulo(d["modelo"], "linha-titulo-grande"), False, False, 0)
+        tipo = {"NVMe": "SSD NVMe", "SSD": "SSD SATA", "HD": "HD (disco mecânico)"}[d["tipo"]]
+        partes = [tipo + (" externo" if d["externo"] else ""), sd.humano(d["tamanho"]), "/dev/" + d["dev"]]
+        if d["rpm"]:
+            partes.append(f"{sd.milhar(d['rpm'])} rpm")
+        if d["conexao"]:
+            partes.append(d["conexao"].split(" · ")[0])
+        textos.pack_start(rotulo(" · ".join(partes), "cartao-sub"), False, False, 0)
+        ident = [f"firmware {d['firmware']}" if d["firmware"] else "", f"nº de série {d['serial']}" if d["serial"] else ""]
+        textos.pack_start(rotulo("  ·  ".join(x for x in ident if x), "status", wrap=True), False, False, 0)
+        topo.pack_start(textos, True, True, 0)
+        direita = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        direita.set_valign(Gtk.Align.CENTER)
+        estado = classe(rotulo(sd.NOME_NIVEL[nivel], "estado", f"estado-{nivel}", xalign=0.5), "estado")
+        direita.pack_start(estado, False, False, 0)
+        if d["nota"] is not None:
+            direita.pack_start(rotulo(f"nota {d['nota']} de 100", "status", xalign=0.5), False, False, 0)
+        topo.pack_end(direita, False, False, 0)
+        c.pack_start(topo, False, False, 0)
+        c.pack_start(rotulo(d["resumo"], "intro", wrap=True), False, False, 0)
+
+        # ---- números principais
+        grade = Gtk.Grid(column_spacing=12, row_spacing=12, column_homogeneous=True)
+        cards = []
+        if d["tipo"] == "HD":
+            itens = {i["chave"]: i for i in d["itens"]}
+            ruins = sum(int(itens[k]["valor"].replace(".", "")) for k in ("realocados", "pendentes", "incorrigiveis")
+                        if k in itens)
+            cards.append(self._metrica("Setores ruins", sd.milhar(ruins),
+                                       "nenhum: a superfície do disco está boa" if not ruins else
+                                       "pedaços estragados do disco: faça backup", None,
+                                       "ok" if not ruins else "critico"))
+        elif d["vida"] is not None:
+            v = d["vida"]
+            sub = f"{d['usado']}% já gasto"
+            if d.get("reserva") is not None:
+                sub += f" · reserva {d['reserva']}%"
+            cards.append(self._metrica("Vida útil", f"{v}%", sub, v / 100,
+                                       "ok" if v >= 30 else "atencao" if v >= 10 else "critico"))
+        else:
+            cards.append(self._metrica("Vida útil", "—", "este modelo não informa o desgaste"))
+        if d["temp"] is not None:
+            t, al, cr = d["temp"], d["temp_alerta"] or 70, d["temp_critica"] or 80
+            nt = "critico" if t >= cr else "atencao" if t >= al else "ok"
+            cards.append(self._metrica("Temperatura", f"{t} °C", f"alerta em {al} °C · limite {cr} °C", t / cr, nt))
+        else:
+            cards.append(self._metrica("Temperatura", "—", "o disco não informa"))
+        if d["escrito"]:
+            cards.append(self._metrica("Já gravou", sd.humano(d["escrito"]),
+                                       f"e leu {sd.humano(d['lido'])}" if d["lido"] else "na vida toda do disco"))
+        else:
+            cards.append(self._metrica("Já gravou", "—", "o disco não informa"))
+        if d["horas"]:
+            dias = d["horas"] / 24
+            tempo = f"{dias:.0f} dias" if dias < 730 else f"{dias / 365:.1f} anos".replace(".", ",")
+            cards.append(self._metrica("Tempo ligado", f"{sd.milhar(d['horas'])} h",
+                                       f"{tempo} no total" + (f" · ligado {sd.milhar(d['ciclos'])} vezes"
+                                                               if d["ciclos"] is not None else "")))
+        else:
+            cards.append(self._metrica("Tempo ligado", "—", "o disco não informa"))
+        for i, w in enumerate(cards):
+            grade.attach(w, i, 0, 1, 1)
+        c.pack_start(grade, False, False, 0)
+
+        # ---- quanto ainda deve durar
+        if est and est.get("anos") is not None:
+            anos = est["anos"]
+            dur = "mais de 20 anos" if anos > 20 else f"cerca de {anos:.0f} anos" if anos >= 2 else \
+                f"cerca de {anos * 12:.0f} meses"
+            ritmo = f"{est['gb_dia_usado']:.0f} GB por dia".replace(".", ",")
+            base = ("supondo 8 h ligado por dia; fica mais preciso depois de alguns dias de uso"
+                    if est.get("suposto") else f"medido nos últimos {est['dias']:.0f} dias")
+            texto = (f"No seu ritmo ({ritmo}, {base}), a vida útil deve durar {dur}. "
+                     f"Ainda cabem uns {sd.humano(est['tb_restante'] * 1e12)} de gravação antes do desgaste chegar a 100%.")
+            c.pack_start(self._faixa("alarm-symbolic", "Quanto ainda deve durar", texto), False, False, 0)
+        elif d["tipo"] != "HD" and d["vida"] is not None and (d["usado"] or 0) < 1:
+            c.pack_start(self._faixa("alarm-symbolic", "Quanto ainda deve durar",
+                                     "O desgaste ainda está em 0%: é cedo para estimar. O SSD está praticamente novo."),
+                         False, False, 0)
+        elif d["tipo"] == "HD" and d["horas"]:
+            anos = d["horas"] / 24 / 365
+            c.pack_start(self._faixa("alarm-symbolic", "Idade do HD",
+                                     f"Equivale a {anos:.1f} anos ligado direto. ".replace(".", ",", 1)
+                                     + "HDs costumam durar de 3 a 6 anos de uso; mais que isso funciona, mas o "
+                                       "backup precisa estar em dia."), False, False, 0)
+
+        # ---- testes
+        w = {"disco": d}
+        caixa_testes = Gtk.Box(spacing=8)
+        podem = d["smart"] and d["iface_teste"]
+        w["b_rapido"] = Gtk.Button(label="Teste rápido do disco")
+        w["b_rapido"].set_tooltip_text("O próprio disco confere as partes principais. Leva uns 2 minutos e dá para "
+                                       "continuar usando o PC. Pede a senha de administrador.")
+        w["b_completo"] = Gtk.Button(label="Teste completo")
+        w["b_completo"].set_tooltip_text("O disco lê a superfície inteira procurando setores ruins. Num SSD leva "
+                                         "minutos; num HD grande, horas. Dá para usar o PC enquanto isso.")
+        w["b_vel"] = Gtk.Button(label="Teste de velocidade")
+        w["b_vel"].set_tooltip_text("Grava e lê um arquivo de 512 MB direto no disco, sem passar pela RAM, e apaga "
+                                    "no fim. Leva uns 10 segundos. Sem senha.")
+        w["b_rapido"].connect("clicked", lambda *_: self._autoteste(d["id"], "short"))
+        w["b_completo"].connect("clicked", lambda *_: self._autoteste(d["id"], "extended"))
+        w["b_vel"].connect("clicked", lambda *_: self._sd_teste_vel(d["id"]))
+        for b in (w["b_rapido"], w["b_completo"]):
+            b.set_sensitive(bool(podem))
+            caixa_testes.pack_start(b, False, False, 0)
+        w["b_vel"].set_sensitive(sd.pasta_de_teste(d) is not None)
+        caixa_testes.pack_start(w["b_vel"], False, False, 0)
+        st = sd.NOME_TESTE.get(d["teste_status"], d["teste_status"])
+        w["ultimo"] = rotulo(f"Último autoteste: {st}" if podem else "Este disco não aceita autoteste", "status",
+                             xalign=1, wrap=True, chars=34)
+        w["ultimo"].set_valign(Gtk.Align.CENTER)
+        caixa_testes.pack_end(w["ultimo"], False, False, 0)
+        c.pack_start(caixa_testes, False, False, 0)
+
+        w["progresso"] = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
+        pc = Gtk.Box(spacing=10)
+        caixa_p = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        w["p_texto"] = rotulo("", "linha-sub")
+        w["p_barra"] = Gtk.ProgressBar()
+        caixa_p.pack_start(w["p_texto"], False, False, 0)
+        caixa_p.pack_start(w["p_barra"], False, False, 0)
+        pc.pack_start(caixa_p, True, True, 0)
+        w["b_cancelar"] = Gtk.Button(label="Cancelar")
+        w["b_cancelar"].set_valign(Gtk.Align.CENTER)
+        w["b_cancelar"].connect("clicked", lambda *_: self._autoteste(d["id"], "cancelar"))
+        pc.pack_end(w["b_cancelar"], False, False, 0)
+        w["progresso"].add(pc)
+        c.pack_start(w["progresso"], False, False, 0)
+
+        w["vel"] = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        c.pack_start(w["vel"], False, False, 0)
+        self.sd_w[d["id"]] = w
+        if vel:
+            self._sd_mostrar_vel(d["id"], vel)
+
+        # ---- detalhes
+        exp = Gtk.Expander(label="Tudo o que o disco informa, explicado")
+        lista = nova_lista()
+        lista.set_margin_top(8)
+        for i in d["itens"]:
+            lista.add(self._linha_saude(i))
+        exp.add(lista)
+        c.pack_start(exp, False, False, 0)
+        if d.get("erros_kernel"):
+            exp2 = Gtk.Expander(label=f"Mensagens de erro do sistema sobre este disco ({len(d['erros_kernel'])})")
+            txt = rotulo("\n".join(d["erros_kernel"][-15:]), "terminal", wrap=True)
+            txt.set_selectable(True)
+            txt.set_margin_top(6)
+            exp2.add(txt)
+            c.pack_start(exp2, False, False, 0)
+        return c
+
+    def _faixa(self, icone, titulo, texto):
+        caixa = classe(Gtk.Box(spacing=12), "metrica")
+        img = classe(Gtk.Image.new_from_icon_name(icone, Gtk.IconSize.LARGE_TOOLBAR), "icone-redondo")
+        img.set_valign(Gtk.Align.START)
+        caixa.pack_start(img, False, False, 0)
+        t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        t.pack_start(rotulo(titulo, "linha-titulo"), False, False, 0)
+        t.pack_start(rotulo(texto, "linha-sub", wrap=True, chars=60), False, False, 0)
+        caixa.pack_start(t, True, True, 0)
+        return caixa
+
+    def _linha_saude(self, i):
+        caixa = Gtk.Box(spacing=12)
+        img = classe(Gtk.Image.new_from_icon_name(self.SD_ICONE_NIVEL[i["nivel"]], Gtk.IconSize.BUTTON),
+                     f"cor-{i['nivel']}")
+        img.set_valign(Gtk.Align.START)
+        caixa.pack_start(img, False, False, 0)
+        textos = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        linha = Gtk.Box(spacing=8)
+        linha.pack_start(rotulo(i["titulo"], "linha-titulo"), False, False, 0)
+        if i["nivel"] in self.SD_TAG_NIVEL:
+            linha.pack_start(tag(self.SD_TAG_NIVEL[i["nivel"]]), False, False, 0)
+        valor = rotulo(i["valor"], "linha-titulo", xalign=1)
+        valor.set_selectable(True)
+        linha.pack_end(valor, False, False, 0)
+        textos.pack_start(linha, False, False, 0)
+        textos.pack_start(rotulo(i["explicacao"], "linha-sub", wrap=True, chars=70), False, False, 0)
+        caixa.pack_start(textos, True, True, 0)
+        row = Gtk.ListBoxRow(activatable=False)
+        row.add(caixa)
+        return row
+
+    def _dicas_discos(self, discos):
+        for row in self.sd_dicas.get_children():
+            self.sd_dicas.remove(row)
+        tipos = {d["tipo"] for d in discos}
+        dicas = [("document-save-symbolic", "Tenha backup dos seus arquivos",
+                  "Todo disco um dia falha, às vezes sem aviso. Copie Documentos, Imagens e o que importa para um "
+                  "disco externo ou para a nuvem. O Timeshift guarda o sistema, não os seus arquivos pessoais.")]
+        if tipos & {"SSD", "NVMe"}:
+            dicas += [("media-flash-symbolic", "SSD: deixe 10 a 20% livre",
+                       "Com espaço sobrando o SSD espalha as gravações pelas células e continua rápido. Cheio, ele "
+                       "grava sempre nos mesmos lugares e desacelera."),
+                      ("edit-clear-symbolic", "SSD: nunca desfragmente",
+                       "Não deixa mais rápido e gasta vida útil. O TRIM semanal (página Disco) é o que mantém a "
+                       "velocidade."),
+                      ("document-edit-symbolic", "SSD: grave menos",
+                       "lazytime, /tmp e cache na RAM e logs limitados (páginas Disco, Memória e Limpeza) cortam "
+                       "boa parte das gravações do dia a dia.")]
+        if "NVMe" in tipos:
+            dicas.append(("weather-clear-symbolic", "NVMe: cuide do calor",
+                          "NVMe esquenta muito em cópias grandes e reduz a velocidade acima de uns 70 °C. Um "
+                          "dissipador (muitas placas-mãe já vêm com um) resolve."))
+        if "HD" in tipos:
+            dicas += [("drive-harddisk-symbolic", "HD: sem pancadas com ele ligado",
+                       "A cabeça de leitura fica a uma fração de milímetro do disco. Um tranco com o notebook "
+                       "ligado pode riscar a superfície."),
+                      ("view-sort-ascending-symbolic", "HD: desfragmente quando passar de 55",
+                       "A página Disco mede a fragmentação e desfragmenta com prioridade mínima.")]
+        dicas.append(("system-shutdown-symbolic", "Desligue pelo menu",
+                      "Desligar no botão ou faltar luz no meio de uma gravação pode corromper arquivos. Um nobreak "
+                      "protege contra quedas de energia."))
+        dicas.append(("alarm-symbolic", "O Otimizador avisa sozinho",
+                      "Um minuto depois do login o app confere os discos e mostra uma notificação se aparecer um "
+                      "problema novo (setores ruins, erros, desgaste alto, calor)."))
+        for icone, titulo, texto in dicas:
+            self.sd_dicas.add(linha_lista(icone, titulo, texto)[0])
+        self.sd_dicas.show_all()
+
+    # ---- autoteste do próprio disco (SMART self-test)
+    def _autoteste(self, ident, tipo):
+        import saude_discos
+        w = self.sd_w.get(ident)
+        if not w:
+            return
+        d = w["disco"]
+        if tipo == "extended" and not self._confirmar(
+                "Rodar o teste completo?",
+                "O disco vai ler a superfície inteira procurando pedaços estragados. Num SSD leva alguns minutos; "
+                "num HD grande pode levar várias horas. Dá para usar o PC normalmente, só fica um pouco mais lento "
+                "para abrir arquivos. Se você desligar o PC, o teste é interrompido."):
+            return
+        if SIMULAR:
+            w["ultimo"].set_text("Simulação: o autoteste não foi iniciado")
+            return
+        w["p_texto"].set_text("Aguardando a senha de administrador…" if tipo != "cancelar" else "Cancelando…")
+        w["p_barra"].set_fraction(0)
+        w["progresso"].set_reveal_child(True)
+        for b in ("b_rapido", "b_completo"):
+            w[b].set_sensitive(False)
+
+        def trabalho():
+            liberado = subprocess.run(["sudo", "-n", "true"], stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL).returncode == 0
+            if not liberado:
+                liberado = subprocess.run([SCRIPT, "--autorizar"], stdin=subprocess.DEVNULL,
+                                          capture_output=True).returncode == 0
+            r = None
+            if liberado:
+                r = subprocess.run(["sudo", "-n"] + saude_discos.comando_teste(d["caminho"], d["iface_teste"], tipo),
+                                   capture_output=True, text=True)
+            GLib.idle_add(self._autoteste_iniciado, ident, tipo, liberado, r)
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _autoteste_iniciado(self, ident, tipo, liberado, r):
+        w = self.sd_w.get(ident)
+        if not w:
+            return False
+        if r is not None and r.returncode != 0 and tipo != "cancelar" and "already" in r.stderr:
+            # já tem um autoteste rodando (aberto antes, por aqui ou pelo app Discos): acompanha esse
+            w["inicio_teste"] = 0
+            self._acompanhar_teste(w["disco"])
+            return False
+        if not liberado or r is None or r.returncode != 0:
+            w["progresso"].set_reveal_child(False)
+            for b in ("b_rapido", "b_completo"):
+                w[b].set_sensitive(True)
+            erro = "senha não informada" if not liberado else (r.stderr.strip().splitlines() or ["erro"])[-1]
+            w["ultimo"].set_text(f"Não deu para {'cancelar' if tipo == 'cancelar' else 'iniciar'} o teste: {erro}")
+            return False
+        if tipo == "cancelar":
+            w["progresso"].set_reveal_child(False)
+            for b in ("b_rapido", "b_completo"):
+                w[b].set_sensitive(True)
+            w["ultimo"].set_text("Último autoteste: cancelado")
+            return False
+        w["inicio_teste"] = time.time()
+        self._acompanhar_teste(w["disco"])
+        return False
+
+    def _acompanhar_teste(self, d):
+        w = self.sd_w.get(d["id"])
+        if not w or d["id"] in self.sd_ocupado:
+            return
+        self.sd_ocupado.add(d["id"])
+        w["progresso"].set_reveal_child(True)
+        w["b_cancelar"].show()
+        for b in ("b_rapido", "b_completo"):
+            w[b].set_sensitive(False)
+        w["p_texto"].set_text("O disco está se testando… dá para continuar usando o PC")
+
+        def ler():
+            import saude_discos
+            st, rest = saude_discos.estado_teste(d["caminho"], d["iface_teste"])
+            GLib.idle_add(self._teste_andamento, d["id"], st, rest)
+            return False
+
+        def tick():
+            if d["id"] not in self.sd_ocupado:
+                return False
+            threading.Thread(target=ler, daemon=True).start()
+            return True
+        tick()
+        GLib.timeout_add_seconds(5, tick)
+
+    def _teste_andamento(self, ident, st, rest):
+        import saude_discos
+        w = self.sd_w.get(ident)
+        if not w or ident not in self.sd_ocupado:
+            return False
+        if st == "inprogress":
+            feito = (100 - rest) / 100 if rest is not None and rest >= 0 else 0
+            w["p_barra"].set_fraction(feito)
+            passou = time.time() - w.get("inicio_teste", time.time())
+            extra = f" · {passou / 60:.0f} min até agora" if passou >= 60 else ""
+            w["p_texto"].set_text(f"O disco está se testando: {feito:.0%} feito{extra}. Dá para continuar usando o PC.")
+            return False
+        if time.time() - w.get("inicio_teste", 0) < 15:
+            return False       # o status ainda é o do teste anterior; espera o disco começar
+        self.sd_ocupado.discard(ident)
+        w["progresso"].set_reveal_child(False)
+        for b in ("b_rapido", "b_completo"):
+            w[b].set_sensitive(True)
+        nome = saude_discos.NOME_TESTE.get(st, st)
+        w["ultimo"].set_text(f"Último autoteste: {nome}")
+        if st != "success" and st not in ("aborted", "interrupted", ""):
+            self._confirmar("O autoteste do disco encontrou um problema",
+                            f"Resultado: {nome}. Copie seus arquivos importantes para outro disco o quanto antes "
+                            "e pense em trocar este.")
+        self._ler_saude_completa(forcar=True)
+        return False
+
+    # ---- teste de velocidade
+    def _sd_teste_vel(self, ident):
+        import saude_discos
+        w = self.sd_w.get(ident)
+        if not w or ident in self.sd_ocupado:
+            return
+        d = w["disco"]
+        if SIMULAR:
+            w["ultimo"].set_text("Simulação: o teste de velocidade não grava nada")
+            return
+        self.sd_ocupado.add(ident)
+        w["b_cancelar"].hide()
+        w["b_vel"].set_sensitive(False)
+        w["p_barra"].set_fraction(0)
+        w["p_texto"].set_text("Preparando…")
+        w["progresso"].set_reveal_child(True)
+
+        def avisar(etapa, frac):
+            GLib.idle_add(lambda: (w["p_texto"].set_text(etapa), w["p_barra"].set_fraction(frac), False)[-1])
+
+        def trabalho():
+            try:
+                r, erro = saude_discos.teste_velocidade(d, avisar), ""
+            except Exception as e:     # noqa: BLE001
+                r, erro = None, str(e)
+            GLib.idle_add(self._sd_vel_pronta, ident, r, erro)
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _sd_vel_pronta(self, ident, r, erro):
+        w = self.sd_w.get(ident)
+        self.sd_ocupado.discard(ident)
+        if not w:
+            return False
+        w["progresso"].set_reveal_child(False)
+        w["b_cancelar"].show()
+        w["b_vel"].set_sensitive(True)
+        if erro:
+            w["ultimo"].set_text(f"Teste de velocidade: {erro}")
+            return False
+        self._sd_mostrar_vel(ident, r)
+        return False
+
+    def _sd_mostrar_vel(self, ident, r):
+        import saude_discos
+        w = self.sd_w[ident]
+        for x in w["vel"].get_children():
+            w["vel"].remove(x)
+        d = w["disco"]
+        quando = time.strftime("%d/%m às %H:%M", time.localtime(r.get("t", 0)))
+        topo = Gtk.Box(spacing=8)
+        topo.pack_start(rotulo("Velocidade medida", "linha-titulo"), False, False, 0)
+        topo.pack_start(rotulo(f"em {quando}", "status"), False, False, 0)
+        w["vel"].pack_start(topo, False, False, 0)
+        grade = Gtk.Grid(column_spacing=12, column_homogeneous=True)
+
+        def mbs(v):
+            return f"{v:,.0f} MB/s".replace(",", ".") if v >= 10 else f"{v:.1f} MB/s".replace(".", ",")
+        maximo = max(r.get("leit_seq", 0), r.get("grav_seq", 0), 1)
+        for i, (titulo, chave, sub, frac) in enumerate((
+                ("Leitura", "leit_seq", "arquivos grandes", r.get("leit_seq", 0) / maximo),
+                ("Gravação", "grav_seq", "arquivos grandes", r.get("grav_seq", 0) / maximo),
+                ("Leitura 4 KB", "leit_4k", f"{saude_discos.milhar(r.get('iops_leit', 0))} por segundo · abrir programas",
+                 None),
+                ("Gravação 4 KB", "grav_4k", f"{saude_discos.milhar(r.get('iops_grav', 0))} por segundo", None))):
+            grade.attach(self._metrica(titulo, mbs(r.get(chave, 0)), sub, frac), i, 0, 1, 1)
+        w["vel"].pack_start(grade, False, False, 0)
+        texto, nivel = saude_discos.veredito_velocidade(d, r)
+        if d["conexao"] and d["tipo"] == "NVMe" and "aceita" in d["conexao"]:
+            texto += f" A conexão ({d['conexao']}) limita o máximo."
+        linha = Gtk.Box(spacing=8)
+        linha.pack_start(classe(Gtk.Image.new_from_icon_name(self.SD_ICONE_NIVEL[nivel], Gtk.IconSize.BUTTON),
+                                f"cor-{nivel}"), False, False, 0)
+        linha.pack_start(rotulo(texto, "linha-sub", wrap=True, chars=80), True, True, 0)
+        w["vel"].pack_start(linha, False, False, 0)
+        w["vel"].show_all()
+
     # ================================================ DESINSTALAR PROGRAMAS
     AP_TIPOS = {"deb": "", "flatpak": "Flatpak", "snap": "Snap", "manual": "instalado à mão", "web": "app da web"}
     AP_PLANO = os.path.join(LOG_DIR, "plano-desinstalar.json")
@@ -4356,7 +4903,12 @@ class Janela(Gtk.ApplicationWindow):
         self.dsk_lista = nova_lista()
         conteudo.pack_start(self.dsk_lista, False, False, 0)
 
-        conteudo.pack_start(rotulo("Saúde e vida útil", "secao"), False, False, 0)
+        topo_saude = Gtk.Box(spacing=10)
+        topo_saude.pack_start(rotulo("Saúde e vida útil", "secao"), False, False, 0)
+        b = classe(Gtk.Button(label="Ver tudo e testar o disco"), "flat")
+        b.connect("clicked", lambda *_: self._ir("saude"))
+        topo_saude.pack_end(b, False, False, 0)
+        conteudo.pack_start(topo_saude, False, False, 0)
         conteudo.pack_start(rotulo(
             "Lido do SMART do próprio disco. Num SSD, a vida útil cai conforme ele grava: cada célula aguenta um "
             "número de gravações. Por isso as opções que gravam menos (lazytime, /tmp e cache na RAM, logs "
@@ -4442,7 +4994,8 @@ class Janela(Gtk.ApplicationWindow):
                 partes.append(f"vida útil restante {d['vida']}%")
                 tags.append("ótimo" if d["vida"] >= 80 else "atenção" if d["vida"] >= 30 else "desgastado")
             if d["escrito"]:
-                partes.append(f"{humano(d['escrito'])} gravados até hoje")
+                import saude_discos     # em TB como os fabricantes contam a vida útil (1 TB = 1000 GB)
+                partes.append(f"{saude_discos.humano(d['escrito'])} gravados até hoje")
             if d["horas"]:
                 partes.append(f"{d['horas']:,} h ligado".replace(",", "."))
             if d["temp"] is not None:
@@ -5116,6 +5669,38 @@ def rodar_guardiao():
     os.chmod(GUARDIAO_ESTADO, 0o644)
 
 
+def avisar_discos():
+    """Notificação quando um disco mostra um problema novo (cada problema é avisado uma vez só)."""
+    try:
+        import saude_discos
+        novos = saude_discos.alertas_novos()
+    except Exception as e:     # noqa: BLE001 - o aviso dos discos nunca pode travar a verificação do login
+        print("Saúde dos discos: não deu para ler:", e)
+        return
+    if not novos:
+        print("Discos: nada novo.")
+        return
+    critico = any(n == "critico" for _m, n, _t in novos)
+    modelos = sorted({m for m, _n, _t in novos})
+    titulo = ("Disco com problema: faça backup agora" if critico else "Um disco precisa de atenção") + \
+        f" ({', '.join(modelos)})"
+    texto = "\n".join(t for _m, _n, t in novos[:4])
+    print(titulo, "|", texto)
+    if SIMULAR:
+        return
+    base = ["notify-send", "-i", "drive-harddisk", "-a", "Otimizador Mint", "-u", "critical" if critico else "normal",
+            titulo, texto]
+    try:
+        r = subprocess.run(base + ["-A", "abrir=Ver os discos", "--wait"], capture_output=True, text=True, timeout=1800)
+        if r.returncode != 0:
+            subprocess.run(base)
+        elif r.stdout.strip() == "abrir":
+            subprocess.Popen([sys.executable, os.path.realpath(__file__), "--pagina", "saude"],
+                             start_new_session=True)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 def verificar_no_login():
     """Roda sem janela, 1 minuto depois do login: reaplica o que é do usuário e avisa do resto."""
     sis = detectar()
@@ -5134,6 +5719,7 @@ def verificar_no_login():
         # o guardião cuida do resto; só avisa do que ele já tentou neste boot e não conseguiu
         tentados = ler_guardiao().get("tentados", [])
         problemas = [k for k in problemas if k not in GUARDIAO_REAPLICA or k in tentados]
+    avisar_discos()
     if not problemas:
         print("Tudo valendo.")
         return

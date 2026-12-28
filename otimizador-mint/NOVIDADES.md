@@ -1,5 +1,14 @@
 # Novidades do Otimizador Mint
 
+## 1.19
+- Nova página "Saúde dos discos" (Ferramentas), para HD, SSD SATA e NVMe, com um cartão por disco: situação geral (saudável, atenção ou crítico) com nota de 0 a 100, vida útil, temperatura com os limites do próprio disco, quanto já gravou e leu, e tempo ligado
+- Tudo o que o disco informa, explicado em português: desgaste, blocos de reserva, avisos críticos do SSD, erros de dados, setores trocados, instáveis e ilegíveis do HD, erros de cabo SATA, desligamentos inesperados, tempo acima da temperatura, conexão PCIe ou SATA (avisa quando a placa-mãe limita o SSD), partições (cheias, com erros no ext4 ou travadas só para leitura) e erros do disco no registro do sistema nos últimos 30 dias
+- Quanto o SSD ainda deve durar, no seu ritmo de gravação (fica mais preciso com o histórico que o app guarda a cada 12 h)
+- Autoteste do próprio disco, rápido (uns 2 minutos) ou completo, com barra de progresso e botão para cancelar
+- Teste de velocidade: leitura e gravação de arquivos grandes e de pedacinhos de 4 KB, direto no disco (sem a RAM), com a referência de cada tipo de disco
+- Aviso no login: se um disco mostrar um problema novo, aparece uma notificação (cada problema é avisado uma vez só)
+- Dicas para os discos durarem mais, de acordo com os discos do PC
+
 ## 1.18
 - A senha de administrador não é mais pedida a cada ajuste: depois de digitada, vale por 30 minutos para todos os ajustes e para a desinstalação de programas. Em PCs com sudo sem senha, ela nunca é pedida
 - Senha digitada errada: a janelinha pede de novo (até 3 vezes) em vez de cancelar tudo

@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.18"
+VERSAO="1.19"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
@@ -49,6 +49,7 @@ while [ $# -gt 0 ]; do
         --manter-ajustes) MANTER_AJUSTES=1; shift ;;
         --automatico) AUTOMATICO=1; shift ;;
         --guardiao) GUARDIAO=1; shift ;;
+        --autorizar) AUTORIZAR=1; SEM_MENU=1; shift ;;
         -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
         *) echo "Opção desconhecida: $1"; exit 1 ;;
     esac
@@ -192,6 +193,8 @@ sudo_lembrar() {
     rm -f "$tmp"
     return 0
 }
+# só pede a senha (a janela usa antes de ações que rodam como root fora deste script, como o autoteste do disco)
+if [ "${AUTORIZAR:-0}" -eq 1 ]; then pedir_senha; exit $?; fi
 
 # saída dos comandos: no menu vai só para o log; na janela gráfica aparece ao vivo
 saida() {

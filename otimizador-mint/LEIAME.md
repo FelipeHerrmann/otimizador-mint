@@ -40,6 +40,23 @@ Iguais em todos: limpeza do APT/Flatpak/caches/temporários, agendador de disco,
   horas ligado, temperatura e setores ruins do HD. Sem senha, pelo UDisks.
 - Para o SSD durar mais: lazytime, /tmp e cache na RAM e logs limitados reduzem as gravações.
 
+## Saúde dos discos (versão 1.19)
+Página **Ferramentas → Saúde dos discos**, sem senha (SMART pelo UDisks, o mesmo do app Discos):
+- Um cartão por disco com a situação geral e nota de 0 a 100, vida útil, temperatura (com os limites do próprio disco),
+  total gravado e lido e tempo ligado.
+- "Tudo o que o disco informa, explicado": cada indicador do SMART em português, com o que é normal. NVMe: desgaste,
+  reserva, avisos críticos, erros de dados, log de erros, tempo acima da temperatura, conexão PCIe. HD e SSD SATA:
+  setores trocados, instáveis e ilegíveis, erros de cabo, falhas para girar, estacionamentos da cabeça, conexão SATA.
+  Para todos: desligamentos inesperados, partições (cheias, erros no ext4, só leitura) e erros do disco no registro do
+  sistema (30 dias; o usuário precisa estar no grupo adm).
+- Quanto o SSD ainda deve durar no seu ritmo. O app guarda um retrato a cada 12 h em
+  `~/.local/share/otimizador-mint/saude-discos.json`; sem histórico, supõe 8 h ligado por dia.
+- Autoteste do disco (rápido ou completo): pede a senha de administrador (vale 30 minutos).
+- Teste de velocidade: grava e lê 512 MB direto no disco (sem a RAM) e apaga no fim. Mede arquivos grandes e
+  pedacinhos de 4 KB.
+- No login, uma notificação avisa de problemas novos nos discos (cada um uma vez só).
+- Pelo terminal: `python3 ~/.local/share/otimizador-mint/app/saude_discos.py`.
+
 ## Desfazer
 Menu → "Desfazer otimizações". Backups ficam em `/var/backups/otimizador-mint`, logs em `~/.local/share/otimizador-mint`.
 
@@ -108,8 +125,8 @@ Tudo foi conferido para funcionar ligado ao mesmo tempo, sem um ajuste desfazer 
   "Otimizar o disco" mostra um aviso.
 
 ## Como a janela funciona (versão 1.4)
-- **Menu lateral** com 13 páginas, em 4 grupos: Visão geral (Início), Otimizar (Limpeza, Memória, Processador e
-  energia, Disco, Rede, Navegador, Jogos, Inicialização), Ferramentas (Desinstalar programas, Monitor, Espaço em disco) e Sistema (Manutenção).
+- **Menu lateral** com 14 páginas, em 4 grupos: Visão geral (Início), Otimizar (Limpeza, Memória, Processador e
+  energia, Disco, Rede, Navegador, Jogos, Inicialização), Ferramentas (Desinstalar programas, Saúde dos discos, Monitor, Espaço em disco) e Sistema (Manutenção).
   Um número amarelo no menu indica ajustes que precisam de atenção naquela página.
 - **Início**: cartões de memória/disco/lixo/boot, a otimização recomendada (só liga o que ainda falta) e
   "Seus ajustes", com o botão **Corrigir** para o que estiver ligado mas sem efeito.

@@ -25,12 +25,13 @@ PERMITIDOS = {
     "otimizador-mint-gui.py": "Janela gráfica (GTK)",
     "harpy-ram.py": "Mantém o Harpy na RAM",
     "desinstalador.py": "Desinstalação completa de programas",
+    "saude_discos.py": "Saúde dos discos (SMART, autoteste e velocidade)",
     "instalar.sh": "Instalador (coloca no menu)",
     "otimizador-mint.svg": "Ícone",
     "LEIAME.md": "Manual",
     "NOVIDADES.md": "O que mudou em cada versão",
 }
-EXECUTAVEIS = {"otimizador-mint.sh", "otimizador-mint-gui.py", "harpy-ram.py", "desinstalador.py",
+EXECUTAVEIS = {"otimizador-mint.sh", "otimizador-mint-gui.py", "harpy-ram.py", "desinstalador.py", "saude_discos.py",
                "instalar.sh"}
 
 app = Flask(__name__)
@@ -123,6 +124,9 @@ RECURSOS = [
     ("disk", "SSD e NVMe",
      "Agendador certo para HD, SSD SATA e NVMe, TRIM semanal, NVMe sem economia de energia (APST) e a "
      "saúde do disco: vida útil restante, quanto já gravou, horas ligado e temperatura."),
+    ("pulse", "Saúde dos discos",
+     "Para HD, SSD e NVMe: vida útil, temperatura, erros e cada indicador do SMART explicado, quanto o SSD "
+     "ainda deve durar, autoteste do disco, teste de velocidade e aviso no login quando surge um problema."),
     ("disk", "Espaço em disco",
      "Maiores pastas, arquivos grandes, cache de cada programa e kernels instalados."),
     ("shield", "Sistema",
