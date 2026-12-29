@@ -5198,6 +5198,8 @@ class Janela(Gtk.ApplicationWindow):
         b.set_tooltip_text("Acende cada zona de uma cor por 20 segundos, para você ver o que está ligado em cada "
                            "conector da placa.")
         b.connect("clicked", self._rgb_identificar)
+        b.set_no_show_all(True)
+        self.rgb_identificar_b = b
         baixo.pack_start(b, False, False, 0)
         argb = [n for d in ds for n in rgb.zonas_argb(d).values()]
         self.rgb_leds = None
@@ -5314,8 +5316,10 @@ class Janela(Gtk.ApplicationWindow):
             self.rgb_efeitos.remove(w)
         self.rgb_botoes_modo = {}
         opcoes = [(m, rgb.nome_modo(m)) for _k, m in (comuns or {}).items()]
-        if any("direct" in [m.lower() for m in d["modos"]] for d in sel):
+        if sel and all(rgb.por_zona_funciona(d) for d in sel):
             opcoes.append(("__zonas", "Cor por zona"))
+        if hasattr(self, "rgb_identificar_b"):
+            self.rgb_identificar_b.set_visible(bool(sel) and all(rgb.por_zona_funciona(d) for d in sel))
         opcoes.append(("__off", "Desligado"))
         for chave, nome in opcoes:
             b = classe(Gtk.ToggleButton(), "efeito")

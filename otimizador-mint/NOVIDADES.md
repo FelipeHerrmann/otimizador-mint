@@ -1,5 +1,9 @@
 # Novidades do Otimizador Mint
 
+## 1.25
+- RGB: a cor por zona agora manda as cores direto para o servidor do OpenRGB, esperando a entrega (pela linha de comando o modo trocava, mas as cores se perdiam)
+- Na Gigabyte RGB Fusion 2 (IT5702), a cor por zona e o "Identificar" não aparecem mais: com as ventoinhas encadeadas num conector D_LED, esse modo só acende a primeira da corrente. Os efeitos da própria placa (cor fixa, respirando, ciclo de cores…) acendem todas e continuam lá
+
 ## 1.24
 - A parte do RGB foi refeita: prévia da cor, efeitos em botões com ícone, paleta com 14 cores (e qualquer outra), brilho e velocidade, e o que cada efeito permite (a velocidade só aparece nos efeitos animados, a cor só nos que têm cor)
 - Muda na hora: não precisa mais clicar em Aplicar

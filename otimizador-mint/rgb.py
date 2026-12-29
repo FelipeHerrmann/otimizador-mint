@@ -277,6 +277,16 @@ NOME_COR = {"FF0000": "vermelho", "00FF00": "verde", "0060FF": "azul", "FFD000":
             "00FFFF": "ciano", "FF6000": "laranja", "FFFFFF": "branco"}
 
 
+def por_zona_funciona(d):
+    """Cor por zona usa o modo Direct (cor LED por LED). Na Gigabyte RGB Fusion 2 (IT5702) com ventoinhas
+    encadeadas num conector D_LED, esse modo só acende a primeira ventoinha da corrente (testado na B550M
+    DS3H AC); os efeitos da própria placa acendem todas. Ali o app não oferece a cor por zona."""
+    texto = f"{d.get('nome', '')} {d.get('descricao', '')}"
+    if re.search(r"IT5702|IT5711|Fusion 2", texto, re.I):
+        return False
+    return "direct" in [m.lower() for m in d.get("modos", [])]
+
+
 def nome_zona(z):
     return NOMES_ZONA.get(z, z.replace("_", " "))
 
@@ -303,12 +313,8 @@ def aplicar(indices, modo, cor, brilho=None, leds_argb=None, velocidade=None, zo
                 quero = leds_argb or (n or LEDS_PADRAO)
                 if n != quero:
                     args += ["--zone", str(z), "--size", str(int(quero))]
-        por_zona = (zonas_cores or {}).get(i) if i is not None else None
-        if por_zona:
-            args += ["--mode", "Direct"]
-            for z, c in sorted(por_zona.items(), key=lambda x: int(x[0])):
-                args += ["--zone", str(z), "--color", c.upper()]
-            continue
+        if i is not None and (zonas_cores or {}).get(i):
+            continue           # cor por zona: vai pelo servidor, logo abaixo
         if modo:
             args += ["--mode", modo]
         if cor and (modo or "").lower() not in SEM_COR:
@@ -317,13 +323,57 @@ def aplicar(indices, modo, cor, brilho=None, leds_argb=None, velocidade=None, zo
             args += ["--brightness", str(int(brilho))]
         if velocidade is not None:
             args += ["--speed", str(int(velocidade))]
-    r = _rodar(args)
-    if r is None:
-        return False, "o OpenRGB não está instalado"
-    if r.returncode != 0:
-        erro = (r.stderr.strip() or r.stdout.strip()).splitlines()
-        return False, erro[-1] if erro else f"o OpenRGB terminou com erro {r.returncode}"
+    if [a for a in args if a != "--device" and not a.isdigit()]:
+        r = _rodar(args)
+        if r is None:
+            return False, "o OpenRGB não está instalado"
+        if r.returncode != 0:
+            erro = (r.stderr.strip() or r.stdout.strip()).splitlines()
+            return False, erro[-1] if erro else f"o OpenRGB terminou com erro {r.returncode}"
+    for i, cores in (zonas_cores or {}).items():
+        if i not in alvos:
+            continue
+        d = {x["indice"]: x for x in (dispositivos() or [])}.get(i)
+        if not d:
+            return False, "aparelho não encontrado"
+        contagem = {zi: d.get("leds_zona", {}).get(z, 1) for zi, z in enumerate(d["zonas"])}
+        ok, msg = cores_por_zona(i, cores, contagem)
+        if not ok:
+            return False, msg
     return True, ""
+
+
+# ================================================================ protocolo do servidor (SDK do OpenRGB)
+PKT_NOME_CLIENTE, PKT_MODO_DIRETO, PKT_LEDS_DA_ZONA, PKT_VERSAO = 50, 1100, 1051, 40
+
+
+def _pacote(dispositivo, pid, dados=b""):
+    import struct
+    return b"ORGB" + struct.pack("<III", dispositivo, pid, len(dados)) + dados
+
+
+def cores_por_zona(indice, cores, contagem):
+    """Manda uma cor para cada zona pelo servidor (modo Direct), esperando a entrega.
+
+    O OpenRGB de linha de comando troca o modo e sai antes de mandar as cores: as zonas ficavam com a cor
+    antiga. cores: {zona: 'RRGGBB'}; contagem: {zona: LEDs da zona}."""
+    import struct
+    if not servidor_ativo() and not iniciar_servidor():
+        return False, "o servidor do OpenRGB não abriu"
+    try:
+        with socket.create_connection(("127.0.0.1", PORTA), timeout=3) as c:
+            c.sendall(_pacote(0, PKT_NOME_CLIENTE, b"Otimizador Mint\0"))
+            c.sendall(_pacote(indice, PKT_MODO_DIRETO))
+            for z, hexa in sorted(cores.items(), key=lambda x: int(x[0])):
+                n = max(1, int(contagem.get(int(z), 1)))
+                r, g, b = (int(hexa[i:i + 2], 16) for i in (0, 2, 4))
+                cor = struct.pack("<I", r | (g << 8) | (b << 16))
+                corpo = struct.pack("<IH", int(z), n) + cor * n
+                c.sendall(_pacote(indice, PKT_LEDS_DA_ZONA, struct.pack("<I", 4 + len(corpo)) + corpo))
+            time.sleep(0.15)          # o servidor processa antes de a conexão fechar
+        return True, ""
+    except OSError as e:
+        return False, f"o servidor do OpenRGB não respondeu ({e})"
 
 
 def identificar(indice):
@@ -333,7 +383,7 @@ def identificar(indice):
     if not d:
         return []
     cores = {str(z): CORES_IDENTIFICAR[z % len(CORES_IDENTIFICAR)] for z in range(len(d["zonas"]))}
-    ok, _msg = aplicar([indice], "Direct", None, zonas_cores={indice: cores})
+    ok, _msg = aplicar([indice], None, None, zonas_cores={indice: cores})
     return [(d["zonas"][int(z)], c) for z, c in cores.items()] if ok else []
 
 
