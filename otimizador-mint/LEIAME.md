@@ -121,7 +121,8 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
 - **Monitor de jogo** (`painel_jogo.py`, página Jogos, bandeja ou menu de aplicativos): tela cheia no monitor que não
   é o principal, com processador, placa de vídeo (NVML), memória, rede, disco e ventoinhas a cada segundo e os gráficos
   de 2 minutos. A curva de cada ventoinha é editável ali e grava `/etc/otimizador-mint/ventoinhas.json` ao soltar o ponto
-  (o serviço das ventoinhas segue em até 2 s). `--monitor N` escolhe a tela; `--janela` abre sem tela cheia. Com
+  (o serviço das ventoinhas segue em até 2 s). `--monitor N` escolhe a tela; `--janela` abre sem tela cheia. O menu
+  "Atualiza" vai do tempo real (0,2 s; as ventoinhas são lidas a cada 1 s) a 5 s e fica em `painel_intervalo`. Com
   "Abrir o monitor de jogo sozinho", a bandeja o abre quando percebe um jogo.
 - **Serviços em segundo plano** (Manutenção): ventoinhas, histórico de temperaturas, bandeja, guardião, regras, Wi-Fi e
   perfil dos navegadores, com a RAM e o processador de cada um e o botão de desligar. **Pausar durante os jogos**: o

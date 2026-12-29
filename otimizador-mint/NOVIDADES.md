@@ -1,5 +1,8 @@
 # Novidades do Control Center FH
 
+## 1.48
+- Monitor de jogo: menu **"Atualiza"** no topo para escolher a velocidade: **tempo real** (5 vezes por segundo), 0,5 s, 1 s, 2 s ou 5 s. A escolha fica salva, os gráficos continuam mostrando os últimos 2 minutos em qualquer velocidade, e o topo mostra quanto o próprio monitor usa do processador (uns 3 % de um núcleo no tempo real)
+
 ## 1.47
 - O app agora se chama **Control Center**
 - **Cor de destaque escolhível** (Manutenção > Aparência): azul, verde-água, verde, âmbar, cobre, rosa, lavanda, grafite ou qualquer outra. Muda na hora a janela, as curvas e os gráficos, o monitor de jogo, o ícone da bandeja e o próprio ícone do app

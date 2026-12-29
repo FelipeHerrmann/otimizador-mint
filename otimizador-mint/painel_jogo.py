@@ -34,6 +34,29 @@ import tema  # noqa: E402
 import ventoinhas as vt  # noqa: E402
 
 HIST = 120                       # segundos nos gráficos
+# velocidade de atualização: (segundos, nome no menu). "Tempo real" lê 5 vezes por segundo.
+VELOCIDADES = [(0.2, "Tempo real"), (0.5, "0,5 s"), (1.0, "1 s"), (2.0, "2 s"), (5.0, "5 s")]
+CONFIG = os.path.join(os.path.expanduser("~"), ".config", "otimizador-mint.json")
+
+
+def ler_intervalo():
+    try:
+        with open(CONFIG) as f:
+            v = float(json.load(f).get("painel_intervalo", 1.0))
+        return v if any(abs(v - x) < 0.01 for x, _n in VELOCIDADES) else 1.0
+    except (OSError, ValueError, TypeError):
+        return 1.0
+
+
+def gravar_intervalo(v):
+    try:
+        with open(CONFIG) as f:
+            cfg = json.load(f)
+    except (OSError, ValueError):
+        cfg = {}
+    cfg["painel_intervalo"] = v
+    with open(CONFIG, "w") as f:
+        json.dump(cfg, f)
 # o destaque (azul) e a segunda série dos gráficos (cinza claro)
 DESTAQUE, SEGUNDA = tema.rgb(), (0.78, 0.80, 0.84)
 LARANJA, VERDE, VERMELHO = (0.824, 0.6, 0.133), (0.247, 0.725, 0.314), (0.973, 0.318, 0.286)
@@ -75,7 +98,9 @@ class Leitor:
 
     def __init__(self):
         self.dados = {}
-        self.hist = {k: deque(maxlen=HIST) for k in ("cpu_t", "gpu_t", "cpu_u", "gpu_u")}
+        self.intervalo = ler_intervalo()
+        self.hist = {k: deque(maxlen=int(HIST / VELOCIDADES[0][0]) + 10) for k in ("cpu_t", "gpu_t", "cpu_u", "gpu_u")}
+        self.custo = 0.0          # quanto cada leitura leva (s), para mostrar o peso do tempo real
         self.nv = None
         try:
             self.nv = vt.nvml()
@@ -117,11 +142,13 @@ class Leitor:
 
     def _laco(self):
         while True:
+            t0 = time.perf_counter()
             try:
                 self._ler()
-            except Exception:     # noqa: BLE001 - uma leitura falhou: tenta de novo no próximo segundo
+            except Exception:     # noqa: BLE001 - uma leitura falhou: tenta de novo na próxima
                 pass
-            time.sleep(1)
+            self.custo = self.custo * 0.8 + (time.perf_counter() - t0) * 0.2
+            time.sleep(max(0.05, self.intervalo - (time.perf_counter() - t0)))
 
     def _ler(self):
         agora = time.time()
@@ -139,16 +166,20 @@ class Leitor:
              "rx": (rede.bytes_recv - self.rede0.bytes_recv) / dt, "tx": (rede.bytes_sent - self.rede0.bytes_sent) / dt,
              "lido": (disco.read_bytes - self.disco0.read_bytes) / dt if disco and self.disco0 else 0,
              "gravado": (disco.write_bytes - self.disco0.write_bytes) / dt if disco and self.disco0 else 0,
-             "gpu": self._gpu(), "fans": vt.ventoinhas(), "estado_fans": self._estado_fans()}
+             "gpu": self._gpu()}
+        # a rotação das ventoinhas muda devagar: no tempo real elas são lidas uma vez por segundo, o resto mais rápido
+        if agora - getattr(self, "fans_t", 0) >= 0.95 or "fans" not in self.dados:
+            self.fans, self.estado, self.fans_t = vt.ventoinhas(), self._estado_fans(), agora
+        d["fans"], d["estado_fans"] = self.fans, self.estado
         self.rede0, self.disco0, self.t0 = rede, disco, agora
         if agora - self.jogo_t > 5:
             self.jogo, self.jogo_t = ct.jogo_aberto(), agora
         d["jogo"] = self.jogo
-        self.hist["cpu_t"].append(t)
-        self.hist["cpu_u"].append(d["cpu_uso"])
+        self.hist["cpu_t"].append((agora, t))
+        self.hist["cpu_u"].append((agora, d["cpu_uso"]))
         g = d["gpu"]
-        self.hist["gpu_t"].append(g["temp"] if g else None)
-        self.hist["gpu_u"].append(g["uso"] if g else None)
+        self.hist["gpu_t"].append((agora, g["temp"] if g else None))
+        self.hist["gpu_u"].append((agora, g["uso"] if g else None))
         self.dados = d
 
     def _estado_fans(self):
@@ -210,7 +241,7 @@ class Grafico(Gtk.DrawingArea):
         cr.set_font_size(10)
         topo = self.maximo
         for _n, _c, d in self.series:
-            vs = [v for v in d if v is not None]
+            vs = [v for _t, v in list(d) if v is not None]
             if vs:
                 topo = max(topo, math.ceil(max(vs) / 10) * 10)
         for i in range(5):
@@ -228,16 +259,16 @@ class Grafico(Gtk.DrawingArea):
         cr.show_text("2 min atrás")
         cr.move_to(x0 + w - 30, a.height - 4)
         cr.show_text("agora")
+        agora = time.time()
         for _nome, cor, d in self.series:
-            pts = list(d)
+            pts = [(t, v) for t, v in list(d) if agora - t <= HIST]
             if len(pts) < 2:
                 continue
-            # área preenchida suave embaixo da linha
             primeiro = True
-            for i, v in enumerate(pts):
+            for t, v in pts:
                 if v is None:
                     continue
-                x = x0 + w * (i + HIST - len(pts)) / (HIST - 1)
+                x = x0 + w * (1 - (agora - t) / HIST)
                 y = y0 + h - h * min(v, topo) / topo
                 if primeiro:
                     cr.move_to(x, y)
@@ -429,8 +460,8 @@ class Painel(Gtk.Window):
         self._posicionar(monitor, janela)
         self.show_all()
         self.f_aviso.set_visible(False)
-        GLib.timeout_add(1000, self._tique)
-        GLib.timeout_add(1200, self._tique)
+        self.id_tique = GLib.timeout_add(int(self.leitor.intervalo * 1000), self._tique)
+        GLib.timeout_add(300, lambda: (self._tique(), False)[1])
 
     # ---------------------------------------------------------------- montagem
     def _rot(self, texto, classe, xalign=0):
@@ -457,6 +488,16 @@ class Painel(Gtk.Window):
         self.b_tela = Gtk.Button(label="Janela  (F11)")
         self.b_tela.connect("clicked", lambda *_: self._alternar_tela())
         b.pack_end(self.b_tela, False, False, 0)
+        self.vel = Gtk.ComboBoxText()
+        for seg, nome in VELOCIDADES:
+            self.vel.append(str(seg), f"Atualiza: {nome}")
+        self.vel.set_active_id(str(self.leitor.intervalo))
+        self.vel.set_tooltip_text("O quão rápido os números e os gráficos mudam. Tempo real lê 5 vezes por segundo "
+                                  "e usa um pouco mais de processador.")
+        self.vel.connect("changed", self._trocou_velocidade)
+        b.pack_end(self.vel, False, False, 0)
+        self.h_custo = self._rot("", "sub")
+        b.pack_end(self.h_custo, False, False, 4)
         trocar = Gtk.Button(label="Outro monitor")
         trocar.connect("clicked", lambda *_: self._outro_monitor())
         b.pack_end(trocar, False, False, 0)
@@ -581,6 +622,13 @@ class Painel(Gtk.Window):
             self.cheia = True
             self.b_tela.set_label("Janela  (F11)")
 
+    def _trocou_velocidade(self, combo):
+        seg = float(combo.get_active_id())
+        self.leitor.intervalo = seg
+        gravar_intervalo(seg)
+        GLib.source_remove(self.id_tique)
+        self.id_tique = GLib.timeout_add(int(seg * 1000), self._tique)
+
     def _tecla(self, _w, ev):
         if ev.keyval == Gdk.KEY_Escape:
             self.destroy()
@@ -593,6 +641,8 @@ class Painel(Gtk.Window):
         if not d:
             return True
         self.h_hora.set_text(time.strftime("%H:%M"))
+        uso = self.leitor.custo / max(self.leitor.intervalo, 0.05) * 100
+        self.h_custo.set_text(f"o monitor usa ~{_v(uso, 1)} % de um núcleo")
         self.h_jogo.set_text(f"●  {d['jogo']}" if d.get("jogo") else "nenhum jogo aberto")
         # processador
         c = self.c_cpu
