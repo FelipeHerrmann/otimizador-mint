@@ -240,6 +240,47 @@ def zonas_argb(d):
     return {i: contagem.get(z, 0) for i, z in enumerate(d["zonas"]) if RE_ARGB.search(z)}
 
 
+# bits de "flags" de cada modo no OpenRGB (RGBController.h)
+TEM_VELOCIDADE, TEM_BRILHO, TEM_COR_POR_LED, TEM_COR_DO_MODO = 1 << 0, 1 << 4, 1 << 5, 1 << 6
+
+
+def capacidades(d):
+    """{nome do modo em minúsculas: {velocidade, brilho, cor}} pelo que o OpenRGB salvou do aparelho.
+    Sem esse arquivo, supõe o comum: cor nos modos fixo/respirando/piscando, velocidade nos animados."""
+    try:
+        with open(os.path.join(CONFIG_OPENRGB, "Configuration.json")) as f:
+            ctrls = json.load(f).get("controllers", [])
+    except (OSError, ValueError):
+        ctrls = []
+    loc = d.get("local", "").replace("HID: ", "")
+    c = next((c for c in ctrls if loc and loc in str(c.get("location", ""))), None) or \
+        next((c for c in ctrls if c.get("name") == d["nome"]), None)
+    r = {}
+    for m in d["modos"]:
+        k = m.lower()
+        info = next((x for x in (c or {}).get("modes", []) if str(x.get("name", "")).lower() == k), None)
+        if info is not None:
+            fl = int(info.get("flags", 0))
+            r[k] = {"velocidade": bool(fl & TEM_VELOCIDADE), "brilho": bool(fl & TEM_BRILHO),
+                    "cor": bool(fl & (TEM_COR_DO_MODO | TEM_COR_POR_LED))}
+        else:
+            r[k] = {"velocidade": k not in ("static", "direct", "off"), "brilho": True,
+                    "cor": k in ("static", "breathing", "flashing", "blinking", "double flash", "direct")}
+    return r
+
+
+NOMES_ZONA = {"D_LED1": "Conector ARGB 1 (D_LED1)", "D_LED2": "Conector ARGB 2 (D_LED2)",
+              "LED_C1": "Conector RGB 12 V 1 (LED_C1)", "LED_C2": "Conector RGB 12 V 2 (LED_C2)",
+              "LED_CPU": "Luzes da placa (LED_CPU)"}
+CORES_IDENTIFICAR = ["FF0000", "00FF00", "0060FF", "FFD000", "C000FF", "00FFFF", "FF6000", "FFFFFF"]
+NOME_COR = {"FF0000": "vermelho", "00FF00": "verde", "0060FF": "azul", "FFD000": "amarelo", "C000FF": "roxo",
+            "00FFFF": "ciano", "FF6000": "laranja", "FFFFFF": "branco"}
+
+
+def nome_zona(z):
+    return NOMES_ZONA.get(z, z.replace("_", " "))
+
+
 def nome_modo(m):
     return MODOS.get(m.lower(), m)
 
@@ -248,9 +289,10 @@ def modos_visiveis(d):
     return [m for m in d["modos"] if m.lower() not in OCULTOS]
 
 
-def aplicar(indices, modo, cor, brilho=None, leds_argb=None):
+def aplicar(indices, modo, cor, brilho=None, leds_argb=None, velocidade=None, zonas_cores=None):
     """indices: lista de aparelhos ou None (todos). cor: 'RRGGBB'. leds_argb: LEDs em cada conector ARGB
-    (None = só dá tamanho aos que estão em 0). Devolve (ok, mensagem)."""
+    (None = só dá tamanho aos que estão em 0). velocidade: 0-100. zonas_cores: {aparelho: {zona: 'RRGGBB'}}
+    para uma cor em cada zona (modo Direct). Devolve (ok, mensagem)."""
     args = []
     ds = {d["indice"]: d for d in (dispositivos() or [])}
     alvos = indices if indices else (sorted(ds) or [None])
@@ -261,12 +303,20 @@ def aplicar(indices, modo, cor, brilho=None, leds_argb=None):
                 quero = leds_argb or (n or LEDS_PADRAO)
                 if n != quero:
                     args += ["--zone", str(z), "--size", str(int(quero))]
+        por_zona = (zonas_cores or {}).get(i) if i is not None else None
+        if por_zona:
+            args += ["--mode", "Direct"]
+            for z, c in sorted(por_zona.items(), key=lambda x: int(x[0])):
+                args += ["--zone", str(z), "--color", c.upper()]
+            continue
         if modo:
             args += ["--mode", modo]
         if cor and (modo or "").lower() not in SEM_COR:
             args += ["--color", cor.upper()]
         if brilho is not None:
             args += ["--brightness", str(int(brilho))]
+        if velocidade is not None:
+            args += ["--speed", str(int(velocidade))]
     r = _rodar(args)
     if r is None:
         return False, "o OpenRGB não está instalado"
@@ -274,6 +324,17 @@ def aplicar(indices, modo, cor, brilho=None, leds_argb=None):
         erro = (r.stderr.strip() or r.stdout.strip()).splitlines()
         return False, erro[-1] if erro else f"o OpenRGB terminou com erro {r.returncode}"
     return True, ""
+
+
+def identificar(indice):
+    """Acende cada zona do aparelho de uma cor (para ver o que está ligado onde). Devolve [(zona, cor)]."""
+    ds = {d["indice"]: d for d in (dispositivos() or [])}
+    d = ds.get(indice)
+    if not d:
+        return []
+    cores = {str(z): CORES_IDENTIFICAR[z % len(CORES_IDENTIFICAR)] for z in range(len(d["zonas"]))}
+    ok, _msg = aplicar([indice], "Direct", None, zonas_cores={indice: cores})
+    return [(d["zonas"][int(z)], c) for z, c in cores.items()] if ok else []
 
 
 def desligar(indices=None):
@@ -322,8 +383,9 @@ def reaplicar():
         return None
     if c.get("desligado"):
         return desligar(c.get("dispositivos"))
+    zonas = {int(k): v for k, v in (c.get("zonas_cores") or {}).items()} or None
     return aplicar(c.get("dispositivos"), c.get("modo", "Static"), c.get("cor", "FFFFFF"), c.get("brilho"),
-                   c.get("leds_argb"))
+                   c.get("leds_argb"), c.get("velocidade"), zonas)
 
 
 if __name__ == "__main__":

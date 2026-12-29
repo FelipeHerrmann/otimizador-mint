@@ -958,6 +958,10 @@ stackswitcher button { padding: 4px 14px; }
 .faixa-atualizacao { background-image: linear-gradient(90deg, alpha(#35a854, 0.30), alpha(#35a854, 0.12));
                      border-bottom: 1px solid alpha(#35a854, 0.45); padding: 8px 22px; }
 .faixa-atualizacao image { color: #6fdc8c; }
+.cor-paleta { min-width: 30px; min-height: 30px; padding: 0; border-radius: 999px; border: 2px solid alpha(@theme_fg_color, 0.15); box-shadow: none; }
+.cor-paleta:hover { border-color: alpha(@theme_fg_color, 0.6); }
+.cor-escolhida { border: 3px solid @theme_fg_color; }
+.efeito { padding: 10px 6px; border-radius: 10px; }
 .metrica { background-color: alpha(@theme_fg_color, 0.04); border: 1px solid alpha(@theme_fg_color, 0.06);
            border-radius: 12px; padding: 12px 14px; }
 .metrica-valor { font-size: 16pt; font-weight: 800; }
@@ -5038,74 +5042,16 @@ class Janela(Gtk.ApplicationWindow):
             self.rgb_caixa.show_all()
             return False
         self.rgb_ds = ds
-        self.rgb_checks = {}
+        self.rgb_cfg = dict(cfg)
+        self.rgb_usar = {}
+        self.rgb_pendente = None
         if not ds:
             self.rgb_caixa.pack_start(self._faixa(
                 "dialog-information-symbolic", "Nenhum aparelho com RGB encontrado",
-                "Se o PC tem RGB, reinicie uma vez depois de instalar o OpenRGB: as permissões novas do USB e do "
-                "SMBus só valem depois. Pentes e placas de vídeo sem RGB não aparecem."), False, False, 0)
+                "Se o PC tem RGB, reinicie uma vez depois de ativar: as permissões novas do USB só valem depois. "
+                "Pentes e placas de vídeo sem RGB não aparecem."), False, False, 0)
         else:
-            lista = nova_lista()
-            escolhidos = cfg.get("dispositivos")
-            for d in ds:
-                row = Gtk.ListBoxRow(activatable=False)
-                c = Gtk.Box(spacing=12, margin=10)
-                ck = Gtk.CheckButton()
-                ck.set_active(escolhidos is None or d["indice"] in escolhidos)
-                ck.connect("toggled", lambda *_: self._rgb_modos())
-                self.rgb_checks[d["indice"]] = ck
-                c.pack_start(ck, False, False, 0)
-                t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-                t.pack_start(rotulo(d["nome"], "linha-titulo"), False, False, 0)
-                t.pack_start(rotulo(" · ".join(x for x in (rgb.TIPOS.get(d["tipo"], d["tipo"]),
-                                                           f"{d['leds']} LEDs" if d["leds"] else "",
-                                                           f"{len(d['zonas'])} zonas" if d["zonas"] else "") if x),
-                                    "linha-sub"), False, False, 0)
-                c.pack_start(t, True, True, 0)
-                row.add(c)
-                lista.add(row)
-            self.rgb_caixa.pack_start(lista, False, False, 0)
-            controles = Gtk.Box(spacing=10)
-            controles.pack_start(rotulo("Efeito", "linha-sub"), False, False, 0)
-            self.rgb_modo = Gtk.ComboBoxText()
-            controles.pack_start(self.rgb_modo, False, False, 0)
-            controles.pack_start(rotulo("Cor", "linha-sub"), False, False, 0)
-            self.rgb_cor = Gtk.ColorButton()
-            cor = Gdk.RGBA()
-            cor.parse("#" + cfg.get("cor", "3DA5FA"))
-            self.rgb_cor.set_rgba(cor)
-            controles.pack_start(self.rgb_cor, False, False, 0)
-            controles.pack_start(rotulo("Brilho", "linha-sub"), False, False, 0)
-            self.rgb_brilho = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
-            self.rgb_brilho.set_value(float(cfg.get("brilho", 100)))
-            self.rgb_brilho.set_size_request(160, -1)
-            self.rgb_brilho.connect("format-value", lambda _s, x: f"{x:.0f} %")
-            controles.pack_start(self.rgb_brilho, False, False, 0)
-            self.rgb_caixa.pack_start(controles, False, False, 0)
-            argb = [n for d in ds for n in rgb.zonas_argb(d).values()]
-            self.rgb_leds = None
-            if argb:
-                linha = Gtk.Box(spacing=10)
-                linha.pack_start(rotulo("LEDs em cada conector de ventoinhas e fitas RGB (D_LED/ARGB)", "linha-sub"),
-                                 False, False, 0)
-                self.rgb_leds = Gtk.SpinButton.new_with_range(1, 1024, 1)
-                self.rgb_leds.set_value(float(cfg.get("leds_argb") or max(argb) or rgb.LEDS_PADRAO))
-                self.rgb_leds.set_tooltip_text("Some os LEDs de tudo o que está encadeado no conector (cada "
-                                               "ventoinha costuma ter de 8 a 18). Se o fim da fileira não acender, "
-                                               "aumente. Número maior que o real não faz mal.")
-                linha.pack_start(self.rgb_leds, False, False, 0)
-                self.rgb_caixa.pack_start(linha, False, False, 0)
-            self._rgb_modos(cfg.get("modo"))
-            botoes = Gtk.Box(spacing=8)
-            b = classe(Gtk.Button(label="Aplicar no RGB"), "botao-principal")
-            b.connect("clicked", lambda *_: self._rgb_aplicar(False))
-            botoes.pack_start(b, False, False, 0)
-            b = Gtk.Button(label="Desligar as luzes")
-            b.connect("clicked", lambda *_: self._rgb_aplicar(True))
-            botoes.pack_start(b, False, False, 0)
-            self.rgb_msg = rotulo("A escolha é aplicada de novo em cada login." if cfg else "", "status", wrap=True)
-            botoes.pack_start(self.rgb_msg, False, False, 0)
-            self.rgb_caixa.pack_start(botoes, False, False, 0)
+            self.rgb_caixa.pack_start(self._rgb_painel(ds, cfg, rgb), False, False, 0)
         rodape = Gtk.Box(spacing=8)
         b = Gtk.Button(label="Procurar de novo")
         b.connect("clicked", lambda *_: self._rgb_ler())
@@ -5136,54 +5082,379 @@ class Janela(Gtk.ApplicationWindow):
             + (" · procurando no USB e no SMBus" if rgb.smbus_ligado() else " · procurando só no USB"),
             "status", wrap=True), False, False, 0)
         self.rgb_caixa.show_all()
+        self._rgb_atualizar_controles()
+        return False
+
+    PALETA = [("FF0000", "Vermelho"), ("FF4D00", "Laranja"), ("FFB000", "Âmbar"), ("FFFF00", "Amarelo"),
+              ("7CFF00", "Verde-limão"), ("00FF40", "Verde"), ("00FFC8", "Turquesa"), ("00C8FF", "Ciano"),
+              ("0050FF", "Azul"), ("6A00FF", "Anil"), ("C000FF", "Roxo"), ("FF00C8", "Rosa"),
+              ("FF0060", "Magenta"), ("FFFFFF", "Branco")]
+    ICONE_MODO = {"static": "color-select-symbolic", "breathing": "weather-fog-symbolic",
+                  "flashing": "weather-storm-symbolic", "blinking": "weather-storm-symbolic",
+                  "color cycle": "view-refresh-symbolic", "spectrum cycle": "view-refresh-symbolic",
+                  "rainbow wave": "view-refresh-symbolic", "wave": "view-refresh-symbolic",
+                  "double flash": "weather-storm-symbolic", "random": "media-playlist-shuffle-symbolic",
+                  "__zonas": "view-grid-symbolic", "__off": "system-shutdown-symbolic"}
+
+    def _rgb_painel(self, ds, cfg, rgb):
+        cartao = classe(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16), "cartao")
+        # ---- cabeçalho: prévia da cor + aparelhos
+        topo = Gtk.Box(spacing=16)
+        self.rgb_previa = Gtk.DrawingArea()
+        self.rgb_previa.set_size_request(64, 64)
+        self.rgb_previa.set_valign(Gtk.Align.START)
+        self.rgb_previa.connect("draw", self._rgb_desenhar_previa)
+        topo.pack_start(self.rgb_previa, False, False, 0)
+        aparelhos = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        escolhidos = cfg.get("dispositivos")
+        for d in ds:
+            linha = Gtk.Box(spacing=10)
+            t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            t.pack_start(rotulo(d["nome"], "linha-titulo-grande"), False, False, 0)
+            partes = [rgb.TIPOS.get(d["tipo"], d["tipo"]), d.get("descricao", "")]
+            argb = rgb.zonas_argb(d)
+            if argb:
+                partes.append(f"{len(argb)} conectores ARGB")
+            t.pack_start(rotulo(" · ".join(x for x in partes if x), "cartao-sub", wrap=True), False, False, 0)
+            linha.pack_start(t, True, True, 0)
+            if len(ds) > 1:
+                sw = Gtk.Switch(active=escolhidos is None or d["indice"] in escolhidos)
+                sw.set_valign(Gtk.Align.CENTER)
+                sw.set_tooltip_text("Usar as escolhas abaixo neste aparelho")
+                sw.connect("notify::active", lambda *_: (self._rgb_atualizar_controles(), self._rgb_mudou()))
+                linha.pack_end(sw, False, False, 0)
+                self.rgb_usar[d["indice"]] = sw
+            aparelhos.pack_start(linha, False, False, 0)
+        self.rgb_estado = rotulo("", "status", wrap=True)
+        aparelhos.pack_start(self.rgb_estado, False, False, 0)
+        topo.pack_start(aparelhos, True, True, 0)
+        cartao.pack_start(topo, False, False, 0)
+
+        # ---- efeitos
+        cartao.pack_start(rotulo("EFEITO", "cartao-titulo"), False, False, 0)
+        self.rgb_efeitos = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=8,
+                                       column_spacing=8, row_spacing=8, homogeneous=True)
+        cartao.pack_start(self.rgb_efeitos, False, False, 0)
+        self.rgb_botoes_modo = {}
+        # ---- cor única
+        self.rgb_caixa_cor = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.rgb_caixa_cor.pack_start(rotulo("COR", "cartao-titulo"), False, False, 0)
+        paleta = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=16, column_spacing=8,
+                             row_spacing=8)
+        self.rgb_bolinhas = {}
+        for hexa, nome in self.PALETA:
+            b = self._rgb_bolinha(hexa, nome, lambda h=hexa: self._rgb_escolher_cor(h))
+            paleta.add(b)
+            self.rgb_bolinhas[hexa] = b
+        self.rgb_outra = Gtk.ColorButton()
+        self.rgb_outra.set_tooltip_text("Outra cor")
+        self.rgb_outra.connect("color-set", lambda b: self._rgb_escolher_cor(self._rgba_hex(b.get_rgba())))
+        paleta.add(self.rgb_outra)
+        self.rgb_caixa_cor.pack_start(paleta, False, False, 0)
+        cartao.pack_start(self.rgb_caixa_cor, False, False, 0)
+        # ---- uma cor em cada zona
+        self.rgb_caixa_zonas = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.rgb_caixa_zonas.pack_start(rotulo("COR DE CADA ZONA", "cartao-titulo"), False, False, 0)
+        grade = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=3, column_spacing=10,
+                            row_spacing=8, homogeneous=True)
+        self.rgb_zona_botoes = {}
+        salvas = cfg.get("zonas_cores") or {}
+        for d in ds:
+            for zi, z in enumerate(d["zonas"]):
+                c = classe(Gtk.Box(spacing=10), "metrica")
+                cb = Gtk.ColorButton()
+                cor = Gdk.RGBA()
+                cor.parse("#" + (salvas.get(str(d["indice"]), {}).get(str(zi)) or
+                                 rgb.CORES_IDENTIFICAR[zi % len(rgb.CORES_IDENTIFICAR)]))
+                cb.set_rgba(cor)
+                cb.connect("color-set", lambda *_: self._rgb_mudou())
+                c.pack_start(cb, False, False, 0)
+                textos = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+                textos.pack_start(rotulo(rgb.nome_zona(z), "linha-titulo"), False, False, 0)
+                n = d.get("leds_zona", {}).get(z, 0)
+                textos.pack_start(rotulo(f"{n} LED" + ("s" if n != 1 else "") + (f" · {d['nome']}" if len(ds) > 1
+                                                                                 else ""), "linha-sub"),
+                                  False, False, 0)
+                c.pack_start(textos, True, True, 0)
+                grade.add(c)
+                self.rgb_zona_botoes[(d["indice"], zi)] = cb
+        self.rgb_caixa_zonas.pack_start(grade, False, False, 0)
+        cartao.pack_start(self.rgb_caixa_zonas, False, False, 0)
+        # ---- brilho e velocidade
+        sliders = Gtk.Grid(column_spacing=14, row_spacing=6, column_homogeneous=True)
+        self.rgb_brilho, cb = self._rgb_slider("BRILHO", "display-brightness-symbolic", cfg.get("brilho", 100))
+        sliders.attach(cb, 0, 0, 1, 1)
+        self.rgb_velocidade, self.rgb_caixa_vel = self._rgb_slider("VELOCIDADE", "media-seek-forward-symbolic",
+                                                                   cfg.get("velocidade", 50))
+        sliders.attach(self.rgb_caixa_vel, 1, 0, 1, 1)
+        cartao.pack_start(sliders, False, False, 0)
+        # ---- identificar e LEDs dos conectores
+        baixo = Gtk.Box(spacing=10)
+        b = Gtk.Button()
+        caixa_b = Gtk.Box(spacing=6)
+        caixa_b.pack_start(Gtk.Image.new_from_icon_name("find-location-symbolic", Gtk.IconSize.BUTTON), False, False, 0)
+        caixa_b.pack_start(Gtk.Label(label="Identificar os conectores"), False, False, 0)
+        b.add(caixa_b)
+        b.set_tooltip_text("Acende cada zona de uma cor por 20 segundos, para você ver o que está ligado em cada "
+                           "conector da placa.")
+        b.connect("clicked", self._rgb_identificar)
+        baixo.pack_start(b, False, False, 0)
+        argb = [n for d in ds for n in rgb.zonas_argb(d).values()]
+        self.rgb_leds = None
+        if argb:
+            baixo.pack_end(Gtk.Label(label="LEDs"), False, False, 0)
+            self.rgb_leds = Gtk.SpinButton.new_with_range(1, 1024, 1)
+            self.rgb_leds.set_value(float(cfg.get("leds_argb") or max(argb) or rgb.LEDS_PADRAO))
+            self.rgb_leds.set_tooltip_text("LEDs em cada conector ARGB (D_LED): some tudo o que está encadeado nele "
+                                           "(cada ventoinha costuma ter de 8 a 18). Se o fim da fileira não acender, "
+                                           "aumente. Número maior que o real não faz mal.")
+            self.rgb_leds.connect("value-changed", lambda *_: self._rgb_mudou())
+            baixo.pack_end(self.rgb_leds, False, False, 0)
+            baixo.pack_end(rotulo("Em cada conector ARGB:", "linha-sub"), False, False, 0)
+        cartao.pack_start(baixo, False, False, 0)
+        self.rgb_legenda = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
+        self.rgb_legenda_caixa = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=3,
+                                             column_spacing=10, row_spacing=8, homogeneous=True)
+        self.rgb_legenda.add(self.rgb_legenda_caixa)
+        cartao.pack_start(self.rgb_legenda, False, False, 0)
+
+        # estado inicial
+        self.rgb_modo_atual = "__off" if cfg.get("desligado") else \
+            "__zonas" if cfg.get("zonas_cores") else (cfg.get("modo") or "Static")
+        self.rgb_cor_atual = cfg.get("cor", "0050FF")
+        self.rgb_mexendo = False
+        return cartao
+
+    def _rgb_slider(self, titulo, icone, valor):
+        caixa = classe(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4), "metrica")
+        t = Gtk.Box(spacing=6)
+        t.pack_start(Gtk.Image.new_from_icon_name(icone, Gtk.IconSize.MENU), False, False, 0)
+        t.pack_start(rotulo(titulo, "cartao-titulo"), False, False, 0)
+        caixa.pack_start(t, False, False, 0)
+        s = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
+        s.set_value(float(valor))
+        s.connect("format-value", lambda _s, x: f"{x:.0f} %")
+        s.connect("value-changed", lambda *_: self._rgb_mudou())
+        caixa.pack_start(s, False, False, 0)
+        return s, caixa
+
+    def _rgb_bolinha(self, hexa, nome, acao):
+        b = classe(Gtk.Button(), "cor-paleta")
+        b.set_tooltip_text(nome)
+        prov = Gtk.CssProvider()
+        prov.load_from_data(f".cor-paleta {{ background-image: none; background-color: #{hexa}; }}".encode())
+        b.get_style_context().add_provider(prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        b.connect("clicked", lambda *_: acao())
+        return b
+
+    @staticmethod
+    def _rgba_hex(c):
+        return f"{round(c.red * 255):02X}{round(c.green * 255):02X}{round(c.blue * 255):02X}"
+
+    def _rgb_desenhar_previa(self, w, cr):
+        import math
+        a = w.get_allocation()
+        r = min(a.width, a.height) / 2 - 2
+        cx, cy = a.width / 2, a.height / 2
+        modo = getattr(self, "rgb_modo_atual", "Static").lower()
+        if modo in ("__off",):
+            cr.set_source_rgb(0.15, 0.15, 0.16)
+            cr.arc(cx, cy, r, 0, 2 * math.pi)
+            cr.fill()
+            return False
+        if modo in ("color cycle", "spectrum cycle", "random", "rainbow wave", "wave", "__zonas"):
+            if modo == "__zonas":
+                cores = [self._rgba_hex(b.get_rgba()) for b in self.rgb_zona_botoes.values()] or ["FFFFFF"]
+            else:
+                cores = ["FF0000", "FFFF00", "00FF00", "00FFFF", "0000FF", "FF00FF"]
+            passo = 2 * math.pi / len(cores)
+            for i, h in enumerate(cores):
+                cr.set_source_rgb(int(h[0:2], 16) / 255, int(h[2:4], 16) / 255, int(h[4:6], 16) / 255)
+                cr.move_to(cx, cy)
+                cr.arc(cx, cy, r, i * passo - math.pi / 2, (i + 1) * passo - math.pi / 2)
+                cr.close_path()
+                cr.fill()
+        else:
+            h = self.rgb_cor_atual
+            luz = (self.rgb_brilho.get_value() / 100) if getattr(self, "rgb_brilho", None) else 1
+            g = __import__("cairo").RadialGradient(cx - r / 3, cy - r / 3, r / 6, cx, cy, r)
+            rr, gg, bb = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+            g.add_color_stop_rgb(0, min(1, rr * luz + 0.25), min(1, gg * luz + 0.25), min(1, bb * luz + 0.25))
+            g.add_color_stop_rgb(1, rr * luz * 0.7, gg * luz * 0.7, bb * luz * 0.7)
+            cr.set_source(g)
+            cr.arc(cx, cy, r, 0, 2 * math.pi)
+            cr.fill()
+        cr.set_source_rgba(1, 1, 1, 0.25)
+        cr.set_line_width(2)
+        cr.arc(cx, cy, r, 0, 2 * math.pi)
+        cr.stroke()
         return False
 
     def _rgb_escolhidos(self):
-        return [i for i, ck in self.rgb_checks.items() if ck.get_active()]
+        if not self.rgb_usar:
+            return [d["indice"] for d in self.rgb_ds]
+        return [i for i, sw in self.rgb_usar.items() if sw.get_active()]
 
-    def _rgb_modos(self, preferido=None):
+    def _rgb_atualizar_controles(self):
+        """Mostra os efeitos que todos os aparelhos escolhidos têm e o que cada efeito permite."""
         import rgb
-        if not hasattr(self, "rgb_modo"):
+        if not getattr(self, "rgb_ds", None) or not hasattr(self, "rgb_efeitos"):
             return
-        atual = preferido or self.rgb_modo.get_active_id()
         sel = [d for d in self.rgb_ds if d["indice"] in self._rgb_escolhidos()]
         comuns = None
+        self.rgb_caps = {}
         for d in sel:
+            caps = rgb.capacidades(d)
             ms = {m.lower(): m for m in rgb.modos_visiveis(d)}
             comuns = ms if comuns is None else {k: v for k, v in comuns.items() if k in ms}
-        self.rgb_modo.remove_all()
-        for k, m in (comuns or {}).items():
-            self.rgb_modo.append(m, rgb.nome_modo(m))
-        if not (atual and self.rgb_modo.set_active_id(atual)):
-            if not self.rgb_modo.set_active_id(next((m for k, m in (comuns or {}).items() if k == "static"), "")):
-                self.rgb_modo.set_active(0)
+            for k, v in caps.items():
+                atual = self.rgb_caps.get(k, {"velocidade": True, "brilho": True, "cor": True})
+                self.rgb_caps[k] = {x: atual[x] and v[x] for x in atual}
+        for w in self.rgb_efeitos.get_children():
+            self.rgb_efeitos.remove(w)
+        self.rgb_botoes_modo = {}
+        opcoes = [(m, rgb.nome_modo(m)) for _k, m in (comuns or {}).items()]
+        if any("direct" in [m.lower() for m in d["modos"]] for d in sel):
+            opcoes.append(("__zonas", "Cor por zona"))
+        opcoes.append(("__off", "Desligado"))
+        for chave, nome in opcoes:
+            b = classe(Gtk.ToggleButton(), "efeito")
+            caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            caixa.pack_start(Gtk.Image.new_from_icon_name(self.ICONE_MODO.get(chave.lower(), "starred-symbolic"),
+                                                          Gtk.IconSize.LARGE_TOOLBAR), False, False, 0)
+            caixa.pack_start(Gtk.Label(label=nome), False, False, 0)
+            b.add(caixa)
+            b.connect("toggled", self._rgb_modo_clicado, chave)
+            self.rgb_efeitos.add(b)
+            self.rgb_botoes_modo[chave] = b
+        if self.rgb_modo_atual not in self.rgb_botoes_modo:
+            achado = next((c for c in self.rgb_botoes_modo if c.lower() == str(self.rgb_modo_atual).lower()), None)
+            self.rgb_modo_atual = achado or next((c for c in self.rgb_botoes_modo if c.lower() == "static"),
+                                                 next(iter(self.rgb_botoes_modo)))
+        self.rgb_efeitos.show_all()
+        self._rgb_marcar()
 
-    def _rgb_aplicar(self, desligar):
+    def _rgb_marcar(self):
+        self.rgb_mexendo = True
+        for chave, b in self.rgb_botoes_modo.items():
+            b.set_active(chave == self.rgb_modo_atual)
+        for hexa, b in self.rgb_bolinhas.items():
+            ctx = b.get_style_context()
+            (ctx.add_class if hexa == self.rgb_cor_atual.upper() else ctx.remove_class)("cor-escolhida")
+        self.rgb_mexendo = False
+        modo = self.rgb_modo_atual
+        cap = self.rgb_caps.get(modo.lower(), {"velocidade": False, "brilho": True, "cor": False})
+        self.rgb_caixa_cor.set_visible(not modo.startswith("__") and cap["cor"])
+        self.rgb_caixa_zonas.set_visible(modo == "__zonas")
+        self.rgb_caixa_vel.set_sensitive(not modo.startswith("__") and cap["velocidade"])
+        self.rgb_brilho.get_parent().set_sensitive(modo != "__off" and (modo == "__zonas" or cap["brilho"]))
+        self.rgb_previa.queue_draw()
+
+    def _rgb_modo_clicado(self, botao, chave):
+        if self.rgb_mexendo:
+            return
+        if not botao.get_active():
+            self.rgb_mexendo = True
+            botao.set_active(True)
+            self.rgb_mexendo = False
+            return
+        self.rgb_modo_atual = chave
+        self._rgb_marcar()
+        self._rgb_mudou()
+
+    def _rgb_escolher_cor(self, hexa):
+        self.rgb_cor_atual = hexa.upper()
+        cap = self.rgb_caps.get(self.rgb_modo_atual.lower(), {"cor": False})
+        if self.rgb_modo_atual.startswith("__") or not cap["cor"]:
+            self.rgb_modo_atual = next((c for c in self.rgb_botoes_modo if c.lower() == "static"), self.rgb_modo_atual)
+        self._rgb_marcar()
+        self._rgb_mudou()
+
+    def _rgb_mudou(self):
+        """Aplica sozinho, 0,3 s depois da última mudança (com o servidor escondido, leva uns 0,2 s)."""
+        if getattr(self, "rgb_mexendo", False) or not hasattr(self, "rgb_previa"):
+            return
+        self.rgb_previa.queue_draw()
+        if self.rgb_pendente:
+            GLib.source_remove(self.rgb_pendente)
+        self.rgb_pendente = GLib.timeout_add(300, self._rgb_enviar)
+
+    def _rgb_enviar(self):
         import rgb
+        self.rgb_pendente = None
         escolhidos = self._rgb_escolhidos()
         if not escolhidos:
-            self.rgb_msg.set_text("Marque pelo menos um aparelho")
-            return
-        c = self.rgb_cor.get_rgba()
-        cor = f"{round(c.red * 255):02X}{round(c.green * 255):02X}{round(c.blue * 255):02X}"
-        modo = self.rgb_modo.get_active_id() or "Static"
+            self.rgb_estado.set_text("Ligue pelo menos um aparelho")
+            return False
+        modo = self.rgb_modo_atual
+        leds = round(self.rgb_leds.get_value()) if self.rgb_leds else None
         brilho = round(self.rgb_brilho.get_value())
+        cap = self.rgb_caps.get(modo.lower(), {"velocidade": False})
+        vel = round(self.rgb_velocidade.get_value()) if cap.get("velocidade") else None
+        zonas = None
+        if modo == "__zonas":
+            zonas = {}
+            for (i, z), cb in self.rgb_zona_botoes.items():
+                if i in escolhidos:
+                    zonas.setdefault(i, {})[str(z)] = self._rgba_hex(cb.get_rgba())
         todos = len(escolhidos) == len(self.rgb_ds)
-        leds = round(self.rgb_leds.get_value()) if getattr(self, "rgb_leds", None) else None
-        cfg = {"dispositivos": None if todos else escolhidos, "modo": modo, "cor": cor, "brilho": brilho,
-               "desligado": desligar, "leds_argb": leds}
+        cfg = {"dispositivos": None if todos else escolhidos, "modo": None if modo.startswith("__") else modo,
+               "cor": self.rgb_cor_atual, "brilho": brilho, "velocidade": vel, "desligado": modo == "__off",
+               "leds_argb": leds, "zonas_cores": {str(k): v for k, v in zonas.items()} if zonas else None}
         if SIMULAR:
-            self.rgb_msg.set_text("Simulação: o RGB não foi mudado")
-            return
-        self.rgb_msg.set_text("Aplicando…")
+            self.rgb_estado.set_text("Simulação: o RGB não foi mudado")
+            return False
+        self.rgb_estado.set_text("aplicando…")
 
         def trabalho():
-            ok, msg = rgb.desligar(escolhidos) if desligar else rgb.aplicar(escolhidos, modo, cor, brilho, leds)
+            if modo == "__off":
+                ok, msg = rgb.desligar(escolhidos)
+            else:
+                ok, msg = rgb.aplicar(escolhidos, None if zonas else modo, self.rgb_cor_atual, brilho, leds, vel,
+                                      zonas)
             if ok:
                 rgb.salvar_config(cfg)
-            GLib.idle_add(self.rgb_msg.set_text, ("Luzes desligadas" if desligar else "Aplicado")
-                          + " · volta sozinho em cada login" if ok else f"Não deu: {msg}")
+            GLib.idle_add(self.rgb_estado.set_text, "✓ aplicado · volta sozinho em cada login" if ok else
+                          f"Não deu: {msg}")
         threading.Thread(target=trabalho, daemon=True).start()
+        return False
+
+    def _rgb_identificar(self, *_):
+        import rgb
+        if SIMULAR:
+            self.rgb_estado.set_text("Simulação: nada acendeu")
+            return
+        self.rgb_estado.set_text("acendendo cada zona de uma cor…")
+
+        def trabalho():
+            r = [(d, rgb.identificar(d["indice"])) for d in self.rgb_ds if d["indice"] in self._rgb_escolhidos()]
+            GLib.idle_add(self._rgb_legenda_pronta, r)
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _rgb_legenda_pronta(self, resultado):
+        import rgb
+        for w in self.rgb_legenda_caixa.get_children():
+            self.rgb_legenda_caixa.remove(w)
+        for d, zonas in resultado:
+            for z, cor in zonas:
+                c = classe(Gtk.Box(spacing=10), "metrica")
+                c.pack_start(self._rgb_bolinha(cor, rgb.NOME_COR.get(cor, cor), lambda: None), False, False, 0)
+                t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+                t.pack_start(rotulo(rgb.NOME_COR.get(cor, cor).capitalize(), "linha-titulo"), False, False, 0)
+                t.pack_start(rotulo(rgb.nome_zona(z), "linha-sub"), False, False, 0)
+                c.pack_start(t, True, True, 0)
+                self.rgb_legenda_caixa.add(c)
+        self.rgb_legenda_caixa.show_all()
+        self.rgb_legenda.set_reveal_child(True)
+        self.rgb_estado.set_text("Veja de que cor ficou cada ventoinha: a legenda mostra o conector. Volta ao que "
+                                 "estava em 20 segundos.")
+
+        def voltar():
+            self.rgb_legenda.set_reveal_child(False)
+            self._rgb_enviar()
+            return False
+        GLib.timeout_add_seconds(20, voltar)
+        return False
 
     # ================================================ DESINSTALAR PROGRAMAS
     AP_TIPOS = {"deb": "", "flatpak": "Flatpak", "snap": "Snap", "manual": "instalado à mão", "web": "app da web"}

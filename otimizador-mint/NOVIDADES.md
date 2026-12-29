@@ -1,5 +1,12 @@
 # Novidades do Otimizador Mint
 
+## 1.24
+- A parte do RGB foi refeita: prévia da cor, efeitos em botões com ícone, paleta com 14 cores (e qualquer outra), brilho e velocidade, e o que cada efeito permite (a velocidade só aparece nos efeitos animados, a cor só nos que têm cor)
+- Muda na hora: não precisa mais clicar em Aplicar
+- Cor por zona: uma cor em cada conector e nas luzes da própria placa
+- Identificar os conectores: acende cada zona de uma cor por 20 segundos, com a legenda (vermelho = D_LED1, verde = D_LED2…), para saber o que está ligado onde; depois volta ao que estava
+- Desligado virou um efeito, junto com os outros
+
 ## 1.23
 - RGB: as ventoinhas e fitas ligadas nos conectores endereçáveis da placa-mãe (D_LED/ARGB de 5 V) acendem. O OpenRGB começa esses conectores com 0 LED, e eles ficavam apagados; agora o app dá um tamanho a eles ao aplicar a cor (60 LEDs, ou o que você escolher no campo novo da página)
 - Testado nas ventoinhas RGB ligadas no D_LED1 e no D_LED2 da Gigabyte B550M DS3H AC

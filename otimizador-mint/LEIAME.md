@@ -105,6 +105,9 @@ Página **Ferramentas → Ventoinhas e RGB**:
   precisam saber quantos LEDs têm: o app usa 60 por conector ou o número do campo "LEDs em cada conector" (some os
   LEDs de tudo o que está encadeado; número maior que o real não faz mal). A escolha fica em
   `~/.config/otimizador-mint/rgb.json` e é aplicada de novo em cada login.
+- **Na página:** efeito (botões), cor (paleta ou qualquer outra), brilho e velocidade, ou "Cor por zona" (uma cor em
+  cada conector). Muda na hora. "Identificar os conectores" acende cada zona de uma cor por 20 segundos, com a
+  legenda, e depois volta ao que estava.
 - **RGB de memória e de placa de vídeo:** passa pelo SMBus. "Procurar RGB de memória e placa de vídeo" carrega o
   `i2c-dev` e libera o acesso (`61-otimizador-openrgb-smbus.rules`); a varredura do OpenRGB nesse barramento já fez,
   em casos raros, controladores de RGB pararem de responder, então só ligue se tem RGB nesses aparelhos.
