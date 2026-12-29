@@ -34,7 +34,8 @@ import ventoinhas as vt  # noqa: E402
 
 HIST = 120                       # segundos nos gráficos
 # o destaque (azul) e a segunda série dos gráficos (cinza claro)
-DESTAQUE, SEGUNDA, LARANJA, VERDE, VERMELHO = (0.357, 0.553, 0.937), (0.78, 0.80, 0.84), (0.824, 0.6, 0.133), (0.247, 0.725, 0.314), (0.973, 0.318, 0.286)
+DESTAQUE, SEGUNDA = (0.357, 0.553, 0.937), (0.78, 0.80, 0.84)
+LARANJA, VERDE, VERMELHO = (0.824, 0.6, 0.133), (0.247, 0.725, 0.314), (0.973, 0.318, 0.286)
 FUNDO = (0.055, 0.059, 0.067)
 
 CSS = b"""
