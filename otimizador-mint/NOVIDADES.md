@@ -1,5 +1,9 @@
 # Novidades do Control Center FH
 
+## 1.45
+- **Monitor de jogo**: tela cheia no segundo monitor, sempre escura, com o uso e a temperatura do processador e da placa de vídeo, a memória, a rede, o disco e cada ventoinha ao vivo, mais os gráficos dos últimos 2 minutos. A **curva de cada ventoinha** se edita ali mesmo e vale assim que você solta o ponto; os perfis prontos ficam a um clique
+- Abre pela página Jogos, pelo menu da bandeja ou pelo menu de aplicativos ("Monitor de jogo"). Opção para ele **abrir sozinho** quando um jogo começa. Esc fecha, F11 alterna tela cheia e janela, e "Outro monitor" troca de tela
+
 ## 1.44
 - Apps pré-carregados na RAM: se um app escolhido for desinstalado depois, o login pula ele em vez de tentar carregar uma pasta que não existe mais
 

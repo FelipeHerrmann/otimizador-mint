@@ -183,6 +183,9 @@ class Bandeja:
                                      ("ciclo", "Ciclo de cores"), ("off", "Apagar")], self._rgb, radio=False)
         self._submenu("Brilho do monitor", "brilho", [(n, n) for n in fe.ler_presets()], self._brilho, radio=False)
         self.menu.append(Gtk.SeparatorMenuItem())
+        painel = Gtk.MenuItem(label="Monitor de jogo (no segundo monitor)")
+        painel.connect("activate", lambda *_: abrir_painel())
+        self.menu.append(painel)
         abrir = Gtk.MenuItem(label=f"Abrir o {APP}")
         abrir.connect("activate", lambda *_: subprocess.Popen([sys.executable, GUI], start_new_session=True))
         self.menu.append(abrir)
@@ -227,6 +230,8 @@ class Bandeja:
                 jogo = ct.jogo_aberto()       # sem o histórico ligado, a própria bandeja procura o jogo
         if jogo:
             if not getattr(self, "pausada", False):
+                if painel_auto():
+                    abrir_painel()
                 self.pausada = True
                 self.ind.set_icon_full(icone_png("pausa", "ok"), "Pausado durante o jogo")
                 self.info.set_label(f"Pausado durante o jogo: {jogo}")
@@ -332,6 +337,23 @@ class Bandeja:
         subprocess.Popen([SCRIPT, "--perfil", perfil_ram(), "--executar", "bandejaoff"], stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         Gtk.main_quit()
+
+
+def painel_auto():
+    """A opção "abrir o monitor de jogo sozinho quando um jogo começar" (página Jogos)."""
+    try:
+        with open(os.path.join(os.path.expanduser("~"), ".config", "otimizador-mint.json")) as f:
+            return json.load(f).get("painel_auto", False)
+    except (OSError, ValueError):
+        return False
+
+
+def abrir_painel():
+    """Abre o monitor de jogo (se já estiver aberto, não abre outro)."""
+    if subprocess.run(["pgrep", "-f", "painel_jogo.py"], capture_output=True).returncode == 0:
+        return
+    subprocess.Popen([sys.executable, os.path.join(AQUI, "painel_jogo.py")], start_new_session=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def shutil_which(p):

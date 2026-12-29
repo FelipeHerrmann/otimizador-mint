@@ -6846,6 +6846,21 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
             lista.add(linha_lista("utilities-system-monitor-symbolic", "Estilo do MangoHud",
                                   "Só o FPS (discreto, no canto) ou completo (FPS, frametime, processador, placa "
                                   "de vídeo e memória).", estilos)[0])
+        b_painel = classe(Gtk.Button(label="Abrir"), "botao-secundario")
+        b_painel.connect("clicked", lambda *_: subprocess.Popen([sys.executable, os.path.join(AQUI, "painel_jogo.py")]
+                                                                 + (["--simular"] if SIMULAR else []),
+                                                                 start_new_session=True))
+        lista.add(linha_lista("utilities-system-monitor-symbolic", "Monitor de jogo",
+                              "Tela cheia no segundo monitor, sempre escura: uso e temperatura do processador e da "
+                              "placa de vídeo, memória, rede, disco e as ventoinhas ao vivo, com a curva de cada "
+                              "ventoinha editável na hora. Esc fecha; F11 alterna entre tela cheia e janela.",
+                              b_painel)[0])
+        sw_painel = Gtk.Switch(active=ler_config().get("painel_auto", False))
+        sw_painel.set_valign(Gtk.Align.CENTER)
+        sw_painel.connect("notify::active", lambda sw, _p: gravar_config(painel_auto=sw.get_active()))
+        lista.add(linha_lista("applications-games-symbolic", "Abrir o monitor de jogo sozinho",
+                              "Quando um jogo abre (Steam, Proton ou Wine), o monitor de jogo aparece no segundo "
+                              "monitor. Precisa do ícone na bandeja ligado (ela é que percebe o jogo).", sw_painel)[0])
         conteudo.pack_start(lista, False, False, 0)
         conteudo.pack_start(rotulo(
             "Também ajudam nos jogos, em outras páginas: Memória sem travadinhas e Proteger o que você está usando "

@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")"
 DEST=~/.local/share/otimizador-mint/app
 mkdir -p "$DEST" ~/.local/bin ~/.local/share/applications
-install -m 755 otimizador-mint.sh otimizador-mint-gui.py harpy-ram.py desinstalador.py saude_discos.py saude_componentes.py ventoinhas.py rgb.py ferramentas.py ferramentas_gui.py controle.py controle_gui.py bandeja.py "$DEST/"
+install -m 755 otimizador-mint.sh otimizador-mint-gui.py harpy-ram.py desinstalador.py saude_discos.py saude_componentes.py ventoinhas.py rgb.py ferramentas.py ferramentas_gui.py controle.py controle_gui.py bandeja.py painel_jogo.py "$DEST/"
 install -m 644 openrgb-usb.rules "$DEST/"
 install -m 644 otimizador-mint.svg "$DEST/"
 [ -f NOVIDADES.md ] && install -m 644 NOVIDADES.md "$DEST/"
@@ -26,11 +26,27 @@ Icon=otimizador-mint
 Terminal=false
 Categories=System;Settings;
 Keywords=limpeza;otimizar;cache;zram;desempenho;saude;ventoinha;fan;rgb;jogos;otimizador;control;center;
-Actions=Terminal;
+Actions=MonitorJogo;Terminal;
+
+[Desktop Action MonitorJogo]
+Name=Monitor de jogo
+Exec=/usr/bin/python3 $DEST/painel_jogo.py
 
 [Desktop Action Terminal]
 Name=Abrir versão de terminal
 Exec=xfce4-terminal -e "$DEST/otimizador-mint.sh"
+DESK
+# o monitor de jogo também aparece sozinho no menu de aplicativos
+cat > ~/.local/share/applications/control-center-fh-monitor-jogo.desktop <<DESK
+[Desktop Entry]
+Type=Application
+Name=Monitor de jogo (Control Center FH)
+Comment=Uso, temperatura e ventoinhas ao vivo, em tela cheia no segundo monitor
+Exec=/usr/bin/python3 $DEST/painel_jogo.py
+Icon=otimizador-mint
+Terminal=false
+Categories=Game;
+Keywords=fps;jogo;monitor;temperatura;ventoinha;fan;
 DESK
 # confere 1 minuto depois do login se os ajustes ligados continuam valendo (só avisa, não muda nada)
 mkdir -p ~/.config/autostart

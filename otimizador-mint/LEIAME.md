@@ -113,6 +113,11 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
 - **Firewall e conexões**: `ufw` (bloqueia o que chega, deixa sair tudo), os programas escutando portas (`ss`) e o uso de
   rede por programa (`nethogs`, instalado na primeira medida).
 - **Relatório do PC**: HTML e PDF (pelo WebKit) em `~/Documentos`, com os números de série escondidos por padrão.
+- **Monitor de jogo** (`painel_jogo.py`, página Jogos, bandeja ou menu de aplicativos): tela cheia no monitor que não
+  é o principal, com processador, placa de vídeo (NVML), memória, rede, disco e ventoinhas a cada segundo e os gráficos
+  de 2 minutos. A curva de cada ventoinha é editável ali e grava `/etc/otimizador-mint/ventoinhas.json` ao soltar o ponto
+  (o serviço das ventoinhas segue em até 2 s). `--monitor N` escolhe a tela; `--janela` abre sem tela cheia. Com
+  "Abrir o monitor de jogo sozinho", a bandeja o abre quando percebe um jogo.
 - **Serviços em segundo plano** (Manutenção): ventoinhas, histórico de temperaturas, bandeja, guardião, regras, Wi-Fi e
   perfil dos navegadores, com a RAM e o processador de cada um e o botão de desligar. **Pausar durante os jogos**: o
   histórico (a cada 30 s) e a bandeja (a cada 15 s, se o histórico estiver desligado) procuram um jogo aberto e criam

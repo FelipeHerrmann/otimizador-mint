@@ -28,6 +28,8 @@ com segurança e botão de desfazer. (Antes se chamava Otimizador Mint.)
 - **Controle:** ícone na bandeja com as temperaturas e trocas rápidas, modo jogo (Ctrl+Alt+J), limite de energia e
   overclock leve da placa de vídeo com teste de estabilidade, processos com regras durante os jogos, central de
   atualizações com ponto de restauração do Timeshift, firewall e conexões, e o relatório do PC em PDF.
+- **Monitor de jogo:** tela cheia no segundo monitor com uso, temperaturas, rede, disco e ventoinhas ao vivo, e a
+  curva de cada ventoinha editável na hora.
 - **Ventoinhas e RGB:** perfis prontos (silencioso, equilibrado, desempenho, máximo) ou a curva de cada ventoinha,
   arrastando os pontos, para a placa-mãe e as placas de vídeo NVIDIA e AMD, com travas de segurança. Instala o driver
   das ventoinhas das placas Gigabyte que o kernel não reconhece e controla o RGB pelo OpenRGB embutido no app
