@@ -507,6 +507,9 @@ def _nvidia():
     return r
 
 
+NV_FREIO = {}        # bus -> quantos °C além da "máxima de operação" a placa começa a frear (do próprio driver)
+
+
 def _nvidia_q(bus):
     """Contadores que só o 'nvidia-smi -q' mostra: freios por calor/energia e o tempo de uso total."""
     out = _sh("nvidia-smi", "-q", "-i", bus, tempo=8)
@@ -517,10 +520,13 @@ def _nvidia_q(bus):
                       ("limite_energia", r"SW Power Capping\s*:\s*(\d+) us"),
                       ("tempo_uso", r"Time Run\s*:\s*(\d+) seconds"),
                       ("vbios", r"VBIOS Version\s*:\s*(\S+)"),
+                      ("espec_freio", r"Slowdown T\.Limit Temp Specification\s*:\s*(-?\d+) C"),
                       ("arquitetura", r"Product Architecture\s*:\s*(.+)")):
         m = re.search(rx, out)
         if m:
             r[chave] = m.group(1).strip() if chave in ("vbios", "arquitetura") else int(m.group(1))
+    if "espec_freio" in r:
+        NV_FREIO[bus.lower()[-12:]] = -r["espec_freio"]
     return r
 
 
@@ -544,7 +550,8 @@ def metricas_gpu(p, nv=None):
             return [_metrica("Driver", "—", "o nvidia-smi não respondeu")]
         t, folga = _f(d["temperature.gpu"]), _f(d["temperature.gpu.tlimit"])
         if t is not None:
-            lim = t + folga if folga is not None else 90
+            # tlimit = quantos °C faltam para a máxima de operação; o freio começa a "espec_freio" °C dela
+            lim = t + folga + NV_FREIO.get(d["pci.bus_id"].lower()[-12:], 0) if folga is not None else 90
             m.append(_metrica("Temperatura", f"{t:.0f} °C", f"a placa freia em {lim:.0f} °C", t / lim,
                               _nivel_temp(t, lim)))
         uso = _f(d["utilization.gpu"])
@@ -981,7 +988,9 @@ def _sensores_placa():
                 continue
             for n, (l, v, _c) in enumerate(_temps(h), 1):
                 if -5 < v < 125:
-                    temps.append((l or f"sensor {n}", v))
+                    tipo = _ler(f"{h}/temp{n}_type")
+                    nome = l or ("processador (lido pela placa)" if tipo in ("5", "6") else f"sensor {n}")
+                    temps.append((nome, v))
             for f in sorted(_glob(h + "/fan*_input")):
                 b = f[:-len("_input")]
                 rpm = _num(f)
@@ -1065,9 +1074,11 @@ def ler_placa():
                               "Não precisa mexer.")))
     temps, fans, volts = _sensores_placa()
     if temps:
-        rotulados = all(not l.startswith("sensor ") for l, _v in temps)
-        valor = (", ".join(f"{l} {v:.0f} °C" for l, v in temps) if rotulados else
-                 ", ".join(f"{v:.0f}" for _l, v in temps) + " °C")
+        com_nome = [(l, v) for l, v in temps if not l.startswith("sensor ")]
+        sem_nome = [v for l, v in temps if l.startswith("sensor ")]
+        valor = ", ".join([f"{l} {v:.0f} °C" for l, v in com_nome]
+                          + ([("outros " if com_nome else "") + ", ".join(f"{v:.0f}" for v in sem_nome) + " °C"]
+                             if sem_nome else []))
         quente = max(v for _l, v in temps)
         itens.append(_item("temps", f"Sensores de temperatura ({len(temps)})", valor,
                            ATENCAO if quente >= 75 else OK,

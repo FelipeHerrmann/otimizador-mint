@@ -1,5 +1,11 @@
 # Novidades do Control Center FH
 
+## 1.30
+- Precisão conferida contra as ferramentas de referência (relatório SMART lido direto do SSD pelo protocolo NVMe, sensors, nvidia-smi, dmidecode e free): modelo, série, firmware, desgaste, reserva, temperaturas e limites, ciclos, desligamentos inesperados, erros, processador, placa de vídeo, ventoinhas, sensores e pentes de memória batem
+- SSD e HD: o app pede ao disco um relatório novo antes de mostrar (o UDisks guardava o último por até uns 10 minutos, então horas ligado e total gravado vinham um pouco atrasados). HD parado não é acordado para isso
+- Placa NVIDIA: a temperatura em que ela começa a frear agora vem da margem que o próprio driver informa (na RTX 50, 2 °C acima da máxima de operação); antes o app mostrava a máxima de operação
+- Placa-mãe: o sensor que mede o processador (AMD SB-TSI ou Intel PECI) aparece com nome em vez de "sensor 3"
+
 ## 1.29
 - Saúde dos componentes identifica o hardware de qualquer PC e notebook, em qualquer distro: sem o UDisks2 os discos vêm direto do /sys (modelo, série, tamanho, tipo, temperatura, conexão e partições); sem lspci os nomes saem da tabela pci.ids; sem journalctl, udevadm, lsblk ou nvidia-smi o app avisa o que não deu para ler em vez de mostrar "0 erros"
 - Discos novos: eMMC (o SSD soldado de notebooks baratos e Chromebooks, com o desgaste que o próprio chip informa), cartão SD, pendrive ou SSD USB e disco de máquina virtual. eMMC interno não aparece mais como externo

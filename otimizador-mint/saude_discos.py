@@ -66,6 +66,13 @@ def _chamar(caminho, iface, metodo, args=None, tipo=None, tempo=20000):
         return None
 
 
+def _atualizar_smart(caminho, iface):
+    """Pede ao disco um relatório novo (o UDisks guarda o último e só renova a cada uns 10 minutos).
+    Com nowakeup, um HD parado não é acordado só para isso."""
+    _chamar(caminho, iface, "SmartUpdate", GLib.Variant("(a{sv})", ({"nowakeup": GLib.Variant("b", True)},)),
+            tempo=8000)
+
+
 def _objetos():
     r = _chamar("/org/freedesktop/UDisks2", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects",
                 tipo="(a{oa{sa{sv}}})")
@@ -269,6 +276,9 @@ def _item(chave, titulo, valor, nivel, explicacao):
 
 def _ler_nvme(d, props, caminho):
     nv = props.get(I_NVME, {})
+    _atualizar_smart(caminho, I_NVME)
+    nv = (_chamar(caminho, "org.freedesktop.DBus.Properties", "GetAll", GLib.Variant("(s)", (I_NVME,)),
+                  "(a{sv})") or [nv])[0] or nv           # temperatura e horas já da leitura nova
     a = _chamar(caminho, I_NVME, "SmartGetAttributes", GLib.Variant("(a{sv})", ({},)), "(a{sv})")
     a = a[0] if a else {}
     usado = a.get("percent_used")
@@ -357,6 +367,9 @@ def _ler_ata(d, props, caminho):
         d["itens"].append(_item("smart", "SMART", "este disco não informa a saúde", INFO,
                                 "Pendrives, cartões e muitos cases USB não repassam o SMART do disco."))
         return
+    _atualizar_smart(caminho, I_ATA)
+    at = (_chamar(caminho, "org.freedesktop.DBus.Properties", "GetAll", GLib.Variant("(s)", (I_ATA,)),
+                  "(a{sv})") or [at])[0] or at
     r = _chamar(caminho, I_ATA, "SmartGetAttributes", GLib.Variant("(a{sv})", ({},)), "(a(ysqiiixia{sv}))")
     attrs = {}
     for (aid, nome, _flags, valor, pior, limite, bruto, unidade, _exp) in (r[0] if r else []):
