@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.43"
+VERSAO="1.44"
 APP="Control Center FH"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -1877,12 +1877,22 @@ ram_apps() {
     if [ "$SIMULAR" -eq 1 ]; then
         log "  [simulação] criaria $APPS_RAM_AUTO e carregaria: ${pastas[*]}"; return 0
     fi
+    # o login chama um script: ele pula as pastas de apps que foram desinstalados depois
+    {
+        echo '#!/bin/sh'
+        echo "# Gerado pelo $APP: carrega na RAM os apps escolhidos (os que ainda existem)"
+        echo 'sleep 45'
+        echo "for d in ${pastas[*]}; do"
+        echo '    [ -d "$d" ] && nice -n 19 ionice -c 3 vmtouch -tqf "$d"'
+        echo 'done'
+    } >"$LOG_DIR/apps-ram.sh"
+    chmod 755 "$LOG_DIR/apps-ram.sh"
     cat >"$APPS_RAM_AUTO" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Control Center FH: apps na RAM
 Comment=Carrega os apps escolhidos na memória, 45 s depois do login, com prioridade mínima
-Exec=sh -c "sleep 45; nice -n 19 ionice -c 3 vmtouch -tqf ${pastas[*]}"
+Exec=$LOG_DIR/apps-ram.sh
 X-GNOME-Autostart-enabled=true
 Hidden=false
 NoDisplay=true
@@ -1898,7 +1908,7 @@ EOF
 ram_apps_off() {
     [ -f "$APPS_RAM_AUTO" ] || return 0
     titulo "Apps na RAM: desligado"
-    run rm -f "$APPS_RAM_AUTO"
+    run rm -f "$APPS_RAM_AUTO" "$LOG_DIR/apps-ram.sh"
 }
 
 # ---- Harpy travado na RAM (serviço do usuário, sem senha) ----

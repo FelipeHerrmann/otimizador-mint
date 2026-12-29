@@ -1,5 +1,8 @@
 # Novidades do Control Center FH
 
+## 1.44
+- Apps pré-carregados na RAM: se um app escolhido for desinstalado depois, o login pula ele em vez de tentar carregar uma pasta que não existe mais
+
 ## 1.43
 - **Serviços em segundo plano** (Manutenção): o que o app deixa rodando, quanto cada um gasta de RAM e de processador, um botão **Desligar** em cada um e **Desligar todos os serviços de fundo**. Os ajustes continuam valendo; só o trabalho de fundo para
 - **Pausar durante os jogos** (ligado por padrão): com um jogo aberto, o histórico de temperaturas, o ícone da bandeja e o guardião param sozinhos e voltam quando o jogo fecha. As ventoinhas continuam, porque são elas que esfriam o PC
