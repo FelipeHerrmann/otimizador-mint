@@ -25,6 +25,9 @@ com segurança e botão de desfazer. (Antes se chamava Otimizador Mint.)
 - **Ferramentas e testes:** monitores, som, teclado, mouse e controles com bateria; histórico de temperaturas com
   aviso de calor, benchmark rápido com comparação, brilho do monitor pelo cabo (DDC/CI), testes de teclado
   (antighosting), clique, tela, caixas de som, microfone, webcam e controle de jogo (com drift), e autonomia da bateria.
+- **Controle:** ícone na bandeja com as temperaturas e trocas rápidas, modo jogo (Ctrl+Alt+J), limite de energia e
+  overclock leve da placa de vídeo com teste de estabilidade, processos com regras durante os jogos, central de
+  atualizações com ponto de restauração do Timeshift, firewall e conexões, e o relatório do PC em PDF.
 - **Ventoinhas e RGB:** perfis prontos (silencioso, equilibrado, desempenho, máximo) ou a curva de cada ventoinha,
   arrastando os pontos, para a placa-mãe e as placas de vídeo NVIDIA e AMD, com travas de segurança. Instala o driver
   das ventoinhas das placas Gigabyte que o kernel não reconhece e controla o RGB pelo OpenRGB embutido no app
@@ -33,8 +36,8 @@ com segurança e botão de desfazer. (Antes se chamava Otimizador Mint.)
 - **Status real:** cada ajuste mostra se está ativo agora e desde quando, e é conferido depois de aplicar.
 - **Permanente:** tudo continua depois de reiniciar, até você desligar. O DNS vale em redes novas, e 1 minuto
   depois do login o app confere os ajustes e avisa se algum parou de valer.
-- **Interface organizada:** menu lateral com 15 páginas (Início, Limpeza, Memória, Processador e energia, Disco,
-  Rede, Navegador, Jogos, Inicialização, Desinstalar programas, Saúde dos componentes, Ventoinhas e RGB, Monitor, Espaço em disco e Manutenção). Os interruptores mostram o estado real;
+- **Interface organizada:** menu lateral com 20 páginas (Início, Limpeza, Memória, Processador e energia, Disco,
+  Rede, Navegador, Jogos, Inicialização, Desinstalar programas, Saúde dos componentes, Ventoinhas e RGB, Placa de vídeo, Processos, Monitor, Espaço em disco, Atualizações, Firewall e conexões, Relatório do PC e Manutenção). Os interruptores mostram o estado real;
   mudar marca para aplicar, e a barra “Aplicar” faz tudo de uma vez.
 - **Desfazer:** backups em `/var/backups/otimizador-mint` e modo `--simular`, que mostra o que seria feito sem mudar nada.
 - **Desinstalar com um clique:** na aba Sistema. Você escolhe se as otimizações ficam ou são desfeitas.

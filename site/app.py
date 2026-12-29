@@ -109,6 +109,10 @@ RECURSOS = [
     ("pulse", "Ferramentas e testes",
      "Histórico de temperaturas com aviso de calor, benchmark com comparação de antes e depois, brilho do monitor "
      "pelo PC e testes de teclado (antighosting), clique, tela, caixas de som, microfone, webcam e controle de jogo."),
+    ("bolt", "Controle na bandeja",
+     "A temperatura no ícone perto do relógio, o modo jogo no Ctrl+Alt+J e trocas rápidas de processador, "
+     "ventoinhas, RGB e brilho. Mais: limite de energia e overclock leve da placa de vídeo, processos com regras "
+     "durante os jogos, firewall, atualizações com ponto de restauração e o relatório do PC em PDF."),
     ("fan", "Ventoinhas",
      "Perfis prontos ou a curva de cada ventoinha, arrastando os pontos, para a placa-mãe e as placas de vídeo "
      "NVIDIA e AMD, com travas de segurança. Instala o driver das ventoinhas das placas Gigabyte em modo de teste."),

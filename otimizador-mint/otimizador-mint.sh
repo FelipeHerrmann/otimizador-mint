@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.40"
+VERSAO="1.41"
 APP="Control Center FH"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -3098,6 +3098,190 @@ otim_benchgpu() {
     instalar vkmark
 }
 
+# ======================= CONTROLE (1.41): placa de vídeo, regras, firewall, atualizações, bandeja =======================
+GPU_UNIT="/etc/systemd/system/otimizador-mint-gpu.service"
+REGRAS_UNIT="/etc/systemd/system/otimizador-mint-regras.service"
+CONTROLE_SIS_DIR="/usr/local/lib/otimizador-mint/controle"
+BANDEJA_AUTO="$HOME/.config/autostart/control-center-fh-bandeja.desktop"
+ATALHO_JOGO="/commands/custom/<Primary><Alt>j"
+
+controle_copiar() {     # o controle.py e o que ele importa, numa pasta do root (o serviço não lê a pasta do usuário)
+    local aqui; aqui=$(dirname "$(readlink -f "$0")")
+    [ -f "$aqui/controle.py" ] || { falhou "não achei o controle.py ao lado do script"; return 1; }
+    root install -d -m 755 -o root -g root "$CONTROLE_SIS_DIR"
+    root install -m 644 -o root -g root "$aqui/controle.py" "$aqui/ventoinhas.py" "$aqui/saude_componentes.py" \
+        "$aqui/saude_discos.py" "$aqui/ferramentas.py" "$CONTROLE_SIS_DIR/"
+}
+
+# Limite de energia e clock da placa de vídeo, reaplicados em todo boot (o driver volta ao padrão ao desligar)
+otim_gpu() {
+    titulo "Placa de vídeo: limite de energia e clock reaplicados em todo boot"
+    [ "$SIMULAR" -eq 1 ] || [ -f /etc/otimizador-mint/gpu.json ] || { falhou "sem /etc/otimizador-mint/gpu.json (salve pela página Placa de vídeo)"; return 1; }
+    controle_copiar || return 1
+    grava_root "$GPU_UNIT" <<UNIT
+# Gerado pelo $APP
+[Unit]
+Description=$APP: limite de energia e clock da placa de vídeo
+After=nvidia-persistenced.service systemd-modules-load.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I $CONTROLE_SIS_DIR/controle.py --gpu-aplicar
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+    root systemctl daemon-reload
+    root systemctl enable otimizador-mint-gpu.service
+    root python3 -I "$CONTROLE_SIS_DIR/controle.py" --gpu-aplicar
+    registrar_item gpu
+}
+otim_gpuoff() {
+    [ -f "$GPU_UNIT" ] || [ -f /etc/otimizador-mint/gpu.json ] || return 0
+    titulo "Placa de vídeo de volta ao padrão de fábrica"
+    root systemctl disable otimizador-mint-gpu.service 2>/dev/null
+    root rm -f "$GPU_UNIT" /etc/otimizador-mint/gpu.json
+    root systemctl daemon-reload
+    local aqui; aqui=$(dirname "$(readlink -f "$0")")
+    root python3 -I "$aqui/controle.py" --gpu-padrao
+    registrar_item gpuoff
+}
+
+# Regras de prioridade: com um jogo aberto, os programas escolhidos ficam com prioridade baixa
+otim_regras() {
+    titulo "Regras de prioridade: programas mais leves enquanto um jogo está aberto"
+    controle_copiar || return 1
+    grava_root "$REGRAS_UNIT" <<UNIT
+# Gerado pelo $APP
+[Unit]
+Description=$APP: regras de prioridade durante os jogos
+
+[Service]
+ExecStart=/usr/bin/python3 -I $CONTROLE_SIS_DIR/controle.py --regras
+Restart=on-failure
+RestartSec=10
+Nice=5
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+    root systemctl daemon-reload
+    root systemctl enable otimizador-mint-regras.service
+    root systemctl restart otimizador-mint-regras.service
+    registrar_item regras
+}
+otim_regrasoff() {
+    [ -f "$REGRAS_UNIT" ] || return 0
+    titulo "Regras de prioridade desligadas (os programas voltam à prioridade normal)"
+    root systemctl disable --now otimizador-mint-regras.service 2>/dev/null
+    root rm -f "$REGRAS_UNIT"
+    root systemctl daemon-reload
+    registrar_item regrasoff
+}
+
+# Firewall: bloqueia conexões que chegam de fora e deixa sair tudo (o normal para um PC de casa)
+otim_firewall() {
+    titulo "Firewall ligado: bloqueia o que chega de fora, deixa sair o que você usa"
+    command -v ufw >/dev/null || { apt_update; instalar ufw; }
+    root ufw default deny incoming
+    root ufw default allow outgoing
+    root ufw --force enable
+    registrar_item firewall
+}
+otim_firewalloff() {
+    command -v ufw >/dev/null || return 0
+    titulo "Firewall desligado"
+    root ufw disable
+    registrar_item firewalloff
+}
+otim_nethogs() {
+    titulo "Uso de rede por programa: instalando o nethogs"
+    apt_update
+    instalar nethogs
+}
+
+# Atualizações (cada uma separada, para a página mostrar o progresso de cada parte)
+otim_pontorestauracao() {
+    titulo "Ponto de restauração do sistema (Timeshift)"
+    command -v timeshift >/dev/null || { falhou "o Timeshift não está instalado"; return 1; }
+    log "  pode levar alguns minutos na primeira vez (ele copia o sistema; das próximas, só o que mudou)"
+    root timeshift --create --comments "Control Center FH: antes de atualizar" --tags O
+}
+otim_atualizarapt() {
+    titulo "Atualizando o sistema (programas, kernel e drivers pelo apt)"
+    if command -v mintupdate-cli >/dev/null; then
+        root env DEBIAN_FRONTEND=noninteractive mintupdate-cli upgrade -r -y --keep-configuration
+    else
+        root apt-get update
+        root env DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confold full-upgrade
+    fi
+    [ -f /var/run/reboot-required ] && log "  reinicie o PC para terminar (kernel ou driver novos)"
+    return 0
+}
+otim_atualizarflatpak() {
+    command -v flatpak >/dev/null || return 0
+    titulo "Atualizando os Flatpaks"
+    run flatpak update --user -y --noninteractive
+    root flatpak update --system -y --noninteractive
+}
+otim_atualizarfirmware() {
+    command -v fwupdmgr >/dev/null || { apt_update; instalar fwupd; }
+    titulo "Atualizando o firmware (fwupd: SSD, mouse, teclado, BIOS de alguns fabricantes)"
+    root fwupdmgr refresh --force
+    root fwupdmgr update -y --no-reboot-check
+    log "  se a atualização for do BIOS ou do SSD, ela termina no próximo boot: não desligue o PC no meio"
+    return 0
+}
+
+# Ícone na bandeja (perto do relógio) e o atalho Ctrl+Alt+J do modo jogo: tudo do seu usuário, sem senha
+otim_bandeja() {
+    titulo "Ícone na bandeja: temperaturas e trocas rápidas perto do relógio"
+    local aqui; aqui=$(dirname "$(readlink -f "$0")")
+    [ -f "$aqui/bandeja.py" ] || { falhou "não achei o bandeja.py ao lado do script"; return 1; }
+    [ "$SIMULAR" -eq 1 ] && { log "  [simulação] criaria $BANDEJA_AUTO"; return 0; }
+    mkdir -p "$(dirname "$BANDEJA_AUTO")"
+    cat > "$BANDEJA_AUTO" <<AUTO
+[Desktop Entry]
+Type=Application
+Name=$APP: bandeja
+Comment=Temperaturas e trocas rápidas perto do relógio
+Exec=/usr/bin/python3 $aqui/bandeja.py
+Icon=otimizador-mint
+X-GNOME-Autostart-enabled=true
+NoDisplay=true
+AUTO
+    # num subshell: o ícone fica órfão e o script não espera por ele no fim
+    pgrep -f "$aqui/bandeja.py" >/dev/null || ( setsid /usr/bin/python3 "$aqui/bandeja.py" >/dev/null 2>&1 < /dev/null & )
+    registrar_item bandeja
+}
+otim_bandejaoff() {
+    [ -f "$BANDEJA_AUTO" ] || return 0
+    titulo "Ícone na bandeja desligado"
+    [ "$SIMULAR" -eq 1 ] && return 0
+    rm -f "$BANDEJA_AUTO"
+    pkill -f "otimizador-mint/app/bandeja.py" 2>/dev/null
+    pkill -f "/bandeja.py$" 2>/dev/null
+    registrar_item bandejaoff
+}
+otim_atalhojogo() {
+    titulo "Atalho Ctrl+Alt+J: liga e desliga o modo jogo"
+    local aqui; aqui=$(dirname "$(readlink -f "$0")")
+    command -v xfconf-query >/dev/null || { falhou "o atalho precisa do XFCE (xfconf-query)"; return 1; }
+    [ "$SIMULAR" -eq 1 ] && { log "  [simulação] criaria o atalho $ATALHO_JOGO"; return 0; }
+    xfconf-query -c xfce4-keyboard-shortcuts -p "$ATALHO_JOGO" -n -t string -s "/usr/bin/python3 $aqui/bandeja.py --modo-jogo" 2>/dev/null \
+        || xfconf-query -c xfce4-keyboard-shortcuts -p "$ATALHO_JOGO" -s "/usr/bin/python3 $aqui/bandeja.py --modo-jogo"
+    registrar_item atalhojogo
+}
+otim_atalhojogooff() {
+    command -v xfconf-query >/dev/null || return 0
+    xfconf-query -c xfce4-keyboard-shortcuts -p "$ATALHO_JOGO" >/dev/null 2>&1 || return 0
+    titulo "Atalho Ctrl+Alt+J removido"
+    [ "$SIMULAR" -eq 1 ] && return 0
+    xfconf-query -c xfce4-keyboard-shortcuts -p "$ATALHO_JOGO" -r
+    registrar_item atalhojogooff
+}
+
 # ntsync: os jogos do Windows (Proton/Wine) sincronizam as threads pelo kernel, sem ir e voltar ao wineserver
 otim_ntsync() {
     titulo "ntsync: jogos do Windows (Proton/Wine) com menos travadinhas quando o processador aperta"
@@ -3295,6 +3479,10 @@ reverter() {
     otim_mangohudoff
     otim_temphistoff
     otim_ddcnvidiaoff
+    otim_gpuoff
+    otim_regrasoff
+    otim_bandejaoff
+    otim_atalhojogooff
     ram_tmp_off
     ram_cache_off
     ram_apps_off
@@ -3406,6 +3594,7 @@ executar() {
         case "$i" in
             cache|lixeira|navegadores|compositor|compositoroff|animacoes|animacoesoff|psdoff|firefox|firefoxoff) ;;
             videogpuoff|harpyram|harpyramoff|jogosgpu|jogosgpuoff|temphist|temphistoff|mangohudoff|appsramoff) ;;
+            bandeja|bandejaoff|atalhojogo|atalhojogooff) ;;
             videogpu) vainfo >/dev/null 2>&1 || precisa_root=1 ;;
             lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;;
             appsram) command -v vmtouch >/dev/null || precisa_root=1 ;;
@@ -3417,7 +3606,7 @@ executar() {
         SUDO_VIVO=1
         pedir_senha || { echo "@@ERRO Senha não informada ou sem permissão de administrador."; exit 1; }
         # mantém o sudo vivo enquanto o script roda
-        ( while kill -0 $$ 2>/dev/null; do sudo -n true; sleep 50; done ) 2>/dev/null &
+        ( while kill -0 $$ 2>/dev/null; do sudo -n true; sleep 50; done ) >/dev/null 2>&1 </dev/null &
     fi
     if [ "$precisa_root" -eq 1 ] && dpkg_interrompido; then consertar_dpkg; fi
     local item n=0 total
@@ -3526,6 +3715,21 @@ executar() {
             ddcnvidia) otim_ddcnvidia ;;
             ddcnvidiaoff) otim_ddcnvidiaoff ;;
             benchgpu) otim_benchgpu ;;
+            gpu) otim_gpu ;;
+            gpuoff) otim_gpuoff ;;
+            regras) otim_regras ;;
+            regrasoff) otim_regrasoff ;;
+            firewall) otim_firewall ;;
+            firewalloff) otim_firewalloff ;;
+            nethogs) otim_nethogs ;;
+            pontorestauracao) otim_pontorestauracao ;;
+            atualizarapt) otim_atualizarapt ;;
+            atualizarflatpak) otim_atualizarflatpak ;;
+            atualizarfirmware) otim_atualizarfirmware ;;
+            bandeja) otim_bandeja ;;
+            bandejaoff) otim_bandejaoff ;;
+            atalhojogo) otim_atalhojogo ;;
+            atalhojogooff) otim_atalhojogooff ;;
             tmpram) ram_tmp ;;
             tmpramoff) ram_tmp_off ;;
             cacheram) ram_cache ;;

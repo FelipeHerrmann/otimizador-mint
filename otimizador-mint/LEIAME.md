@@ -91,6 +91,28 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
 - **MangoHud** (página Jogos): FPS, frametime, uso e temperatura por cima do jogo. Shift direito + F12 mostra e esconde;
   Shift esquerdo + F2 grava o frametime em `~/MangoHud`. Na Steam: `mangohud gamemoderun %command%`.
 
+### Controle (versão 1.41)
+- **Ícone na bandeja** (Manutenção > Controle rápido): temperatura do processador no ícone; no menu, a da placa de vídeo,
+  o modo do processador, o perfil das ventoinhas, o RGB, o brilho (modos Dia, Noite e Jogo) e o modo jogo. Abre sozinho
+  no login (`~/.config/autostart/control-center-fh-bandeja.desktop`).
+- **Modo jogo** (bandeja ou **Ctrl+Alt+J**, atalho do XFCE): processador em Desempenho máximo, ventoinhas em Desempenho e
+  placa de vídeo no limite de energia máximo. O estado de antes fica em `~/.local/share/otimizador-mint/modo-jogo.json`
+  e volta ao desligar.
+- **Placa de vídeo**: limite de energia (NVIDIA pelo NVML, AMD pelo `power1_cap`) e, na NVIDIA, overclock leve (até
+  +150 MHz no clock e +1000 MHz na memória). "Testar estabilidade" aplica, roda o vkmark e confere os erros do driver
+  (Xid): se der erro, volta ao padrão. "Manter em todo boot" grava `/etc/otimizador-mint/gpu.json` e o serviço
+  `otimizador-mint-gpu`.
+- **Processos**: somados por programa, com explicação, prioridade baixa e fechar (só os do seu usuário). **Regras
+  durante os jogos**: o serviço `otimizador-mint-regras` (a cada 5 s) baixa a prioridade de processador (nice 15) e de
+  disco (idle) dos programas escolhidos enquanto há um jogo aberto: executável em `steamapps/common` ou um `.exe` pelo
+  Wine/Proton.
+- **Atualizações**: apt (pelo `mintupdate-cli`), Flatpak, firmware (`fwupdmgr`) e a versão do driver da NVIDIA, com o
+  histórico do apt e do Flatpak. Ponto de restauração do Timeshift antes, marcado sozinho quando a atualização é
+  grande (kernel, driver ou 25 pacotes ou mais).
+- **Firewall e conexões**: `ufw` (bloqueia o que chega, deixa sair tudo), os programas escutando portas (`ss`) e o uso de
+  rede por programa (`nethogs`, instalado na primeira medida).
+- **Relatório do PC**: HTML e PDF (pelo WebKit) em `~/Documentos`, com os números de série escondidos por padrão.
+
 ### Em qualquer PC e distro (versão 1.29)
 A identificação de hardware lê o `/sys` e o `/proc` do kernel, então funciona em qualquer distro, em PC de mesa e
 em notebook. O que depende de ferramentas tem plano B:
@@ -232,8 +254,9 @@ Tudo foi conferido para funcionar ligado ao mesmo tempo, sem um ajuste desfazer 
   "Otimizar o disco" mostra um aviso.
 
 ## Como a janela funciona (versão 1.4)
-- **Menu lateral** com 15 páginas, em 4 grupos: Visão geral (Início), Otimizar (Limpeza, Memória, Processador e
-  energia, Disco, Rede, Navegador, Jogos, Inicialização), Ferramentas (Desinstalar programas, Saúde dos componentes, Ventoinhas e RGB, Monitor, Espaço em disco) e Sistema (Manutenção).
+- **Menu lateral** com 20 páginas, em 4 grupos: Visão geral (Início), Otimizar (Limpeza, Memória, Processador e
+  energia, Disco, Rede, Navegador, Jogos, Inicialização), Ferramentas (Desinstalar programas, Saúde dos componentes, Ventoinhas e RGB, Placa de vídeo, Processos, Monitor,
+  Espaço em disco) e Sistema (Atualizações, Firewall e conexões, Relatório do PC, Manutenção).
   Um número amarelo no menu indica ajustes que precisam de atenção naquela página.
 - **Início**: cartões de memória/disco/lixo/boot, a otimização recomendada (só liga o que ainda falta) e
   "Seus ajustes", com o botão **Corrigir** para o que estiver ligado mas sem efeito.

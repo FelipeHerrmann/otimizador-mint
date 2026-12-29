@@ -1,5 +1,15 @@
 # Novidades do Control Center FH
 
+## 1.41
+- **Ícone na bandeja**, perto do relógio: a temperatura do processador no próprio ícone e, no menu, a da placa de vídeo e o consumo dela. Troca com um clique o modo do processador, o perfil das ventoinhas, o RGB e o brilho do monitor
+- **Modo jogo** (no menu da bandeja ou pelo atalho **Ctrl+Alt+J**): processador no máximo, ventoinhas em Desempenho e placa de vídeo sem limite de energia. Desligando, tudo volta exatamente como estava
+- Página **Placa de vídeo**: limite de energia (a placa fica mais fria e silenciosa perdendo pouco FPS) e **overclock leve** com teste de estabilidade, que volta ao padrão sozinho se der erro. Fica só até reiniciar, até você mandar manter
+- Página **Processos**: o que está pesando agora, somado por programa e explicado, com botões para baixar a prioridade ou fechar. **Regras durante os jogos**: com um jogo aberto, os programas escolhidos (Discord, navegador, OBS) ficam com prioridade baixa e voltam ao normal quando o jogo fecha
+- Página **Atualizações**: sistema, Flatpaks, driver da NVIDIA e firmware (fwupd) numa tela, com o histórico do que mudou e um **ponto de restauração do Timeshift** antes das atualizações grandes
+- Página **Firewall e conexões**: o firewall num botão, quais programas aceitam conexões de fora e quanto cada programa usa de rede agora
+- Página **Relatório do PC**: um PDF (ou página) com as peças, a saúde, os discos, as temperaturas e os benchmarks, com os números de série escondidos para postar em fórum ou anúncio
+- Corrigido: comandos que pediam a senha podiam demorar até 50 segundos a mais para terminar
+
 ## 1.40
 - Corrigido: o **guardião** parava com erro desde a 1.37 (a cópia dele não levava os módulos novos). Agora ele leva todos os arquivos do app, e a janela abre mesmo se faltar algum
 - Corrigido: com o driver da NVIDIA, o **Initramfs enxuto** deixava o arquivo do boot maior (o firmware de todas as placas NVIDIA ia junto). Agora o app mede antes e depois e, se não ficar menor, volta ao completo sozinho e deixa de oferecer o ajuste neste PC

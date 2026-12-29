@@ -44,6 +44,13 @@ class _EsteModulo:
 
 
 ferramentas_gui.g = _EsteModulo()
+try:
+    import controle_gui  # noqa: E402
+    controle_gui.g = ferramentas_gui.g
+    ControleMixin = controle_gui.ControleMixin
+except ImportError:
+    class ControleMixin:
+        pass
 
 
 # ================================================================ utilidades
@@ -823,10 +830,25 @@ ITENS = [
      "temperatura do processador e da placa de vídeo. Shift direito + F12 mostra e esconde; Shift esquerdo + F2 grava "
      "o frametime em ~/MangoHud. Para usar num jogo da Steam: mangohud gamemoderun %command%",
      lambda p, s: False, lambda s: bool(s.get("jg_lancadores")) and not s["vm"]),
+    ("bandeja", "desempenho", "computer-symbolic", "Ícone na bandeja",
+     "Perto do relógio: a temperatura do processador no próprio ícone e, no menu, a da placa de vídeo, o modo do "
+     "processador, o perfil das ventoinhas, o RGB, o brilho do monitor e o modo jogo, cada um com um clique",
+     lambda p, s: False, SEMPRE),
+    ("atalhojogo", "desempenho", "input-keyboard-symbolic", "Ctrl+Alt+J: modo jogo",
+     "Liga e desliga o modo jogo de qualquer lugar: processador no máximo, ventoinhas em Desempenho e placa de vídeo "
+     "sem limite de energia. Desligando, tudo volta como estava",
+     lambda p, s: False, lambda s: s["xfce"]),
     ("apps", "desempenho", "utilities-system-monitor-symbolic", "Ferramentas extras",
      "Instala o btop (monitor) e o BleachBit (limpeza)", lambda p, s: False, SEMPRE),
 ]
 NOMES = {i[0]: i[3] for i in ITENS}
+NOMES.update({"gpu": "Placa de vídeo: manter em todo boot", "gpuoff": "Placa de vídeo de volta ao padrão",
+              "regras": "Ligando as regras de prioridade", "regrasoff": "Desligando as regras de prioridade",
+              "firewall": "Ligando o firewall", "firewalloff": "Desligando o firewall",
+              "nethogs": "Instalando o nethogs", "pontorestauracao": "Criando o ponto de restauração (Timeshift)",
+              "atualizarapt": "Atualizando o sistema", "atualizarflatpak": "Atualizando os Flatpaks",
+              "atualizarfirmware": "Atualizando o firmware", "bandejaoff": "Tirando o ícone da bandeja",
+              "atalhojogooff": "Removendo o atalho Ctrl+Alt+J"})
 NOMES.update({"ap-ponto": "Criar o ponto de restauração", "ap-fechar": "Fechar os programas",
               "ap-pacotes": "Remover os pacotes e as dependências sem uso", "ap-flatpak": "Remover os flatpaks",
               "ap-snap": "Remover os snaps", "ap-programas": "Remover programas instalados à mão",
@@ -864,7 +886,8 @@ REINICIO = {"grub": "vale no próximo boot", "preempt": "vale no próximo boot",
             "nvmeapst": "vale no próximo boot", "shadercache": "vale no próximo login"}
 SEM_SENHA = {"cache", "lixeira", "navegadores", "compositor", "psdoff", "firefox", "firefoxoff", "appsramoff",
              "harpyram", "harpyramoff", "videogpu", "videogpuoff", "compositoroff", "animacoes", "animacoesoff",
-             "jogosgpu", "jogosgpuoff", "temphist", "temphistoff", "mangohudoff"}
+             "jogosgpu", "jogosgpuoff", "temphist", "temphistoff", "mangohudoff", "bandeja", "bandejaoff",
+             "atalhojogo", "atalhojogooff"}
 
 
 def cache_na_ram():
@@ -1810,6 +1833,13 @@ def estado_jogos(sis):
     elif conf and placa and placa["fab"] == "NVIDIA" and not shutil.which("nvidia-settings"):
         ok, det = False, "falta o nvidia-settings para o modo desempenho da placa: aplique de novo"
     e["gamemode"] = (ok, conf, det)
+    auto = os.path.join(CASA, ".config/autostart/control-center-fh-bandeja.desktop")
+    rodando = bool(sh("pgrep", "-f", "bandeja.py").strip())
+    e["bandeja"] = (os.path.exists(auto) and rodando, os.path.exists(auto),
+                    "no painel agora" if rodando else "abre no próximo login" if os.path.exists(auto) else "")
+    at = sh("xfconf-query", "-c", "xfce4-keyboard-shortcuts", "-p", "/commands/custom/<Primary><Alt>j").strip() \
+        if shutil.which("xfconf-query") else ""
+    e["atalhojogo"] = ("bandeja.py --modo-jogo" in at, "bandeja.py --modo-jogo" in at, "")
     mh = ler_arq(MANGOHUD_CONF)
     mh_conf = "Gerado pelo Control Center FH" in mh or "Gerado pelo Otimizador Mint" in mh
     e["mangohud"] = (mh_conf and bool(shutil.which("mangohud")), mh_conf,
@@ -2269,10 +2299,20 @@ PAGINAS = [
          "Processador, placa de vídeo, memória, placa-mãe, bateria e discos: temperatura, erros e testes"),
         ("ventoinhas", "Ventoinhas e RGB", "weather-windy-symbolic",
          "Curva de cada ventoinha, perfis prontos e o RGB da placa-mãe, memória e periféricos"),
+        ("placavideo", "Placa de vídeo", "video-display-symbolic",
+         "Limite de energia (mais fria e silenciosa) e overclock leve com teste de estabilidade"),
+        ("processos", "Processos", "system-run-symbolic",
+         "O que está pesando agora, fechar ou baixar a prioridade, e regras durante os jogos"),
         ("monitor", "Monitor", "utilities-system-monitor-symbolic", "CPU, RAM, temperatura e disco ao vivo"),
         ("espaco", "Espaço em disco", "folder-symbolic", "O que está ocupando o disco"),
     ]),
     ("Sistema", [
+        ("atualizacoes", "Atualizações", "system-software-update-symbolic",
+         "Sistema, Flatpaks, driver de vídeo e firmware, com ponto de restauração"),
+        ("firewall", "Firewall e conexões", "security-high-symbolic",
+         "Firewall num botão, quem recebe conexões e quanto cada programa usa de rede"),
+        ("relatorio", "Relatório do PC", "x-office-document-symbolic",
+         "Um PDF com as peças, a saúde, as temperaturas e os benchmarks"),
         ("sistema", "Manutenção", "emblem-system-symbolic", "Ajustes do sistema, histórico e desinstalar"),
     ]),
 ]
@@ -2288,6 +2328,7 @@ PAGINA_DO_AJUSTE = {
     "rede": "rede", "redeplus": "rede", "wifi": "rede", "dns": "rede",
     "psd": "navegador", "firefox": "navegador", "harpyram": "navegador",
     "grub": "inicializacao", "aptrapido": "sistema", "guardiao": "sistema", "apps": "sistema",
+    "bandeja": "sistema", "atalhojogo": "sistema",
     "bootlimpo": "inicializacao", "manutencao": "inicializacao", "initramfs": "inicializacao",
     "hwpboost": "processador", "preempt": "processador", "videogpu": "processador",
     "mglru": "memoria", "memfluida": "memoria", "ksm": "memoria",
@@ -2493,7 +2534,7 @@ def pango_md(texto):
 
 
 # ================================================================ janela
-class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
+class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWindow):
     # ================================================ ABA OTIMIZAR
     def _cartao(self, titulo, icone, barra=True):
         c = classe(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6), "cartao")
@@ -2573,6 +2614,9 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
             "inicializacao": self._pagina_inicializacao_completa,
             "monitor": self._pagina_monitor, "espaco": self._pagina_espaco, "sistema": self._pagina_sistema,
             "programas": self._pagina_programas, "saude": self._pagina_saude,
+            "placavideo": self._pagina_placavideo, "processos": self._pagina_processos,
+            "atualizacoes": self._pagina_atualizacoes, "firewall": self._pagina_firewall,
+            "relatorio": self._pagina_relatorio,
             "ventoinhas": self._pagina_ventoinhas,
         }
         for _g, paginas in PAGINAS:
@@ -6610,6 +6654,7 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
     def _pagina_sistema(self):
         conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
         self._secao_atualizacao(conteudo)
+        self._secao_ajustes(conteudo, "Controle rápido", ["bandeja", "atalhojogo"])
         lista = self._secao_ajustes(conteudo, "Ajustes do sistema", ["guardiao", "aptrapido"])
         b = classe(Gtk.Button(label="Instalar"), "flat")
         b.connect("clicked", lambda *_: self.iniciar(["apps"]))
