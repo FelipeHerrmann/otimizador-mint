@@ -2038,9 +2038,13 @@ otim_openrgb() {
 otim_openrgboff() {
     [ -d "$OPENRGB_DIR" ] || [ -f "$OPENRGB_UDEV" ] || [ -f "$OPENRGB_SMBUS" ] || return 0
     titulo "OpenRGB: removido do Otimizador (o RGB fica como está até o PC ficar sem energia)"
-    pkill -f "$OPENRGB_DIR/" 2>/dev/null
-    run rm -rf "$OPENRGB_DIR"
-    rm -f "$HOME/.config/otimizador-mint/rgb.json"
+    if [ "$SIMULAR" -eq 1 ]; then
+        log "  [simulação] fecharia o OpenRGB escondido e apagaria $OPENRGB_DIR e a escolha de RGB salva"
+    else
+        pkill -f "$OPENRGB_DIR/" 2>/dev/null
+        rm -rf "$OPENRGB_DIR"
+        rm -f "$HOME/.config/otimizador-mint/rgb.json"
+    fi
     otim_openrgbsmbusoff
     [ -f "$OPENRGB_UDEV" ] && root rm -f "$OPENRGB_UDEV" && root udevadm control --reload-rules
     return 0
