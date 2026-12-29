@@ -1,5 +1,11 @@
 # Novidades do Control Center FH
 
+## 1.33
+- Processador: um lugar só para escolher o modo. O antigo "Processador em modo desempenho" virou o modo **Automático (recomendado)**, junto com os outros, e a explicação muda conforme o PC: no notebook, rápido na tomada e econômico na bateria; no PC de mesa, acelera na hora e descansa parado
+- PC de mesa: "Desempenho máximo" agora é de verdade o clock sempre alto (antes ficava igual ao Automático); no notebook continua dinâmico, valendo também na bateria
+- Corrigido: o modo do processador não ficava valendo em PCs com o power-profiles-daemon (o padrão do Mint), que voltava a preferência para "equilibrado" depois do boot, e o app mostrava como ativo. Agora o serviço roda depois dele, o perfil de energia do sistema acompanha o modo escolhido e o app só mostra "valendo" quando o processador está mesmo no modo
+- O título da página mostra núcleos e threads separados (8 núcleos, 16 threads, em vez de "16 núcleos")
+
 ## 1.32
 - RGB: novo interruptor "Apagar as luzes ao desligar e suspender". A placa-mãe continua alimentando a controladora RGB com o PC desligado, então as luzes das ventoinhas ficavam acesas. Agora elas apagam ao desligar, reiniciar ou suspender e acendem com a sua escolha logo no boot (antes do login) e ao voltar da suspensão
 - Quem faz isso é um serviço do sistema com uma cópia própria do OpenRGB (extraída, 97 MB), conferida pelo sha256; remover o OpenRGB, desfazer tudo ou desinstalar tira o serviço junto

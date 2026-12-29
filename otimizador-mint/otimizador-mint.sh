@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.32"
+VERSAO="1.33"
 APP="Control Center FH"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -1442,6 +1442,14 @@ otim_dnsoff() {
 # ---- processador: modo desempenho (na tomada, em notebook; sempre, em PC de mesa) ----
 CPU_TLP="/etc/tlp.d/99-otimizador-cpu.conf"
 CPU_SERV="/etc/systemd/system/otimizador-cpu.service"
+# O power-profiles-daemon (que o Mint traz) também escolhe a preferência de energia do processador e desfaz a
+# nossa depois do boot. Com ele ativo, o modo pedido vai para ele também: os dois passam a concordar.
+ppd_perfil() {   # ppd_perfil performance|balanced|power-saver
+    systemctl is-active -q power-profiles-daemon 2>/dev/null && command -v powerprofilesctl >/dev/null || return 0
+    log "  perfil de energia do sistema (power-profiles-daemon): $1"
+    root powerprofilesctl set "$1"
+}
+
 otim_cpu() {
     if [ -f "$CPU_FIXO_TLP" ] || [ -f "$CPU_FIXO_SERV" ]; then
         titulo "Processador: já controlado pelo \"Modo do processador\""
@@ -1458,20 +1466,26 @@ CPU_BOOST_ON_AC=1
 EOF
         root tlp start
     else
-        titulo "Processador: modo desempenho"
+        titulo "Processador: modo automático (acelera na hora e descansa parado)"
         grava_root "$CPU_SERV" <<'EOF'
 [Unit]
-Description=Control Center FH - processador em modo desempenho
+Description=Control Center FH - processador no modo automático (acelera na hora, descansa parado)
+# depois do power-profiles-daemon: senão ele volta a preferência para "equilibrado" no boot
+After=power-profiles-daemon.service tlp.service
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'for c in /sys/devices/system/cpu/cpu[0-9]*/cpufreq; do if [ -w $$c/energy_performance_preference ]; then echo performance > $$c/energy_performance_preference; else echo performance > $$c/scaling_governor; fi; done 2>/dev/null; true'
+ExecStart=/bin/sh -c 'for c in /sys/devices/system/cpu/cpu[0-9]*/cpufreq; do if [ -w $$c/energy_performance_preference ]; then echo powersave > $$c/scaling_governor; echo performance > $$c/energy_performance_preference; else echo performance > $$c/scaling_governor; fi; done 2>/dev/null; true'
 
 [Install]
 WantedBy=multi-user.target
 EOF
         root systemctl daemon-reload
-        root systemctl enable --now otimizador-cpu.service
+        # o perfil "performance" do power-profiles-daemon prenderia o clock alto mesmo parado: fica no equilibrado,
+        # e o nosso serviço (que roda depois dele) acerta a preferência
+        ppd_perfil balanced
+        root systemctl enable otimizador-cpu.service
+        root systemctl restart otimizador-cpu.service
     fi
     if [ "$SIMULAR" -eq 0 ]; then
         local e g
@@ -1489,6 +1503,7 @@ otim_cpuoff() {
         root rm -f "$CPU_SERV"
         root systemctl daemon-reload
     fi
+    ppd_perfil balanced
 }
 
 # ---- desempenho máximo também na bateria (só faz sentido em notebook com TLP) ----
@@ -1572,14 +1587,22 @@ cpu_tem_hwp() {   # driver que escolhe a frequência sozinho (Intel HWP / AMD EP
     [ "$(cat $CPU_DIR/intel_pstate/status 2>/dev/null)" = active ] && return 0
     [ "$(cat $CPU_DIR/cpu0/cpufreq/scaling_driver 2>/dev/null)" = amd-pstate-epp ]
 }
+tem_bateria() {   # notebook (bateria do próprio PC, não a de mouse ou teclado)
+    local b
+    for b in /sys/class/power_supply/*; do
+        [ "$(cat "$b/type" 2>/dev/null)" = Battery ] && [ "$(cat "$b/scope" 2>/dev/null)" != Device ] && return 0
+    done
+    return 1
+}
 cpu_valores() {
     local disp; disp=" $(cat $CPU_DIR/cpu0/cpufreq/scaling_available_governors 2>/dev/null) "
     case "$1" in
         desempenho)
-            # Com HWP/EPP, o governor "powersave" + preferência "performance" já sobe ao máximo na hora e
-            # deixa o processador descansar parado. O "performance" prende a frequência alta mesmo parado:
-            # esquenta, e num notebook o calor extra corta o turbo em carga longa.
-            if cpu_tem_hwp; then G=powersave; else G=performance; fi
+            # Notebook: com HWP/EPP, o governor "powersave" + preferência "performance" já sobe ao máximo na hora
+            # e deixa o processador descansar parado; o "performance" prenderia a frequência alta mesmo parado
+            # e o calor extra cortaria o turbo em carga longa. PC de mesa: "Desempenho máximo" é o clock sempre
+            # alto (o jeito dinâmico é o modo Automático), para a resposta mais rápida possível.
+            if cpu_tem_hwp && tem_bateria; then G=powersave; else G=performance; fi
             E=performance; T=1 ;;
         equilibrado)
             # intel_pstate/amd_pstate: "powersave" já é dinâmico; nos outros drivers, schedutil
@@ -1651,7 +1674,7 @@ EOF
         grava_root "$CPU_FIXO_SERV" <<EOF
 [Unit]
 Description=Control Center FH - processador no modo $1
-After=multi-user.target
+After=multi-user.target power-profiles-daemon.service
 
 [Service]
 Type=oneshot
@@ -1662,6 +1685,8 @@ WantedBy=multi-user.target
 EOF
         root systemctl daemon-reload
         root systemctl enable otimizador-governor.service
+        if [ "$G" = performance ]; then ppd_perfil performance; elif [ "$E" = power ]; then ppd_perfil power-saver
+        else ppd_perfil balanced; fi
     fi
     root sh -c "$(cpu_script)"
     cpu_mostrar
@@ -1679,6 +1704,7 @@ cpu_fixo_off() {
     cpu_valores equilibrado && root sh -c "$(cpu_script)"
     [ -f "$CPU_BAT" ] && otim_cpubat
     cpu_mostrar
+    ppd_perfil balanced
 }
 
 # ======================= PASTAS E APPS NA RAM =======================

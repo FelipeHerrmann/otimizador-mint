@@ -686,7 +686,7 @@ ITENS = [
      "Não baixa traduções das descrições dos pacotes (elas ficam em inglês)", lambda p, s: False, SEMPRE),
     ("tlp", "desempenho", "battery-good-symbolic", "Economia de bateria (TLP)",
      "Bateria dura mais e o notebook esquenta menos", lambda p, s: True, lambda s: s["bateria"] and not s["vm"]),
-    ("cpu", "desempenho", "system-run-symbolic", "Processador em modo desempenho",
+    ("cpu", "desempenho", "system-run-symbolic", "Processador no modo automático",
      None, lambda p, s: True, lambda s: s["cpufreq"]),
     ("cpubat", "desempenho", "battery-full-charging-symbolic", "Desempenho máximo também na bateria",
      "Processador, HD e som sem economia na bateria. A bateria dura menos e o notebook esquenta mais",
@@ -755,9 +755,7 @@ SEM_SENHA = {"cache", "lixeira", "navegadores", "compositor", "psdoff", "firefox
 
 def descricao(iid, perfil, sis):
     if iid == "cpu":
-        return ("Na tomada, o processador sobe a frequência mais rápido (esquenta um pouco mais). "
-                "Na bateria continua econômico") if sis["bateria"] else \
-            "O processador responde mais rápido: ideal para PC de mesa"
+        return texto_modo_automatico(sis)
     if iid == "zram":
         pct = {"4gb": 100, "8gb": 50, "16gb": 25}[perfil]
         return f"Cria {pct}% da RAM de memória extra comprimida (zstd)" + \
@@ -905,6 +903,9 @@ headerbar button:hover, popover modelbutton:hover { background-color: alpha(#fff
 scale highlight { background-color: #22c8f0; background-image: linear-gradient(90deg, #1fb5ea, #7c5cf5); }
 scale slider { background-color: white; }
 checkbutton check:checked, check:checked, radio:checked { background-color: #1fb5ea; border-color: #1fb5ea; color: white; }
+radiobutton radio, radio { background-image: none; }
+radiobutton radio:checked, radio:checked { background-image: none; background-color: #1fb5ea; border-color: #1fb5ea;
+    color: white; -gtk-icon-source: -gtk-icontheme("radio-checked-symbolic"); }
 spinbutton:focus, entry:focus { border-color: #22c8f0; }
 button.toggle:checked, .efeito:checked { background-image: linear-gradient(120deg, alpha(#1fb5ea, 0.35), alpha(#7c5cf5, 0.30));
     border-color: alpha(#22c8f0, 0.6); }
@@ -1580,7 +1581,11 @@ def estado_ajustes(perfil, sis):
     e["aptrapido"] = (os.path.exists(APT_FILE),) * 2 + ("",)
     cpu = cpu_estado()
     tem_cpu = os.path.exists(CPU_TLP) or os.path.exists(CPU_SERV)
-    e["cpu"] = (tem_cpu, tem_cpu, f"agora: {cpu['gov']}" + (f", {cpu['epp']}" if cpu["epp"] else "")
+    rapido = cpu["epp"] == "performance" if cpu["epp"] else cpu["gov"] == "performance"
+    if cpu["epp"] and os.path.exists(CPU_SERV) and cpu["gov"] == "performance":
+        rapido = False          # o Automático deixa o clock descer parado; "performance" no governor prende alto
+    cpu_ok = tem_cpu and (rapido or (os.path.exists(CPU_TLP) and not na_tomada()))   # na bateria o TLP economiza
+    e["cpu"] = (cpu_ok, tem_cpu, f"agora: {cpu['gov']}" + (f", {cpu['epp']}" if cpu["epp"] else "")
                 + ("" if na_tomada() else " (na bateria fica econômico)"))
     e["cpubat"] = (os.path.exists(CPU_BAT),) * 2 + ("",)
     fixo = os.path.exists(CPU_FIXO_TLP) or os.path.exists(CPU_FIXO_SERV)
@@ -1771,18 +1776,33 @@ def cpu_estado():
         "driver": ler_arq(f"{base}/scaling_driver"), "gov": ler_arq(f"{base}/scaling_governor"),
         "govs": ler_arq(f"{base}/scaling_available_governors").split(),
         "epp": ler_arq(f"{base}/energy_performance_preference"), "turbo": turbo,
-        "mhz": sum(freqs) // len(freqs) // 1000 if freqs else 0, "nucleos": NCPU, "modelo": modelo,
+        "mhz": sum(freqs) // len(freqs) // 1000 if freqs else 0, "nucleos": nucleos_fisicos(), "threads": NCPU,
+        "modelo": modelo,
         "max_mhz": int(ler_arq(f"{base}/cpuinfo_max_freq", "0") or 0) // 1000,
         "hwp": ler_arq(f"{CPU_DIR}/intel_pstate/status") == "active"
         or ler_arq(f"{base}/scaling_driver") == "amd-pstate-epp",
     }
 
 
+def nucleos_fisicos():
+    """Núcleos de verdade (os threads do SMT/Hyper-Threading não contam)."""
+    n = {(ler_arq(d + "/physical_package_id").strip(), ler_arq(d + "/die_id").strip(), ler_arq(d + "/core_id").strip())
+         for d in glob.glob("/sys/devices/system/cpu/cpu[0-9]*/topology")}
+    return len(n) or NCPU
+
+
+def tem_bateria():
+    """Notebook: bateria do próprio PC (não a de mouse ou teclado)."""
+    return any(ler_arq(b + "/type").strip() == "Battery" and ler_arq(b + "/scope").strip() != "Device"
+               for b in glob.glob("/sys/class/power_supply/*"))
+
+
 def cpu_esperado(modo, govs, hwp=False):
     """O mesmo cálculo do script: (governor, EPP, turbo)."""
     if modo == "desempenho":
-        # com HWP/EPP o "powersave" + EPP "performance" já sobe na hora e deixa descansar parado
-        g, e, t = ("powersave" if hwp else "performance"), "performance", "ligado"
+        # notebook com HWP/EPP: "powersave" + EPP "performance" (sobe na hora, descansa parado);
+        # PC de mesa: clock sempre alto (o dinâmico é o modo Automático)
+        g, e, t = ("powersave" if hwp and tem_bateria() else "performance"), "performance", "ligado"
     elif modo == "equilibrado":
         g = "schedutil" if "schedutil" in govs else "ondemand" if "ondemand" in govs else "powersave"
         e, t = "balance_performance", "ligado"
@@ -2126,7 +2146,29 @@ EXTRA_AJUSTES = {
 }
 
 MODOS_CPU_UI = [("padrao", "Padrão do sistema",
-                 "Nenhum modo fixo: o Mint (e o TLP, se estiver ligado) decide sozinho.")] + MODOS_CPU
+                 "O Control Center FH não mexe no processador: o Mint (e o TLP, se estiver ligado) decide sozinho."),
+                ("automatico", "Automático (recomendado)", "")] + MODOS_CPU
+
+
+def texto_modo_automatico(sis):
+    """O modo Automático muda conforme o PC: num notebook depende da tomada, num PC de mesa vale sempre."""
+    if sis.get("bateria"):
+        return ("O melhor para notebook. Na tomada, o processador acelera na hora quando você precisa; na bateria, "
+                "ele volta a economizar sozinho para a bateria durar.")
+    return ("O melhor para PC de mesa. O processador acelera na hora quando você precisa e descansa sozinho quando "
+            "está parado, sem ficar no máximo o tempo todo.")
+
+
+def texto_modo_fixo(modo, texto, sis):
+    if modo == "desempenho" and not sis.get("bateria"):
+        return ("O clock fica sempre alto, mesmo parado, e o turbo livre: a resposta mais rápida possível, para "
+                "jogos competitivos e trabalho pesado. Gasta uns watts a mais e esquenta um pouco. Para o dia a dia, "
+                "o Automático rende igual e deixa o processador descansar.")
+    if modo == "desempenho" and sis.get("bateria"):
+        return texto + " No notebook vale também na bateria: ela dura menos e ele esquenta mais."
+    if modo == "economia" and not sis.get("bateria"):
+        return texto.replace(" e com bateria durando mais", "") + " Num PC de mesa, só vale a pena se o barulho incomoda."
+    return texto
 AZUL = "#8fbff0"
 LIMPEZA_RAPIDA = ["apt", "cache", "journal", "flatpak", "temp"]
 
@@ -2145,9 +2187,11 @@ def modo_do_arquivo_cpu():
 
 
 def modo_cpu_fixo(est, _ativados=None):
-    """Modo que o otimizador deixou fixo (ou 'padrao')."""
+    """Modo que o app deixou no processador: um dos fixos, 'automatico' (o ajuste "cpu") ou 'padrao'."""
     if est.get("cpufixo", (False, False, ""))[1]:
         return modo_do_arquivo_cpu()
+    if est.get("cpu", (False, False, ""))[1]:
+        return "automatico"
     return "padrao"
 
 
@@ -2605,8 +2649,8 @@ class Janela(Gtk.ApplicationWindow):
         """Ajustes de desempenho recomendados para este PC que ainda não estão ligados."""
         rec = [i[0] for i in ITENS if i[1] == "desempenho" and i[0] not in ("timeshift", "apps", "dns")
                and i[6](self.sis) and i[5](self.perfil, self.sis)]
-        if modo_cpu_fixo(self.estados, self.ativados) != "padrao":
-            rec = [r for r in rec if r != "cpu"]      # o modo fixo já cuida do processador
+        if modo_cpu_fixo(self.estados, self.ativados) not in ("padrao", "automatico"):
+            rec = [r for r in rec if r != "cpu"]      # um modo fixo escolhido já cuida do processador
         faltam = [r for r in rec if not self.estados.get(r, (False, False, ""))[1]]
         dns = dns_recomendado()          # só troca o DNS se o teste mostrou um mais rápido
         if dns:
@@ -2790,14 +2834,15 @@ class Janela(Gtk.ApplicationWindow):
         nomes = dict((m, n) for m, n, _t in MODOS_CPU_UI)
         modo = modo_cpu_fixo(est, ativados)
         if modo == "padrao":
-            return f'<span foreground="{CINZA}">○ Nenhum modo fixo: o sistema decide sozinho.</span>'
-        agora, _conf, det = est["cpufixo"]
-        quando = data_ativacao("cpufixo", ativados)
+            return f'<span foreground="{CINZA}">○ O app não mexe no processador: o sistema decide sozinho.</span>'
+        chave = "cpu" if modo == "automatico" else "cpufixo"
+        agora, _conf, det = est[chave]
+        quando = data_ativacao(chave, ativados)
         desde = f" desde {fmt_data(quando)}" if quando else ""
         if agora:
             return f'<span foreground="{VERDE}">● Modo “{nomes[modo]}” valendo{desde}</span> · {det}'
         return (f'<span foreground="{AMARELO}">⚠ Modo “{nomes[modo]}” escolhido{desde}, mas o processador '
-                f'está em outro modo agora. Aplique de novo</span> · {det}')
+                f'está em outro modo agora. Escolha de novo e aplique</span> · {det}')
 
     def _item_corrigir(self, chave):
         return comando_corrigir(chave, self.estados, self.ativados)
@@ -2808,7 +2853,12 @@ class Janela(Gtk.ApplicationWindow):
         itens = []
         for chave, q in sorted(self.pendentes.items(), key=lambda kv: ordem.index(kv[0]) if kv[0] in ordem else 99):
             if chave == "cpumodo":
-                itens.append("cpufixooff" if q == "padrao" else f"cpufixo={q}")
+                if q == "padrao":
+                    itens += ["cpufixooff", "cpuoff"]
+                elif q == "automatico":
+                    itens += ["cpufixooff", "cpu"]
+                else:
+                    itens.append(f"cpufixo={q}")       # o modo fixo tira o automático sozinho
             else:
                 ligar, desligar = self.acoes[chave]
                 itens.append(ligar if q else desligar)
@@ -3025,19 +3075,24 @@ class Janela(Gtk.ApplicationWindow):
         modo_inicio = len(conteudo.get_children())
         conteudo.pack_start(rotulo("Modo do processador", "secao"), False, False, 0)
         conteudo.pack_start(rotulo(
-            "O modo escolhido fica valendo também depois de reiniciar, na tomada e na bateria, até você trocar. "
-            "Por trás ele ajusta o governor, a preferência de energia (EPP) e o turbo.", "intro", wrap=True),
+            ("Escolha um só. O Automático é o recomendado" + (" para notebook: depende de estar na tomada"
+             if self.sis.get("bateria") else " para PC de mesa") + ". Os outros deixam o processador sempre no "
+             "mesmo modo" + (", na tomada e na bateria" if self.sis.get("bateria") else "") + ". Vale também "
+             "depois de reiniciar, até você trocar. Por trás ele ajusta o governor, a preferência de energia "
+             "(EPP), o turbo e o perfil de energia do sistema."), "intro", wrap=True),
             False, False, 0)
         self.cpu_modo_status = rotulo("", "linha-sub", wrap=True)
         conteudo.pack_start(self.cpu_modo_status, False, False, 0)
         modos = nova_lista()
         grupo = None
         for modo, nome, texto in MODOS_CPU_UI:
+            texto = texto_modo_automatico(self.sis) if modo == "automatico" else texto_modo_fixo(modo, texto, self.sis)
             r = Gtk.RadioButton.new_from_widget(grupo)
             grupo = grupo or r
             r.connect("toggled", lambda b, m=modo: b.get_active() and self._mudou_ajuste("cpumodo", m))
             self.cpu_radios[modo] = r
-            icone = {"padrao": "emblem-default-symbolic", "desempenho": "power-profile-performance-symbolic",
+            icone = {"padrao": "emblem-default-symbolic", "automatico": "starred-symbolic",
+                     "desempenho": "power-profile-performance-symbolic",
                      "equilibrado": "power-profile-balanced-symbolic",
                      "economia": "power-profile-power-saver-symbolic"}[modo]
             if not Gtk.IconTheme.get_default().has_icon(icone):
@@ -3057,7 +3112,7 @@ class Janela(Gtk.ApplicationWindow):
                            "suporte): os modos não se aplicam aqui.", "intro", wrap=True)
             conteudo.pack_start(aviso, False, False, 0)
 
-        self._secao_ajustes(conteudo, "Energia", ["tlp", "cpu", "cpubat"])
+        self._secao_ajustes(conteudo, "Energia", ["tlp", "cpubat"])      # o "cpu" é o modo Automático acima
         self._secao_ajustes(conteudo, "Ajustes finos do processador", ["hwpboost", "preempt"])
         lista = self._secao_ajustes(conteudo, "Vídeo e aparência", ["videogpu", "animacoes", "compositor"],
                                     "A placa de vídeo tem um circuito só para vídeo: decodificar por ele gasta uma fração "
@@ -3073,7 +3128,9 @@ class Janela(Gtk.ApplicationWindow):
         return pagina_rolavel(conteudo)
 
     def _mostrar_cpuram(self, cpu, apps, escolhidos, mem):
-        self.cpu_titulo.set_text(f"{cpu['modelo'] or 'Processador'} · {cpu['nucleos']} núcleos")
+        th = cpu.get("threads", cpu["nucleos"])
+        self.cpu_titulo.set_text(f"{cpu['modelo'] or 'Processador'} · {cpu['nucleos']} núcleos"
+                                 + (f", {th} threads" if th != cpu["nucleos"] else ""))
         partes = [f"governor {cpu['gov']}"]
         if cpu["epp"]:
             partes.append(f"preferência {cpu['epp']}")
@@ -6154,7 +6211,7 @@ class Janela(Gtk.ApplicationWindow):
                 lista.remove(row)
         cpu = cpu_estado()
         self.jg_hw.add(linha_lista("utilities-system-monitor-symbolic",
-                                   f"{cpu['modelo'] or 'Processador'} · {cpu['nucleos']} threads",
+                                   f"{cpu['modelo'] or 'Processador'} · {cpu['nucleos']} núcleos, {cpu.get('threads', cpu['nucleos'])} threads",
                                    f"{gb(sis['mem_total'])} GB de RAM · disco do sistema: {sis.get('tipo_disco', '?')}"
                                    + (" · notebook" if sis["bateria"] else " · PC de mesa"))[0])
         placas = sis.get("placas", [])
