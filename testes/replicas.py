@@ -157,7 +157,7 @@ def thinkpad(r):
     r.arqs("/sys/class/drm/card0", gt_cur_freq_mhz=350, gt_max_freq_mhz=1100)
     r.tela("card0", "eDP-1", "LGD", "LP140WF9-SPE2", 1920, 1080, 31, 17)
     r.bateria("BAT0", manufacturer="SMP", model_name="5B10W13930", technology="Li-poly", energy_full=39200000,
-              energy_full_design=50500000, capacity=76, status="Discharging", cycle_count=412, power_now=7800000,
+              energy_full_design=50500000, energy_now=29790000, capacity=76, status="Discharging", cycle_count=412, power_now=7800000,
               charge_control_end_threshold=80)
     r.arqs("/sys/class/power_supply/AC", type="Mains", online=0)
     bloco = disco_nvme(r, "nvme0", "nvme0n1", "/sys/devices/pci0000:00/0000:00:1d.0/0000:04:00.0",

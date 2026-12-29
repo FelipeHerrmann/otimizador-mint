@@ -17,10 +17,14 @@ com segurança e botão de desfazer. (Antes se chamava Otimizador Mint.)
 - **Disco:** desfragmentação para HD (ext4, XFS, Btrfs) e TRIM para SSD, com explicações e modo automático.
 - **CPU e RAM:** modo do processador (governor, EPP e turbo) na hora ou fixo; /tmp, cache e apps direto na RAM.
 - **Jogos:** detecta as placas de vídeo e ajusta para elas o GameMode (processador e placa no máximo só durante o
-  jogo), um cache de shaders maior, o ntsync para o Proton e, em notebook com duas placas, os jogos na dedicada.
+  jogo), um cache de shaders maior, o ntsync para o Proton, o MangoHud (FPS e frametime na tela) e, em notebook com
+  duas placas, os jogos na dedicada.
 - **Saúde dos componentes:** processador, placa de vídeo, memória RAM, placa-mãe, bateria e discos, com temperatura
   ao vivo, erros de hardware, cada pente de RAM e o canal, teste de carga do processador, teste completo da memória,
   SMART explicado, autoteste e velocidade do disco e aviso no login quando surge um problema.
+- **Ferramentas e testes:** monitores, som, teclado, mouse e controles com bateria; histórico de temperaturas com
+  aviso de calor, benchmark rápido com comparação, brilho do monitor pelo cabo (DDC/CI), testes de teclado
+  (antighosting), clique, tela, caixas de som, microfone, webcam e controle de jogo (com drift), e autonomia da bateria.
 - **Ventoinhas e RGB:** perfis prontos (silencioso, equilibrado, desempenho, máximo) ou a curva de cada ventoinha,
   arrastando os pontos, para a placa-mãe e as placas de vídeo NVIDIA e AMD, com travas de segurança. Instala o driver
   das ventoinhas das placas Gigabyte que o kernel não reconhece e controla o RGB pelo OpenRGB embutido no app

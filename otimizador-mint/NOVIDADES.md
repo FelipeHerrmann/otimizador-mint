@@ -1,5 +1,14 @@
 # Novidades do Control Center FH
 
+## 1.37
+- Ferramentas novas na Saúde dos componentes:
+  - **Histórico de temperaturas** do processador e da placa de vídeo (1 a 48 horas), com notificação quando esquenta demais (jogando, por exemplo)
+  - **Benchmark rápido:** processador, memória e placa de vídeo, comparando com as vezes anteriores (antes e depois de uma otimização)
+  - **Brilho e contraste do monitor** pelo PC (DDC/CI), com os modos Dia, Noite e Jogo. Na NVIDIA, um botão libera o DDC/CI no driver
+  - **Testes de microfone, webcam e controle de jogo** (botões, gatilhos, analógicos e drift com a zona morta sugerida)
+  - **Autonomia da bateria** no notebook: consumo e quanto ela dura com o uso de agora
+- Jogos: **MangoHud** (FPS e frametime na tela), em “Só o FPS” ou “Completo”, e a opção da Steam já com ele
+
 ## 1.36
 - Perfis de RAM novos: **2 GB** (zram 150%, escrita em blocos pequenos, earlyoom bem cedo, logs de 50 MB) e **32 GB ou mais** (zram 12%, swappiness 60, blocos de escrita maiores, cache de 4 GB). O app detecta sozinho e dá para trocar na página Início
 - Saúde dos componentes, cartões novos:

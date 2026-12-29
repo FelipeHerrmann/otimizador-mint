@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.36"
+VERSAO="1.37"
 APP="Control Center FH"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -1632,7 +1632,7 @@ registrar_item() {   # registrar_item ITEM
         dnsusar) chave=dns; [ "$detalhe" = roteador ] && apagar=dns ;;
         memoria|zram|earlyoom) detalhe=$PERFIL ;;       # lembra com qual perfil foi aplicado
         eth) chave="eth:${detalhe%%:*}"; detalhe=${detalhe#*:} ;;
-        initramfsoff|bootlimpooff|manutencaooff|hwpboostoff|mglruoff|memfluidaoff|ksmoff|preemptoff|videogpuoff|nvmeapstoff|zramoff|zswapoff|guardiaooff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|animacoesoff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|harpyramoff|redeplusoff|cpufixooff|gamemodeoff|shadercacheoff|ntsyncoff|jogosgpuoff|ventoinhasoff|it87off|openrgboff|openrgbsmbusoff|rgbenergiaoff)
+        initramfsoff|bootlimpooff|manutencaooff|hwpboostoff|mglruoff|memfluidaoff|ksmoff|preemptoff|videogpuoff|nvmeapstoff|zramoff|zswapoff|guardiaooff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|animacoesoff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|harpyramoff|redeplusoff|cpufixooff|gamemodeoff|shadercacheoff|ntsyncoff|jogosgpuoff|ventoinhasoff|it87off|openrgboff|openrgbsmbusoff|rgbenergiaoff|mangohudoff|temphistoff|ddcnvidiaoff)
             apagar=${chave%off} ;;
     esac
     {
@@ -2938,6 +2938,152 @@ otim_shadercacheoff() {
     root rm -f "$SHADER_ENV"
 }
 
+# ======================= FERRAMENTAS DA SAÚDE DOS COMPONENTES (1.37) =======================
+MANGOHUD_CONF="$HOME/.config/MangoHud/MangoHud.conf"
+TEMPS_UNIT="$HOME/.config/systemd/user/otimizador-mint-temperaturas.service"
+DDC_NVIDIA="/etc/modprobe.d/otimizador-ddc-nvidia.conf"
+DDC_I2C="/etc/modules-load.d/otimizador-i2c-dev.conf"
+
+# MangoHud: FPS, frametime, temperaturas e uso por cima do jogo (Shift direito + F12 mostra e esconde)
+otim_mangohud() {    # otim_mangohud [minimo|completo]
+    local modo="${1:-completo}"
+    titulo "MangoHud: FPS e frametime na tela dos jogos ($modo)"
+    apt_update
+    instalar mangohud
+    local corpo
+    if [ "$modo" = minimo ]; then
+        corpo="fps
+frametime=0
+cpu_stats=0
+gpu_stats=0
+position=top-left
+font_size=20
+background_alpha=0.3"
+    else
+        corpo="fps
+frame_timing
+frametime
+cpu_stats
+cpu_temp
+gpu_stats
+gpu_temp
+gpu_core_clock
+ram
+vram
+gamemode
+position=top-left
+font_size=20
+background_alpha=0.4"
+    fi
+    if [ "$SIMULAR" -eq 1 ]; then
+        log "  [simulação] gravaria $MANGOHUD_CONF"
+    else
+        mkdir -p "$(dirname "$MANGOHUD_CONF")"
+        cat > "$MANGOHUD_CONF" <<CONF
+# Gerado pelo $APP ($modo). Shift direito + F12 mostra e esconde. Shift esquerdo + F2 grava o frametime.
+$corpo
+toggle_hud=Shift_R+F12
+toggle_logging=Shift_L+F2
+output_folder=$HOME/MangoHud
+CONF
+        mkdir -p "$HOME/MangoHud"
+    fi
+    log "  Na Steam: Propriedades do jogo > Opções de inicialização: mangohud gamemoderun %command%"
+    log "  Shift direito + F12 mostra e esconde; Shift esquerdo + F2 grava o frametime em ~/MangoHud"
+    registrar_item "mangohud=$modo"
+}
+otim_mangohudoff() {
+    [ -f "$MANGOHUD_CONF" ] || return 0
+    grep -q -e "Gerado pelo $APP" -e "Gerado pelo $APP_ANTIGO" "$MANGOHUD_CONF" || return 0
+    titulo "MangoHud: configuração do app removida (o programa continua instalado)"
+    run rm -f "$MANGOHUD_CONF"
+    registrar_item mangohudoff
+}
+
+# Histórico de temperaturas: um serviço do seu usuário lê a cada 30 s e avisa quando esquenta demais
+otim_temphist() {
+    titulo "Histórico de temperaturas: grava o processador e a placa de vídeo a cada 30 segundos"
+    local aqui; aqui=$(dirname "$(readlink -f "$0")")
+    [ -f "$aqui/ferramentas.py" ] || { falhou "não achei o ferramentas.py ao lado do script"; return 1; }
+    if [ "$SIMULAR" -eq 1 ]; then
+        log "  [simulação] criaria $TEMPS_UNIT e ligaria o serviço"
+        return 0
+    fi
+    mkdir -p "$(dirname "$TEMPS_UNIT")"
+    cat > "$TEMPS_UNIT" <<UNIT
+# Gerado pelo $APP
+[Unit]
+Description=$APP: histórico de temperaturas e alerta de calor
+
+[Service]
+ExecStart=/usr/bin/python3 -I $aqui/ferramentas.py --gravar
+Restart=on-failure
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=default.target
+UNIT
+    systemctl --user daemon-reload
+    systemctl --user enable --now otimizador-mint-temperaturas.service >/dev/null 2>&1
+    log "  guarda as últimas 48 horas (uns 300 KB) e avisa se o processador passar de 90 °C ou a placa de vídeo"
+    log "  chegar perto do limite dela"
+    registrar_item temphist
+}
+otim_temphistoff() {
+    [ -f "$TEMPS_UNIT" ] || return 0
+    titulo "Histórico de temperaturas desligado"
+    [ "$SIMULAR" -eq 1 ] && { log "  [simulação] desligaria e apagaria $TEMPS_UNIT"; return 0; }
+    systemctl --user disable --now otimizador-mint-temperaturas.service >/dev/null 2>&1
+    rm -f "$TEMPS_UNIT"
+    systemctl --user daemon-reload
+    registrar_item temphistoff
+}
+
+# Brilho pelo DDC/CI: o ddcutil e o acesso aos barramentos I2C dos monitores
+otim_ddc() {
+    titulo "Brilho e contraste do monitor pelo PC (DDC/CI)"
+    apt_update
+    instalar ddcutil
+    echo i2c-dev | grava_root "$DDC_I2C"
+    root modprobe i2c-dev
+    registrar_item ddc
+}
+# Na placa NVIDIA com o driver dela, o DDC/CI pelo HDMI/DisplayPort só funciona com o I2C por software
+otim_ddcnvidia() {
+    titulo "DDC/CI nos monitores ligados na placa NVIDIA (vale depois de reiniciar)"
+    otim_ddc
+    if grep -h -o "NVreg_RegistryDwords=[^ ]*" /etc/modprobe.d/*.conf 2>/dev/null | grep -v RMUseSwI2c | grep -q .; then
+        falhou "já existe outra opção NVreg_RegistryDwords no /etc/modprobe.d: junte RMUseSwI2c=0x01;RMI2cSpeed=100 a ela à mão"
+        return 1
+    fi
+    grava_root "$DDC_NVIDIA" <<EOF2
+# Gerado pelo $APP: o driver da NVIDIA fala com o monitor (DDC/CI) por I2C de software, como o ddcutil recomenda
+options nvidia NVreg_RegistryDwords=RMUseSwI2c=0x01;RMI2cSpeed=100
+EOF2
+    if [ -d /etc/initramfs-tools ] && lsinitramfs "/boot/initrd.img-$(uname -r)" 2>/dev/null | grep -q "/nvidia.ko"; then
+        root update-initramfs -u
+    fi
+    log "  reinicie o PC para valer"
+    registrar_item ddcnvidia
+}
+otim_ddcnvidiaoff() {
+    [ -f "$DDC_NVIDIA" ] || return 0
+    titulo "DDC/CI na NVIDIA: opção do driver removida (vale depois de reiniciar)"
+    root rm -f "$DDC_NVIDIA"
+    if [ -d /etc/initramfs-tools ] && lsinitramfs "/boot/initrd.img-$(uname -r)" 2>/dev/null | grep -q "/nvidia.ko"; then
+        root update-initramfs -u
+    fi
+    registrar_item ddcnvidiaoff
+}
+
+# Benchmark da placa de vídeo: o vkmark (Vulkan, a mesma API dos jogos)
+otim_benchgpu() {
+    titulo "Benchmark da placa de vídeo: instalando o vkmark"
+    apt_update
+    instalar vkmark
+}
+
 # ntsync: os jogos do Windows (Proton/Wine) sincronizam as threads pelo kernel, sem ir e voltar ao wineserver
 otim_ntsync() {
     titulo "ntsync: jogos do Windows (Proton/Wine) com menos travadinhas quando o processador aperta"
@@ -3132,6 +3278,9 @@ reverter() {
     otim_shadercacheoff
     otim_ntsyncoff
     otim_jogosgpuoff
+    otim_mangohudoff
+    otim_temphistoff
+    otim_ddcnvidiaoff
     ram_tmp_off
     ram_cache_off
     ram_apps_off
@@ -3344,6 +3493,15 @@ executar() {
             ntsyncoff) otim_ntsyncoff ;;
             jogosgpu) otim_jogosgpu ;;
             jogosgpuoff) otim_jogosgpuoff ;;
+            mangohud) otim_mangohud ;;
+            mangohud=*) otim_mangohud "${item#*=}" ;;
+            mangohudoff) otim_mangohudoff ;;
+            temphist) otim_temphist ;;
+            temphistoff) otim_temphistoff ;;
+            ddc) otim_ddc ;;
+            ddcnvidia) otim_ddcnvidia ;;
+            ddcnvidiaoff) otim_ddcnvidiaoff ;;
+            benchgpu) otim_benchgpu ;;
             tmpram) ram_tmp ;;
             tmpramoff) ram_tmp_off ;;
             cacheram) ram_cache ;;

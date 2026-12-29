@@ -73,6 +73,24 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
   **Teste de teclado (antighosting):** quantas teclas ele registra ao mesmo tempo e quais já responderam. **Teste de
   clique:** cliques de cada botão e clique duplo sem querer (dois cliques em menos de 60 ms = chattering).
 
+### Ferramentas (versão 1.37)
+- **Histórico de temperaturas** (processador e placa de vídeo): gráfico de 1, 6, 24 ou 48 horas com a máxima e a média.
+  Um serviço do seu usuário grava a cada 30 s (uns 300 KB em 48 h) e manda uma notificação se o processador passar de
+  90 °C ou a placa de vídeo chegar a 5 °C do limite dela. Liga e desliga na própria janela, sem senha.
+- **Benchmark rápido:** processador com 1 núcleo e com todos (SHA-256), cópia de memória e placa de vídeo pelo vkmark
+  (Vulkan, a mesma API dos jogos, na placa dedicada). Guarda cada resultado com o modo do processador e os ajustes
+  ligados, e compara com a última vez e com a primeira. Variação de até 3 % é normal.
+- **Brilho e contraste do monitor pelo cabo (DDC/CI)**, com os modos Dia, Noite e Jogo (salve os seus). Na placa NVIDIA
+  com o driver dela, o DDC/CI precisa da opção `RMUseSwI2c=0x01` do driver: o botão grava em
+  `/etc/modprobe.d/otimizador-ddc-nvidia.conf` e vale depois de reiniciar.
+- **Microfone:** volume ao vivo e gravação de 5 s para ouvir, com o veredito (mudo, baixo, bom ou estourando).
+- **Webcam:** a imagem, a resolução, o formato e o FPS real (aparece só quando há câmera).
+- **Controle de jogo:** cada botão acende e fica marcado, analógicos, gatilhos e direcional, e a medida do **drift** com a
+  zona morta sugerida. Lê o controle direto do kernel (`/dev/input/event*`), sem instalar nada.
+- **Autonomia da bateria** (notebook): consumo agora e a média de 2 minutos, com quanto dura na carga atual e cheia.
+- **MangoHud** (página Jogos): FPS, frametime, uso e temperatura por cima do jogo. Shift direito + F12 mostra e esconde;
+  Shift esquerdo + F2 grava o frametime em `~/MangoHud`. Na Steam: `mangohud gamemoderun %command%`.
+
 ### Em qualquer PC e distro (versão 1.29)
 A identificação de hardware lê o `/sys` e o `/proc` do kernel, então funciona em qualquer distro, em PC de mesa e
 em notebook. O que depende de ferramentas tem plano B:

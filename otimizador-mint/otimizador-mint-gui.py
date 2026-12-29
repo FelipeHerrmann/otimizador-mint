@@ -26,6 +26,18 @@ CAPTURA = sys.argv[sys.argv.index("--captura") + 1] if "--captura" in sys.argv e
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 CASA = os.path.expanduser("~")
 
+sys.path.insert(0, AQUI)
+import ferramentas_gui  # noqa: E402
+
+
+class _EsteModulo:
+    """As janelas das ferramentas usam as funções daqui (rotulo, classe, SCRIPT...)."""
+    def __getattr__(self, nome):
+        return globals()[nome]
+
+
+ferramentas_gui.g = _EsteModulo()
+
 
 # ================================================================ utilidades
 def sh(*args):
@@ -790,6 +802,11 @@ ITENS = [
     ("jogosgpu", "desempenho", "video-display-symbolic", "Jogos na placa de vídeo dedicada",
      None, lambda p, s: bool(s.get("jg_lancadores")),
      lambda s: s.get("jg_hibrido") and not s.get("jg_principal") and s.get("jg_fab") in ("NVIDIA", "AMD")),
+    ("mangohud", "desempenho", "utilities-system-monitor-symbolic", "MangoHud: FPS e frametime na tela",
+     "Mostra por cima do jogo o FPS, o gráfico do frametime (as travadinhas aparecem como picos), o uso e a "
+     "temperatura do processador e da placa de vídeo. Shift direito + F12 mostra e esconde; Shift esquerdo + F2 grava "
+     "o frametime em ~/MangoHud. Para usar num jogo da Steam: mangohud gamemoderun %command%",
+     lambda p, s: False, lambda s: bool(s.get("jg_lancadores")) and not s["vm"]),
     ("apps", "desempenho", "utilities-system-monitor-symbolic", "Ferramentas extras",
      "Instala o btop (monitor) e o BleachBit (limpeza)", lambda p, s: False, SEMPRE),
 ]
@@ -830,7 +847,7 @@ REINICIO = {"grub": "vale no próximo boot", "preempt": "vale no próximo boot",
             "nvmeapst": "vale no próximo boot", "shadercache": "vale no próximo login"}
 SEM_SENHA = {"cache", "lixeira", "navegadores", "compositor", "psdoff", "firefox", "firefoxoff", "appsramoff",
              "harpyram", "harpyramoff", "videogpu", "videogpuoff", "compositoroff", "animacoes", "animacoesoff",
-             "jogosgpu", "jogosgpuoff"}
+             "jogosgpu", "jogosgpuoff", "temphist", "temphistoff"}
 
 
 def cache_na_ram():
@@ -1089,6 +1106,8 @@ stackswitcher button { padding: 4px 14px; }
 .efeito { padding: 10px 6px; border-radius: 10px; }
 .metrica { background-color: alpha(@theme_fg_color, 0.04); border: 1px solid alpha(@theme_fg_color, 0.06);
            border-radius: 12px; padding: 12px 14px; }
+.metrica.botao-apertado { background-color: alpha(#22d3ee, 0.55); border-color: #22d3ee; }
+.metrica.botao-ja { background-color: alpha(#a855f7, 0.18); border-color: alpha(#a855f7, 0.7); }
 .metrica-valor { font-size: 16pt; font-weight: 800; }
 .estado { border-radius: 12px; padding: 5px 16px; font-weight: 800; font-size: 11pt; }
 .estado-ok, .estado-info { background-color: alpha(#35a854, 0.22); color: #6fdc8c; }
@@ -1725,6 +1744,7 @@ def estado_ajustes(perfil, sis):
     return e
 
 
+MANGOHUD_CONF = os.path.join(CASA, ".config", "MangoHud", "MangoHud.conf")
 GAMEMODE_INI = "/etc/gamemode.ini"
 JG_AJUDANTE = "/usr/local/bin/otimizador-mint-jogo"
 SHADER_ENV = "/etc/profile.d/otimizador-jogos.sh"
@@ -1757,6 +1777,10 @@ def estado_jogos(sis):
     elif conf and placa and placa["fab"] == "NVIDIA" and not shutil.which("nvidia-settings"):
         ok, det = False, "falta o nvidia-settings para o modo desempenho da placa: aplique de novo"
     e["gamemode"] = (ok, conf, det)
+    mh = ler_arq(MANGOHUD_CONF)
+    mh_conf = "Gerado pelo Control Center FH" in mh or "Gerado pelo Otimizador Mint" in mh
+    e["mangohud"] = (mh_conf and bool(shutil.which("mangohud")), mh_conf,
+                     ("só o FPS" if "(minimo)" in mh else "completo") if mh_conf else "")
     env = ler_arq(SHADER_ENV)
     mesa = re.search(r"MESA_SHADER_CACHE_MAX_SIZE=(\d+)G", env)
     nv = re.search(r"DISK_CACHE_SIZE=(\d+)", env)
@@ -2083,6 +2107,8 @@ def nome_item(iid):
         return f"Processador: modo {arg} (fica depois de reiniciar)"
     if base == "cpufixooff":
         return "Processador: padrão do sistema"
+    if base == "mangohud":
+        return "MangoHud: " + ("só o FPS" if arg == "minimo" else "completo")
     if base == "dnsusar":
         nome = next((n for n, ip in DNS_CANDIDATOS if ip == arg), "do roteador" if arg == "roteador" else arg)
         return f"DNS: usar {nome}"
@@ -2230,7 +2256,7 @@ PAGINA_DO_AJUSTE = {
     "bootlimpo": "inicializacao", "manutencao": "inicializacao", "initramfs": "inicializacao",
     "hwpboost": "processador", "preempt": "processador", "videogpu": "processador",
     "mglru": "memoria", "memfluida": "memoria", "ksm": "memoria",
-    "gamemode": "jogos", "shadercache": "jogos", "ntsync": "jogos", "jogosgpu": "jogos",
+    "gamemode": "jogos", "shadercache": "jogos", "ntsync": "jogos", "jogosgpu": "jogos", "mangohud": "jogos",
 }
 
 # ajustes que não estão na lista ITENS: (ícone, título, descrição, etiquetas)
@@ -2408,7 +2434,7 @@ def texto_novidades(info, atual):
 
 
 # ================================================================ janela
-class Janela(Gtk.ApplicationWindow):
+class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
     # ================================================ ABA OTIMIZAR
     def _cartao(self, titulo, icone, barra=True):
         c = classe(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6), "cartao")
@@ -4123,13 +4149,28 @@ class Janela(Gtk.ApplicationWindow):
                                "jeito certo de achar um pente com defeito. Leva de 20 minutos a 1 hora.")
             b.connect("clicked", lambda *_: self._sc_memtest(c["id"]))
             botoes.append(b)
-        extras = {"entrada": [("Teste de teclado (antighosting)", "Aperte várias teclas juntas e veja quantas o "
+        temps = ("Histórico de temperaturas", "Gráfico das últimas horas e aviso quando esquentar demais",
+                 self._ferr_temps)
+        extras = {"cpu": [temps, ("Benchmark rápido", "Mede o processador, a memória e a placa de vídeo e compara "
+                                  "com as vezes anteriores", self._ferr_bench)],
+                  "gpu": [temps],
+                  "entrada": [("Teste de teclado (antighosting)", "Aperte várias teclas juntas e veja quantas o "
                                "teclado registra ao mesmo tempo", self._teste_teclado),
                               ("Teste de clique", "Conta os cliques de cada botão e acusa clique duplo sem querer",
-                               self._teste_clique)],
-                  "telas": [("Teste de tela (pixels)", "Tela cheia em cores puras para achar pixel morto ou preso",
+                               self._teste_clique),
+                              ("Teste de controle de jogo", "Botões, gatilhos, analógicos e o drift deles",
+                               self._ferr_controle)],
+                  "telas": [("Brilho e contraste", "Muda o brilho do próprio monitor pelo cabo (DDC/CI), com os "
+                             "modos Dia, Noite e Jogo", self._ferr_brilho),
+                            ("Teste de tela (pixels)", "Tela cheia em cores puras para achar pixel morto ou preso",
                              self._teste_tela)],
-                  "audio": [("Testar esquerda e direita", "Toca um tom em cada caixa de som", self._teste_som)]}
+                  "audio": [("Testar esquerda e direita", "Toca um tom em cada caixa de som", self._teste_som),
+                            ("Testar o microfone", "Mostra o volume que chega e grava 5 segundos para você ouvir",
+                             self._ferr_microfone)],
+                  "bateria": [("Autonomia da bateria", "Mede o consumo com o uso de agora e estima quanto ela dura",
+                               self._ferr_bateria)]}
+        if c["tipo"] == "outros" and ferramentas_gui.fe.cameras():
+            extras["outros"] = [("Testar a webcam", "Mostra a imagem, a resolução e o FPS real", self._ferr_webcam)]
         for rot, dica, acao in extras.get(c["tipo"], []):
             b = Gtk.Button(label=rot)
             b.set_tooltip_text(dica)
@@ -6563,19 +6604,30 @@ class Janela(Gtk.ApplicationWindow):
         self.jg_avisos = nova_lista()
         self.jg_avisos.set_no_show_all(True)
         conteudo.pack_start(self.jg_avisos, False, False, 0)
-        self._secao_ajustes(conteudo, "Ajustes para jogos", ["gamemode", "shadercache", "ntsync", "jogosgpu"],
+        self._secao_ajustes(conteudo, "Ajustes para jogos", ["gamemode", "shadercache", "ntsync", "jogosgpu", "mangohud"],
                             "Nenhum ajuste de sistema multiplica o FPS: o que dá para ganhar é frametime estável "
                             "(menos travadinhas) e ter certeza de que o jogo roda na placa certa. Cada opção abaixo "
                             "já vem ajustada para as placas deste PC.")
         lista = nova_lista()
         caixa = Gtk.Box(spacing=6)
+        opcao = "mangohud gamemoderun %command%" if os.path.exists(MANGOHUD_CONF) else "gamemoderun %command%"
         b = classe(Gtk.Button(label="Copiar"), "botao-secundario")
-        b.connect("clicked", lambda *_: self._copiar_texto("gamemoderun %command%", b))
+        b.connect("clicked", lambda *_: self._copiar_texto(opcao, b))
         caixa.pack_start(b, False, False, 0)
-        lista.add(linha_lista("dialog-information-symbolic", "Ligar o GameMode num jogo da Steam",
+        lista.add(linha_lista("dialog-information-symbolic", "Ligar o GameMode e o MangoHud num jogo da Steam"
+                              if "mangohud" in opcao else "Ligar o GameMode num jogo da Steam",
                               "Clique com o botão direito no jogo > Propriedades > Opções de inicialização e cole: "
-                              "gamemoderun %command%. No Lutris e no Heroic há a opção “GameMode” nas "
+                              f"{opcao}. No Lutris e no Heroic há as opções “GameMode” e “MangoHud” nas "
                               "configurações do jogo.", caixa)[0])
+        if shutil.which("mangohud"):
+            estilos = Gtk.Box(spacing=6)
+            for rot, modo in (("Só o FPS", "minimo"), ("Completo", "completo")):
+                bm = classe(Gtk.Button(label=rot), "botao-secundario")
+                bm.connect("clicked", lambda _b, m=modo: self.iniciar([f"mangohud={m}"]))
+                estilos.pack_start(bm, False, False, 0)
+            lista.add(linha_lista("utilities-system-monitor-symbolic", "Estilo do MangoHud",
+                                  "Só o FPS (discreto, no canto) ou completo (FPS, frametime, processador, placa "
+                                  "de vídeo e memória).", estilos)[0])
         conteudo.pack_start(lista, False, False, 0)
         conteudo.pack_start(rotulo(
             "Também ajudam nos jogos, em outras páginas: Memória sem travadinhas e Proteger o que você está usando "

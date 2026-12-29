@@ -106,6 +106,9 @@ RECURSOS = [
      "Processador, placa de vídeo, memória, placa-mãe, bateria e discos: temperatura ao vivo, erros de hardware, "
      "cada pente de RAM e o canal, teste de carga do processador, teste completo da memória, SMART explicado, "
      "autoteste e velocidade do disco e aviso no login quando surge um problema."),
+    ("pulse", "Ferramentas e testes",
+     "Histórico de temperaturas com aviso de calor, benchmark com comparação de antes e depois, brilho do monitor "
+     "pelo PC e testes de teclado (antighosting), clique, tela, caixas de som, microfone, webcam e controle de jogo."),
     ("fan", "Ventoinhas",
      "Perfis prontos ou a curva de cada ventoinha, arrastando os pontos, para a placa-mãe e as placas de vídeo "
      "NVIDIA e AMD, com travas de segurança. Instala o driver das ventoinhas das placas Gigabyte em modo de teste."),
@@ -113,8 +116,8 @@ RECURSOS = [
      "O OpenRGB embutido no app: efeito, cor, brilho e velocidade na hora, para placa-mãe, ventoinhas, fitas de "
      "LED e periféricos. Só pelo USB por padrão e reaplicado em cada login."),
     ("game", "Jogos",
-     "Detecta a placa de vídeo e ajusta para ela: GameMode, cache de shaders maior, ntsync para o Proton e, em "
-     "notebook com duas placas, os jogos na dedicada."),
+     "Detecta a placa de vídeo e ajusta para ela: GameMode, cache de shaders maior, ntsync para o Proton, MangoHud "
+     "(FPS e frametime na tela) e, em notebook com duas placas, os jogos na dedicada."),
     ("broom", "Limpeza segura",
      "APT, Flatpak, logs, temporários, lixeira e kernels antigos. Do cache, só sai o que não é usado há 30 dias ou mais."),
     ("bolt", "Desempenho",
