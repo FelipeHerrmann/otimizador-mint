@@ -398,6 +398,69 @@ def estado_regras():
         return None
 
 
+# ================================================================ serviços do app em segundo plano
+SERVICOS_FUNDO = [
+    # chave, nome, o que faz, como achar o processo (texto do comando), unidade, item que desliga, pausa no jogo?
+    ("ventoinhas", "Controle das ventoinhas", "Segue a curva das ventoinhas a cada 2 segundos. Não pausa nos jogos: "
+     "é ele que esfria o PC. Desligado, as ventoinhas voltam ao controle do BIOS e da placa de vídeo.",
+     "ventoinhas.py --servico", "otimizador-mint-ventoinhas.service", "ventoinhasoff", False),
+    ("temphist", "Histórico de temperaturas", "Grava as temperaturas a cada 30 segundos e avisa se esquentar demais. "
+     "É ele que percebe o jogo abrir e pausa os outros.",
+     "ferramentas.py --gravar", "otimizador-mint-temperaturas.service", "temphistoff", True),
+    ("bandeja", "Ícone na bandeja", "Lê as temperaturas a cada 5 segundos para o ícone perto do relógio.",
+     "bandeja.py", "", "bandejaoff", True),
+    ("guardiao", "Guardião dos ajustes", "Confere os ajustes a cada 20 minutos e reaplica o que parou de valer. Roda "
+     "uns segundos e para.", "", "otimizador-mint-guardiao.timer", "guardiaooff", True),
+    ("regras", "Regras durante os jogos", "Baixa a prioridade dos programas escolhidos enquanto um jogo está aberto "
+     "(confere a cada 5 segundos).", "controle.py --regras", "otimizador-mint-regras.service", "regrasoff", False),
+    ("wifi", "Wi-Fi sem economia de energia", "Confere a cada 15 segundos se o Wi-Fi voltou a economizar energia "
+     "(o que deixa a conexão lenta) e desliga a economia.", "/sys/class/net/*/wireless", "otimizador-wifi.service",
+     "wifioff", False),
+    ("psd", "Perfil dos navegadores na RAM", "Guarda o perfil dos navegadores na RAM e copia para o disco a cada "
+     "hora.", "", "psd.service", "psdoff", False),
+]
+
+
+def _ativo(unidade):
+    if not unidade:
+        return None
+    usuario = unidade.startswith("psd") or "temperaturas" in unidade
+    cmd = ["systemctl"] + (["--user"] if usuario else []) + ["is-active", unidade]
+    return subprocess.run(cmd, capture_output=True, text=True).stdout.strip() == "active"
+
+
+def servicos_fundo():
+    """[{chave, nome, texto, ligado, ram, cpu_pct, desligar, pausa}] dos serviços do app que estão instalados."""
+    import psutil
+    procs = []
+    for p in psutil.process_iter(["pid", "name", "cmdline", "memory_info", "cpu_times", "create_time"]):
+        try:
+            if (p.info["name"] or "").startswith(("python", "sh")):    # o serviço é python ou sh, não um terminal
+                procs.append((" ".join(p.info["cmdline"] or []), p.info))
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            pass
+    r = []
+    for chave, nome, texto, busca, unidade, desligar, pausa in SERVICOS_FUNDO:
+        meus = [i for c, i in procs if busca and busca in c] if busca else []
+        ligado = _ativo(unidade)
+        if chave == "bandeja":
+            ligado = bool(meus) or os.path.exists(os.path.join(CASA, ".config/autostart/control-center-fh-bandeja.desktop"))
+        if ligado is False and not meus:
+            if not (unidade and os.path.exists(f"/etc/systemd/system/{unidade}") or
+                    os.path.exists(os.path.join(CASA, ".config/systemd/user", unidade or "-"))):
+                continue                      # não instalado: nem aparece
+        ram = sum(i["memory_info"].rss for i in meus if i.get("memory_info"))
+        cpu = 0.0
+        for i in meus:
+            t = i.get("cpu_times")
+            vida = time.time() - (i.get("create_time") or time.time())
+            if t and vida > 0:
+                cpu += (t.user + t.system) / vida * 100
+        r.append({"chave": chave, "nome": nome, "texto": texto, "ligado": bool(ligado or meus), "ram": ram,
+                  "cpu_pct": cpu, "desligar": desligar, "pausa": pausa})
+    return r
+
+
 # ================================================================ firewall e conexões
 def firewall():
     """{instalado, ativo, entrada, regras: [texto]} pelo ufw (precisa de sudo sem senha; senão ativo=None)."""

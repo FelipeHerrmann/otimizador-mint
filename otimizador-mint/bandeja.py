@@ -138,7 +138,7 @@ def icone_png(temp, nivel):
         cr.arc(32, 32, 27, 0, 6.3)
         cr.stroke()
         cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-        txt = f"{temp}" if temp is not None else "FH"
+        txt = "II" if temp == "pausa" else f"{temp}" if temp is not None else "FH"
         cr.set_font_size(30 if len(txt) <= 2 else 24)
         ext = cr.text_extents(txt)
         cr.set_source_rgb(1, 1, 1)
@@ -193,7 +193,7 @@ class Bandeja:
         self.ind.set_menu(self.menu)
         self._estado()
         self._ler()
-        GLib.timeout_add_seconds(3, self._ler)
+        GLib.timeout_add_seconds(5, self._ler)
         GLib.timeout_add_seconds(20, self._estado)
 
     def _submenu(self, titulo, chave, opcoes, acao, radio=True):
@@ -219,6 +219,21 @@ class Bandeja:
         threading.Thread(target=lambda: (funcao(*args), GLib.idle_add(self._estado)), daemon=True).start()
 
     def _ler(self):
+        # durante um jogo a bandeja fica parada: só confere (a cada 15 s) se o jogo fechou
+        jogo = fe.pausa_ativa()
+        if not jogo and fe.pausar_nos_jogos() and not fe.gravando():
+            self.ciclo = getattr(self, "ciclo", 0) + 1
+            if self.ciclo % 3 == 0 or getattr(self, "pausada", False):
+                jogo = ct.jogo_aberto()       # sem o histórico ligado, a própria bandeja procura o jogo
+        if jogo:
+            if not getattr(self, "pausada", False):
+                self.pausada = True
+                self.ind.set_icon_full(icone_png("pausa", "ok"), "Pausado durante o jogo")
+                self.info.set_label(f"Pausado durante o jogo: {jogo}")
+                self.info2.set_visible(False)
+            return True
+        self.pausada = False
+
         def trabalho():
             l = fe.leitura()
             gp = ct.gpus()

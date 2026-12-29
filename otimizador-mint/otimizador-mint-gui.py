@@ -6655,6 +6655,8 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
         conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
         self._secao_atualizacao(conteudo)
         self._secao_ajustes(conteudo, "Controle rápido", ["bandeja", "atalhojogo"])
+        if hasattr(self, "_secao_servicos_fundo"):
+            self._secao_servicos_fundo(conteudo)
         lista = self._secao_ajustes(conteudo, "Ajustes do sistema", ["guardiao", "aptrapido"])
         b = classe(Gtk.Button(label="Instalar"), "flat")
         b.connect("clicked", lambda *_: self.iniciar(["apps"]))
@@ -8015,6 +8017,16 @@ if __name__ == "__main__":
     if not os.path.exists(SCRIPT):
         print("Não achei o otimizador-mint.sh ao lado deste arquivo.")
         sys.exit(1)
+    if "--guardiao" in sys.argv or "--verificar" in sys.argv:
+        try:
+            import ferramentas as _fe
+            import controle as _ct
+            jogo = _fe.pausa_ativa() or (_ct.jogo_aberto() if _fe.pausar_nos_jogos() else "")
+        except Exception:      # noqa: BLE001 - sem os módulos, confere normalmente
+            jogo = ""
+        if jogo:
+            print(f"Jogo aberto ({jogo}): a conferência fica para depois.")
+            sys.exit(0)
     if "--guardiao" in sys.argv:
         rodar_guardiao()
         sys.exit(0)

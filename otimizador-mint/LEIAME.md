@@ -113,6 +113,11 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
 - **Firewall e conexões**: `ufw` (bloqueia o que chega, deixa sair tudo), os programas escutando portas (`ss`) e o uso de
   rede por programa (`nethogs`, instalado na primeira medida).
 - **Relatório do PC**: HTML e PDF (pelo WebKit) em `~/Documentos`, com os números de série escondidos por padrão.
+- **Serviços em segundo plano** (Manutenção): ventoinhas, histórico de temperaturas, bandeja, guardião, regras, Wi-Fi e
+  perfil dos navegadores, com a RAM e o processador de cada um e o botão de desligar. **Pausar durante os jogos**: o
+  histórico (a cada 30 s) e a bandeja (a cada 15 s, se o histórico estiver desligado) procuram um jogo aberto e criam
+  `/run/user/UID/ccfh-pausa-jogo`; com ele, o histórico não grava, a bandeja para de ler e o guardião e a verificação do
+  login deixam para depois. As ventoinhas e as regras continuam.
 
 ### Em qualquer PC e distro (versão 1.29)
 A identificação de hardware lê o `/sys` e o `/proc` do kernel, então funciona em qualquer distro, em PC de mesa e

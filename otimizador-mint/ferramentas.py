@@ -33,6 +33,49 @@ INTERVALO = 30            # segundos entre duas leituras do histórico
 GUARDAR_H = 48            # horas que o histórico guarda
 ALERTA_PAUSA = 15 * 60    # o mesmo alerta não repete antes disso
 UNIDADE = "otimizador-mint-temperaturas.service"
+APP_CONFIG = os.path.join(os.path.expanduser("~"), ".config", "otimizador-mint.json")
+
+
+def _pasta_pausa():
+    run = f"/run/user/{os.getuid()}"
+    return run if os.path.isdir(run) else os.path.join(os.path.expanduser("~"), ".cache")
+
+
+PAUSA = os.path.join(_pasta_pausa(), "ccfh-pausa-jogo")    # existe enquanto um jogo está aberto: os serviços param
+
+
+def pausar_nos_jogos():
+    """A opção "pausar os serviços durante os jogos" (ligada por padrão)."""
+    try:
+        with open(APP_CONFIG) as f:
+            return json.load(f).get("pausar_jogos", True)
+    except (OSError, ValueError):
+        return True
+
+
+def pausa_ativa():
+    """Nome do jogo que pausou os serviços, ou '' (vale para qualquer usuário: o guardião roda como root)."""
+    for f in [PAUSA] + glob.glob("/run/user/*/ccfh-pausa-jogo"):
+        try:
+            with open(f) as x:
+                return x.read().strip() or "jogo"
+        except OSError:
+            pass
+    return ""
+
+
+def marcar_pausa(jogo):
+    """Liga ou desliga o sinal de pausa conforme há jogo aberto. Devolve o jogo (ou '')."""
+    if jogo and pausar_nos_jogos():
+        if pausa_ativa() != jogo:
+            with open(PAUSA, "w") as f:
+                f.write(jogo)
+        return jogo
+    try:
+        os.remove(PAUSA)
+    except OSError:
+        pass
+    return ""
 
 
 # ================================================================ temperaturas
@@ -174,7 +217,13 @@ def gravar():
     os.makedirs(DADOS, exist_ok=True)
     ultimo_alerta = {}
     aparado = 0
+    import controle
     while True:
+        # com um jogo aberto, o histórico para de gravar (e avisa os outros serviços pelo arquivo de pausa):
+        # só confere a cada 30 s se o jogo ainda está aberto
+        if marcar_pausa(controle.jogo_aberto() if pausar_nos_jogos() else ""):
+            time.sleep(INTERVALO)
+            continue
         l = leitura()
         with open(HIST, "a") as f:
             f.write(_linha_csv(l))

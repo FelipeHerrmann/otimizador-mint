@@ -501,6 +501,95 @@ class ControleMixin:
                 self._pr_mostrar_regras()
         _instalar_root(json.dumps(regras, indent=1, ensure_ascii=False), ct.REGRAS_CONF, gravado)
 
+    # ================================================================ serviços em segundo plano
+    def _secao_servicos_fundo(self, conteudo):
+        """Na Manutenção: o que o app deixa rodando, quanto gasta, e os botões para desligar."""
+        topo = Gtk.Box(spacing=10)
+        topo.pack_start(g.rotulo("Serviços em segundo plano", "secao"), False, False, 0)
+        self.sf_total = g.rotulo("", "status")
+        topo.pack_end(self.sf_total, False, False, 0)
+        conteudo.pack_start(topo, False, False, 0)
+        conteudo.pack_start(g.rotulo(
+            "O que o Control Center FH deixa rodando com o app fechado. Desligar um serviço não desfaz os ajustes "
+            "(memória, disco, rede continuam valendo): só para aquele trabalho de fundo. Num PC modesto, desligue "
+            "o que você não usa.", "intro", wrap=True, chars=90), False, False, 0)
+        lista = g.nova_lista()
+        self.sf_pausa = Gtk.Switch(active=g.ler_config().get("pausar_jogos", True))
+        self.sf_pausa.set_valign(Gtk.Align.CENTER)
+        self.sf_pausa.connect("notify::active", lambda sw, _p: g.gravar_config(pausar_jogos=sw.get_active()))
+        lista.add(g.linha_lista("applications-games-symbolic", "Pausar durante os jogos",
+                                "Com um jogo aberto (Steam, Proton ou Wine), o histórico de temperaturas, o ícone da "
+                                "bandeja e o guardião param sozinhos e voltam quando o jogo fecha. As ventoinhas "
+                                "continuam: elas esfriam o PC.", self.sf_pausa)[0])
+        conteudo.pack_start(lista, False, False, 0)
+        self.sf_lista = g.nova_lista()
+        conteudo.pack_start(self.sf_lista, False, False, 0)
+        linha = Gtk.Box(spacing=10)
+        self.sf_b_todos = Gtk.Button(label="Desligar todos os serviços de fundo")
+        self.sf_b_todos.get_style_context().add_class("destructive-action")
+        self.sf_b_todos.connect("clicked", self._sf_desligar_todos)
+        linha.pack_start(self.sf_b_todos, False, False, 0)
+        self.sf_msg = g.rotulo("", "status", wrap=True)
+        linha.pack_start(self.sf_msg, True, True, 0)
+        conteudo.pack_start(linha, False, False, 0)
+        GLib.idle_add(self._sf_ler)
+
+    def _sf_ler(self):
+        def trabalho():
+            GLib.idle_add(self._sf_mostrar, ct.servicos_fundo())
+        threading.Thread(target=trabalho, daemon=True).start()
+        return False
+
+    def _sf_mostrar(self, servs):
+        _limpar(self.sf_lista)
+        self.sf_servs = servs
+        ligados = [x for x in servs if x["ligado"]]
+        ram = sum(x["ram"] for x in ligados)
+        cpu = sum(x["cpu_pct"] for x in ligados)
+        self.sf_total.set_text(f"{len(ligados)} ligados · {_mb(ram)} de RAM · {_v(cpu, 2)} % de um núcleo"
+                               if ligados else "nenhum ligado")
+        import ferramentas as fe
+        jogo = fe.pausa_ativa()
+        for x in servs:
+            caixa = Gtk.Box(spacing=8)
+            if x["ligado"]:
+                uso = g.rotulo(f"{_mb(x['ram'])} · {_v(x['cpu_pct'], 2)} %" if x["ram"] else "", "status")
+                caixa.pack_start(uso, False, False, 0)
+                b = Gtk.Button(label="Desligar")
+                b.connect("clicked", lambda _b, x=x: self._sf_desligar([x]))
+                caixa.pack_start(b, False, False, 0)
+            tags = []
+            if x["ligado"] and x["pausa"] and jogo:
+                tags.append("pausado no jogo")
+            elif x["ligado"] and x["pausa"]:
+                tags.append("pausa nos jogos")
+            texto = x["texto"] + ("" if x["ligado"] else " Desligado: religue pela página do ajuste.")
+            self.sf_lista.add(g.linha_lista("system-run-symbolic", x["nome"], texto, caixa, tags=tuple(tags))[0])
+        if not servs:
+            self.sf_lista.add(g.linha_lista("emblem-ok-symbolic", "Nenhum serviço do app rodando", "")[0])
+        self.sf_b_todos.set_sensitive(bool(ligados))
+        self.sf_lista.show_all()
+        return False
+
+    def _sf_desligar(self, servs):
+        itens = [x["desligar"] for x in servs]
+        self.sf_msg.set_text("Desligando…")
+
+        def pronto(ok, s):
+            self.sf_msg.set_text("Desligado." if ok else f"Não deu: {s}")
+            self._sf_ler()
+        ferramentas_rodar(itens, pronto, self.perfil)
+
+    def _sf_desligar_todos(self, *_):
+        ligados = [x for x in getattr(self, "sf_servs", []) if x["ligado"]]
+        if not ligados or not self._confirmar(
+                "Desligar todos os serviços de fundo?",
+                "Para: " + ", ".join(x["nome"] for x in ligados) + ".\n\nOs ajustes do app continuam valendo. "
+                "As ventoinhas voltam ao controle do BIOS e da placa de vídeo, e o perfil dos navegadores volta para o "
+                "disco. Dá para religar cada um pela página dele."):
+            return
+        self._sf_desligar(ligados)
+
     # ================================================================ firewall e conexões
     def _pagina_firewall(self):
         conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)

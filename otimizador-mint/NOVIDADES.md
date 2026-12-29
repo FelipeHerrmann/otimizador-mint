@@ -1,5 +1,10 @@
 # Novidades do Control Center FH
 
+## 1.43
+- **Serviços em segundo plano** (Manutenção): o que o app deixa rodando, quanto cada um gasta de RAM e de processador, um botão **Desligar** em cada um e **Desligar todos os serviços de fundo**. Os ajustes continuam valendo; só o trabalho de fundo para
+- **Pausar durante os jogos** (ligado por padrão): com um jogo aberto, o histórico de temperaturas, o ícone da bandeja e o guardião param sozinhos e voltam quando o jogo fecha. As ventoinhas continuam, porque são elas que esfriam o PC
+- O ícone da bandeja lê a cada 5 segundos (era 3) e mostra um sinal de pausa durante o jogo
+
 ## 1.42
 - O app nunca configura o Timeshift sozinho: o ponto de restauração antes das atualizações só aparece se você já configurou o Timeshift (escolhendo o disco dele). Antes, só abrir a página Atualizações já criava a configuração
 
