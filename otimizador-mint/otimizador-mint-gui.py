@@ -3887,7 +3887,8 @@ class Janela(Gtk.ApplicationWindow):
                  "gpu": ("video-card-symbolic", "video-display-symbolic"),
                  "ram": ("memory-symbolic", "media-flash-symbolic"),
                  "placa": ("computer-symbolic",),
-                 "bateria": ("battery-good-symbolic", "battery-symbolic")}
+                 "bateria": ("battery-good-symbolic", "battery-symbolic"),
+                 "outros": ("preferences-desktop-peripherals-symbolic", "input-mouse-symbolic", "computer-symbolic")}
 
     def _sc_icone(self, tipo):
         tema = Gtk.IconTheme.get_default()
@@ -4199,14 +4200,20 @@ class Janela(Gtk.ApplicationWindow):
         c = classe(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14), "cartao", f"borda-{nivel}")
         # ---- cabeçalho
         topo = Gtk.Box(spacing=14)
-        icone = "drive-harddisk-symbolic" if d["tipo"] == "HD" else "drive-harddisk-solidstate-symbolic"
+        icone = {"HD": "drive-harddisk-symbolic", "USB": "drive-removable-media-symbolic",
+                 "SD": "media-flash-symbolic", "eMMC": "media-flash-symbolic"}.get(
+            d["tipo"], "drive-harddisk-solidstate-symbolic")
         if not Gtk.IconTheme.get_default().has_icon(icone):
             icone = "drive-harddisk-symbolic"
         img = classe(Gtk.Image.new_from_icon_name(icone, Gtk.IconSize.DIALOG), f"cor-{nivel}")
         topo.pack_start(img, False, False, 0)
         textos = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
         textos.pack_start(rotulo(d["modelo"], "linha-titulo-grande"), False, False, 0)
-        tipo = {"NVMe": "SSD NVMe", "SSD": "SSD SATA", "HD": "HD (disco mecânico)"}[d["tipo"]]
+        tipo = {"NVMe": "SSD NVMe", "SSD": "SSD SATA", "HD": "HD (disco mecânico)", "eMMC": "eMMC (SSD soldado na placa)",
+                "SD": "Cartão de memória", "USB": "Pendrive ou SSD USB", "Virtual": "Disco virtual"}.get(d["tipo"],
+                                                                                                  d["tipo"])
+        if d["externo"] and d["tipo"] == "HD":
+            tipo = "HD"
         partes = [tipo + (" externo" if d["externo"] else ""), sd.humano(d["tamanho"]), "/dev/" + d["dev"]]
         if d["rpm"]:
             partes.append(f"{sd.milhar(d['rpm'])} rpm")
@@ -4245,7 +4252,8 @@ class Janela(Gtk.ApplicationWindow):
             cards.append(self._metrica("Vida útil", f"{v}%", sub, v / 100,
                                        "ok" if v >= 30 else "atencao" if v >= 10 else "critico"))
         else:
-            cards.append(self._metrica("Vida útil", "—", "este modelo não informa o desgaste"))
+            cards.append(self._metrica("Vida útil", "—", "precisa do UDisks2 (veja abaixo)" if d.get("sem_udisks")
+                                       and d["tipo"] in ("NVMe", "SSD") else "este modelo não informa o desgaste"))
         if d["temp"] is not None:
             t, al, cr = d["temp"], d["temp_alerta"] or 70, d["temp_critica"] or 80
             nt = "critico" if t >= cr else "atencao" if t >= al else "ok"
@@ -4256,7 +4264,8 @@ class Janela(Gtk.ApplicationWindow):
             cards.append(self._metrica("Já gravou", sd.humano(d["escrito"]),
                                        f"e leu {sd.humano(d['lido'])}" if d["lido"] else "na vida toda do disco"))
         else:
-            cards.append(self._metrica("Já gravou", "—", "o disco não informa"))
+            cards.append(self._metrica("Já gravou", "—", "precisa do UDisks2" if d.get("sem_udisks")
+                                       and d["tipo"] in ("NVMe", "SSD", "HD") else "o disco não informa"))
         if d["horas"]:
             dias = d["horas"] / 24
             tempo = f"{dias:.0f} dias" if dias < 730 else f"{dias / 365:.1f} anos".replace(".", ",")
@@ -4264,7 +4273,8 @@ class Janela(Gtk.ApplicationWindow):
                                        f"{tempo} no total" + (f" · ligado {sd.milhar(d['ciclos'])} vezes"
                                                                if d["ciclos"] is not None else "")))
         else:
-            cards.append(self._metrica("Tempo ligado", "—", "o disco não informa"))
+            cards.append(self._metrica("Tempo ligado", "—", "precisa do UDisks2" if d.get("sem_udisks")
+                                       and d["tipo"] in ("NVMe", "SSD", "HD") else "o disco não informa"))
         for i, w in enumerate(cards):
             grade.attach(w, i, 0, 1, 1)
         c.pack_start(grade, False, False, 0)
@@ -4412,7 +4422,7 @@ class Janela(Gtk.ApplicationWindow):
             dicas.append(("battery-good-symbolic", "Bateria: evite 0 % e 100 % o tempo todo",
                           "Quem fica sempre na tomada deve limitar a carga a 80 % (página Energia). Calor também "
                           "gasta a bateria: não use o notebook em cima da cama ou do colo."))
-        if tipos & {"SSD", "NVMe"}:
+        if tipos & {"SSD", "NVMe", "eMMC"}:
             dicas += [("media-flash-symbolic", "SSD: deixe 10 a 20% livre",
                        "Com espaço sobrando o SSD espalha as gravações pelas células e continua rápido. Cheio, ele "
                        "grava sempre nos mesmos lugares e desacelera."),

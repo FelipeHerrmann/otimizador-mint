@@ -163,7 +163,8 @@ PERFIS = [
 PERGUNTAS = [
     ("Funciona em qual sistema?",
      "Foi feito e testado no Linux Mint 22.x XFCE. Em outras edições do Mint (Cinnamon, MATE) ou no Ubuntu 24.04, "
-     "a limpeza e a maior parte dos ajustes funcionam, mas as opções visuais do XFCE não."),
+     "a limpeza e a maior parte dos ajustes funcionam, mas as opções visuais do XFCE não. A identificação de "
+     "hardware (Saúde dos componentes) lê direto o kernel e funciona em qualquer distro, em PC de mesa e notebook."),
     ("Dá para desfazer?",
      "Sim. O botão “Desfazer otimizações” remove os ajustes e restaura os arquivos originais, "
      "que ficam guardados em /var/backups/otimizador-mint."),

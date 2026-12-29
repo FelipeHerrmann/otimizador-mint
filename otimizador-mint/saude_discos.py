@@ -15,10 +15,26 @@ import mmap
 import os
 import random
 import re
+import shutil
 import subprocess
 import time
 
-from gi.repository import Gio, GLib
+try:                    # sem o PyGObject (algumas distros mínimas) os discos vêm só do /sys
+    from gi.repository import Gio, GLib
+    TEM_GI = True
+except ImportError:
+    TEM_GI = False
+
+# Para testar com o /sys de outro PC: CCFH_RAIZ=/pasta/com/sys-e-proc (os caminhos absolutos são lidos lá dentro)
+RAIZ = os.environ.get("CCFH_RAIZ", "").rstrip("/")
+SEM_UDISKS = bool(RAIZ) or os.environ.get("CCFH_SEM_UDISKS") == "1"
+
+
+def _r(caminho):
+    """Caminho do sistema dentro de CCFH_RAIZ (só nos testes)."""
+    if not RAIZ or not caminho.startswith("/") or caminho.startswith(RAIZ + "/"):
+        return caminho
+    return RAIZ + caminho
 
 UD = "org.freedesktop.UDisks2"
 I_DRIVE = UD + ".Drive"
@@ -40,6 +56,8 @@ def _bus():
 
 
 def _chamar(caminho, iface, metodo, args=None, tipo=None, tempo=20000):
+    if not TEM_GI or SEM_UDISKS:
+        return None
     try:
         r = _bus().call_sync(UD, caminho, iface, metodo, args, GLib.VariantType(tipo) if tipo else None,
                              Gio.DBusCallFlags.NONE, tempo, None)
@@ -56,7 +74,7 @@ def _objetos():
 
 def _ler(caminho, padrao=""):
     try:
-        with open(caminho) as f:
+        with open(_r(caminho), errors="replace") as f:
             return f.read().strip()
     except OSError:
         return padrao
@@ -119,20 +137,61 @@ def _pcie(dev):
 def _sata(dev):
     """(velocidade atual, limite) do link SATA, como '6.0 Gbps'."""
     try:
-        real = os.path.realpath(f"/sys/block/{dev}")
+        real = os.path.realpath(_r(f"/sys/block/{dev}"))
     except OSError:
         return None, None
     m = re.search(r"/ata(\d+)/", real)
     if not m:
         return None, None
     for link in (f"/sys/class/ata_link/link{m.group(1)}", f"/sys/class/ata_link/link{m.group(1)}.0"):
-        if os.path.isdir(link):
+        if os.path.isdir(_r(link)):
             return _ler(f"{link}/sata_spd") or None, _ler(f"{link}/hw_sata_spd_limit") or None
     return None, None
 
 
 # ================================================================ partições e erros do kernel
+def _montagens():
+    """{/dev/x: (ponto, fs, opções)} de /proc/mounts."""
+    r = {}
+    for linha in _ler("/proc/mounts").splitlines():
+        p = linha.split()
+        if len(p) >= 4 and p[0].startswith("/dev/"):
+            r.setdefault(os.path.realpath(p[0]) if not RAIZ else p[0], (p[1].replace("\\040", " "), p[2], p[3]))
+    return r
+
+
+def _particoes_sysfs(dev):
+    """Partições lidas do /sys e do /proc/mounts (quando o lsblk não existe)."""
+    base = _r(f"/sys/block/{dev}")
+    nomes = sorted(n for n in os.listdir(base) if n.startswith(dev) and os.path.isfile(f"{base}/{n}/partition")) \
+        if os.path.isdir(base) else []
+    mont = _montagens()
+    res = []
+    for nome in nomes or [dev]:
+        ponto, fs, opc = mont.get(f"/dev/{nome}", ("", "", ""))
+        if not ponto:
+            continue
+        tam = int(_ler(f"/sys/block/{dev}/{nome}/size", "0") or 0) * 512 if nome != dev else 0
+        livre = uso = None
+        if ponto and not RAIZ:
+            try:
+                st = os.statvfs(ponto)
+                total = st.f_blocks * st.f_frsize
+                livre = st.f_bavail * st.f_frsize
+                uso = round(100 * (total - st.f_bfree * st.f_frsize) / total) if total else None
+            except OSError:
+                pass
+        erros = _ler(f"/sys/fs/ext4/{nome}/errors_count")
+        res.append({"dev": nome, "fs": fs, "ponto": ponto, "rotulo": "", "tamanho": tam, "livre": livre, "uso": uso,
+                    "erros": int(erros) if erros.isdigit() else None,
+                    "ultimo_erro": int(_ler(f"/sys/fs/ext4/{nome}/last_error_time", "0") or 0),
+                    "so_leitura": bool(ponto) and opc.split(",")[0] == "ro" and fs not in ("iso9660", "squashfs")})
+    return res
+
+
 def _particoes(dev):
+    if RAIZ or not shutil.which("lsblk"):
+        return _particoes_sysfs(dev)
     try:
         saida = subprocess.run(["lsblk", "-J", "-b", "-o", "NAME,FSTYPE,MOUNTPOINTS,SIZE,FSAVAIL,FSUSE%,LABEL",
                                 f"/dev/{dev}"], capture_output=True, text=True, timeout=10).stdout
@@ -169,22 +228,33 @@ def _particoes(dev):
 
 
 RE_ERRO_KERNEL = re.compile(r"I/O error|critical medium error|Medium Error|(?-i:\bUNC\b)|failed command|timeout|"
+                            r"Unrecovered read error|auto reallocate failed|hard resetting link|"
                             r"reset controller|controller is down|EXT4-fs error|Buffer I/O error|"
                             r"blk_update_request|uncorrect", re.I)
 
 
 def _erros_kernel(dev):
     """Mensagens de erro do kernel sobre este disco nos últimos 30 dias (None = sem permissão para ler)."""
-    try:
-        r = subprocess.run(["journalctl", "-k", "-p", "warning", "--since", "-30d", "-o", "short-iso",
-                            "--no-pager", "-q"], capture_output=True, text=True, timeout=25)
-    except (OSError, subprocess.TimeoutExpired):
+    if RAIZ:
+        if not os.path.exists(RAIZ + "/journal.txt"):
+            return None
+        saida = _ler("/journal.txt")
+    elif not shutil.which("journalctl"):
         return None
-    if r.returncode != 0 and not r.stdout:
-        return None
+    else:
+        try:
+            r = subprocess.run(["journalctl", "-k", "-p", "warning", "--since", "-30d", "-o", "short-iso",
+                                "--no-pager", "-q"], capture_output=True, text=True, timeout=25)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if r.returncode != 0 and not r.stdout:
+            return None
+        saida = r.stdout
     ctrl = re.sub(r"n\d+$", "", dev)
-    nomes = re.compile(rf"\b({re.escape(dev)}p?\d*|{re.escape(ctrl)})\b")
-    return [l for l in r.stdout.splitlines() if nomes.search(l) and RE_ERRO_KERNEL.search(l)][-50:]
+    m = re.search(r"/ata(\d+)/", os.path.realpath(_r(f"/sys/block/{dev}")))
+    porta = rf"|ata{m.group(1)}(\.\d+)?" if m else ""        # erros de SATA vêm com o nome da porta (ata1.00)
+    nomes = re.compile(rf"\b({re.escape(dev)}p?\d*|{re.escape(ctrl)}{porta})\b")
+    return [l for l in saida.splitlines() if nomes.search(l) and RE_ERRO_KERNEL.search(l)][-50:]
 
 
 # ================================================================ leitura do SMART
@@ -259,6 +329,10 @@ def _ler_nvme(d, props, caminho):
     if a.get("ctrl_busy_time") is not None:
         itens.append(_item("ocupado", "Tempo trabalhando", f"{milhar(a['ctrl_busy_time'])} min", INFO,
                            "Quanto tempo o controlador do SSD passou atendendo pedidos de leitura e gravação."))
+    _conexao_nvme(d)
+
+def _conexao_nvme(d):
+    itens = d["itens"]
     g, l, gmax, lmax = _pcie(d["dev"])
     if g:
         txt = f"PCIe {g}.0 x{l}"
@@ -274,6 +348,7 @@ def _ler_nvme(d, props, caminho):
             expl = f"O SSD está ligado na velocidade máxima dele: até ~{humano(banda * 1e6)}/s."
         d["conexao"] = txt
         itens.append(_item("conexao", "Conexão", txt, INFO if gmax and gmax > g else OK, expl))
+
 
 
 def _ler_ata(d, props, caminho):
@@ -363,6 +438,10 @@ def _ler_ata(d, props, caminho):
         maxima = (attrs[194]["bruto"] >> 32) & 0xFF if attrs[194]["bruto"] > 0xFFFFFFFF else None
         if maxima and 10 < maxima < 100:
             d["temp_max"] = maxima
+    _conexao_sata(d)
+
+def _conexao_sata(d):
+    itens = d["itens"]
     v, limite = _sata(d["dev"])
     if v:
         d["conexao"] = f"SATA {v.replace('.', ',').replace('Gbps', 'Gb/s')}"
@@ -373,9 +452,140 @@ def _ler_ata(d, props, caminho):
                            "Velocidade do cabo SATA. 6 Gb/s é o máximo do SATA 3 (cerca de 550 MB/s)."))
 
 
+
+def _novo_disco(caminho, dev, tipo, modelo, serial, firmware, tamanho, rpm=None, externo=False):
+    return {
+        "caminho": caminho, "dev": dev, "tipo": tipo, "modelo": (modelo or dev).strip(),
+        "serial": (serial or "").strip(), "firmware": (firmware or "").strip(), "tamanho": int(tamanho or 0),
+        "rpm": rpm, "externo": externo,
+        "smart": False, "vida": None, "usado": None, "temp": None, "temp_max": None,
+        "temp_alerta": None, "temp_critica": None, "horas": 0, "ciclos": None, "bruscos": None,
+        "lido": None, "escrito": None, "ruins": 0, "erros_midia": None, "avisos": [],
+        "reserva": None, "reserva_min": None, "conexao": "", "teste_status": "", "teste_restante": -1,
+        "iface_teste": None, "atualizado": 0, "itens": [],
+    }
+
+
+IGNORAR = ("loop", "zram", "ram", "sr", "dm-", "md", "fd", "nbd", "zd")
+VIRTUAL = re.compile(r"QEMU|VBOX|VIRTUAL|VMWARE|MSFT|XEN|RED HAT", re.I)
+
+
+def _tipo_bloco(dev, girando=None, barramento=""):
+    """NVMe, SSD, HD, eMMC, SD, USB (pendrive ou SSD externo) ou Virtual, pelo /sys."""
+    if dev.startswith("nvme"):
+        return "NVMe"
+    if dev.startswith("mmcblk"):
+        return "eMMC" if _ler(f"/sys/block/{dev}/device/type") == "MMC" else "SD"
+    texto = f"{_ler(f'/sys/block/{dev}/device/vendor')} {_ler(f'/sys/block/{dev}/device/model')}"
+    if dev.startswith(("vd", "xvd")) or VIRTUAL.search(texto):
+        return "Virtual"
+    if girando is None:
+        girando = _ler(f"/sys/block/{dev}/queue/rotational") == "1"
+    usb = barramento == "usb" or "/usb" in os.path.realpath(_r(f"/sys/block/{dev}"))
+    if usb and not girando:
+        return "USB"
+    return "HD" if girando else "SSD"
+
+
+def _temperatura_sysfs(d):
+    """Temperatura pelo hwmon do próprio disco (NVMe sempre tem; SATA com o driver drivetemp)."""
+    dev = d["dev"]
+    lugares = [f"/sys/block/{dev}/device/hwmon/hwmon*", f"/sys/block/{dev}/device/hwmon*"]
+    if dev.startswith("nvme"):
+        ctrl = re.sub(r"n\d+$", "", dev)
+        lugares = [f"/sys/class/nvme/{ctrl}/hwmon*", f"/sys/class/nvme/{ctrl}/device/hwmon/hwmon*"] + lugares
+    import glob as _g
+    for lugar in lugares:
+        for h in sorted(_g.glob(_r(lugar))):
+            t = _ler(f"{h}/temp1_input")
+            if t.lstrip("-").isdigit():
+                crit, alerta = _ler(f"{h}/temp1_crit"), _ler(f"{h}/temp1_max")
+                d["temp"] = round(int(t) / 1000)
+                d["temp_critica"] = round(int(crit) / 1000) if crit.isdigit() and int(crit) > 0 else \
+                    (60 if d["tipo"] == "HD" else 80)
+                d["temp_alerta"] = round(int(alerta) / 1000) if alerta.isdigit() and 0 < int(alerta) < 200000 else \
+                    (50 if d["tipo"] == "HD" else 70)
+                return
+
+
+def _ler_sysfs():
+    """Discos pelo /sys, sem o UDisks2: modelo, série, tamanho, tipo, temperatura e partições (sem SMART)."""
+    discos = []
+    base = _r("/sys/block")
+    for dev in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+        if dev.startswith(IGNORAR) or re.search(r"boot\d+$|rpmb$", dev):
+            continue
+        tam = int(_ler(f"/sys/block/{dev}/size", "0") or 0) * 512
+        if not tam:
+            continue
+        tipo = _tipo_bloco(dev)
+        dv = f"/sys/block/{dev}/device"
+        if tipo == "NVMe":
+            cb = f"/sys/class/nvme/{re.sub(r'n\d+$', '', dev)}"
+            modelo, serial, fw = _ler(cb + "/model"), _ler(cb + "/serial"), _ler(cb + "/firmware_rev")
+        elif tipo in ("eMMC", "SD"):
+            modelo, serial, fw = _ler(dv + "/name"), _ler(dv + "/serial"), _ler(dv + "/fwrev") or _ler(dv + "/prv")
+        else:
+            fab = _ler(dv + "/vendor")
+            modelo = " ".join(x for x in (fab if fab not in ("ATA", "") else "", _ler(dv + "/model")) if x)
+            serial, fw = "", _ler(dv + "/rev")
+        real = os.path.realpath(_r(f"/sys/block/{dev}"))
+        externo = "/usb" in real or tipo == "SD" or (_ler(f"/sys/block/{dev}/removable") == "1" and tipo != "eMMC")
+        girando = _ler(f"/sys/block/{dev}/queue/rotational") == "1"
+        d = _novo_disco("", dev, tipo, modelo, serial, fw, tam, externo=externo)
+        d["id"] = serial or _ler(dv + "/wwid") or dev
+        d["sem_udisks"] = True
+        _temperatura_sysfs(d)
+        if tipo == "Virtual":
+            d["itens"].append(_item("smart", "Saúde (SMART)", "disco virtual", INFO,
+                                    "Disco de máquina virtual: a saúde é a do disco de verdade do computador que "
+                                    "roda a máquina virtual."))
+        elif tipo not in ("eMMC", "SD", "USB"):
+            d["itens"].append(_item("smart", "Saúde (SMART)", "o UDisks2 não está rodando", INFO,
+                                    "Sem o UDisks2 o Linux não deixa ler o SMART (desgaste, setores ruins, horas "
+                                    "ligado) sem senha. Ele vem em quase toda distro com o nome udisks2: instale e "
+                                    "ligue com 'sudo systemctl enable --now udisks2'. O resto desta página funciona "
+                                    "mesmo sem ele."))
+        if tipo == "NVMe":
+            _conexao_nvme(d)
+        elif tipo in ("SSD", "HD") and not externo:
+            _conexao_sata(d)
+        if girando and tipo == "HD":
+            d["rpm"] = None
+        _comum(d)
+        avaliar(d)
+        discos.append(d)
+    return discos
+
+
+def _emmc(d):
+    """Desgaste que o próprio eMMC informa (notebooks baratos, Chromebooks e placas como o Raspberry Pi)."""
+    dv = f"/sys/block/{d['dev']}/device"
+    vida_txt, eol = _ler(dv + "/life_time"), _ler(dv + "/pre_eol_info")
+    if not vida_txt and not eol:
+        return
+    partes = [int(x, 16) for x in vida_txt.split() if re.fullmatch(r"0x[0-9a-fA-F]+", x)]
+    if partes and max(partes) > 0:
+        nivel_uso = max(partes)              # 0x01 = 0-10% gasto ... 0x0A = 90-100%, 0x0B = passou do previsto
+        usado = min(100, nivel_uso * 10)
+        d["usado"], d["vida"] = usado, max(0, 100 - usado)
+        d["itens"].append(_item("desgaste", "Desgaste das células", f"até {usado}% usado · resta {d['vida']}%",
+                                CRITICO if nivel_uso >= 0x0A else ATENCAO if nivel_uso >= 0x08 else OK,
+                                "O eMMC informa o desgaste em faixas de 10%. Ele é um SSD soldado na placa: quando "
+                                "gasta, não dá para trocar, então mantenha o backup em dia."))
+    if eol:
+        e = int(eol, 16) if re.fullmatch(r"0x[0-9a-fA-F]+", eol) else 0
+        nome = {1: "normal", 2: "atenção: 80% da reserva já usada", 3: "urgente: reserva quase acabando"}.get(e)
+        if nome:
+            d["itens"].append(_item("reserva", "Blocos de reserva", nome, OK if e == 1 else ATENCAO if e == 2 else CRITICO,
+                                    "Células extras que substituem as que estragam."))
+
+
 def ler():
     """Todos os discos físicos, com os dados do SMART e a avaliação."""
     objs = _objetos()
+    if not objs:
+        return _ler_sysfs()
     blocos = {}
     for caminho, ifs in objs.items():
         b = ifs.get(I_BLOCK)
@@ -392,24 +602,20 @@ def ler():
         nvme = I_NVME in ifs or dev.startswith("nvme")
         rot = dr.get("RotationRate", -1)
         girando = rot > 0 or (rot == -1 and _ler(f"/sys/block/{dev}/queue/rotational") == "1")
-        tipo = "NVMe" if nvme else "HD" if girando else "SSD"
-        d = {
-            "caminho": caminho, "dev": dev, "tipo": tipo,
-            "modelo": (dr.get("Model") or dr.get("Vendor") or dev).strip(),
-            "serial": (dr.get("Serial") or "").strip(), "firmware": (dr.get("Revision") or "").strip(),
-            "tamanho": int(dr.get("Size") or 0), "rpm": rot if rot and rot > 0 else None,
-            "externo": dr.get("ConnectionBus") in ("usb", "sdio", "ieee1394") or bool(dr.get("Removable")),
-            "smart": False, "vida": None, "usado": None, "temp": None, "temp_max": None,
-            "temp_alerta": None, "temp_critica": None, "horas": 0, "ciclos": None, "bruscos": None,
-            "lido": None, "escrito": None, "ruins": 0, "erros_midia": None, "avisos": [],
-            "reserva": None, "reserva_min": None, "conexao": "", "teste_status": "", "teste_restante": -1,
-            "iface_teste": None, "atualizado": 0, "itens": [],
-        }
+        barramento = dr.get("ConnectionBus") or ""
+        tipo = "NVMe" if nvme else _tipo_bloco(dev, girando, barramento)
+        # eMMC soldado na placa usa o barramento "sdio" mas é interno; cartão SD e USB são externos
+        externo = barramento in ("usb", "ieee1394") or tipo == "SD" or \
+            (bool(dr.get("Removable")) and tipo not in ("eMMC",))
+        d = _novo_disco(caminho, dev, tipo, dr.get("Model") or dr.get("Vendor") or dev, dr.get("Serial"),
+                        dr.get("Revision"), dr.get("Size"), rot if rot and rot > 0 else None, externo)
         d["id"] = d["serial"] or caminho.rsplit("/", 1)[-1]
         if nvme:
             _ler_nvme(d, ifs, caminho)
         else:
             _ler_ata(d, ifs, caminho)
+        if d["temp"] is None:
+            _temperatura_sysfs(d)
         _comum(d)
         avaliar(d)
         discos.append(d)
@@ -418,6 +624,8 @@ def ler():
 
 def _comum(d):
     itens = d["itens"]
+    if d["tipo"] == "eMMC":
+        _emmc(d)
     if d["temp"] is not None:
         t, al, cr = d["temp"], d["temp_alerta"], d["temp_critica"]
         nivel = CRITICO if cr and t >= cr else ATENCAO if al and t >= al else OK
@@ -479,7 +687,9 @@ def _comum(d):
     d["erros_kernel"] = erros or []
     if erros is None:
         itens.append(_item("kernel", "Erros do disco no sistema", "não deu para ler o registro do sistema", INFO,
-                           "Para ver estes erros sem senha, o usuário precisa estar no grupo adm."))
+                           "Para ver estes erros sem senha: no Mint e no Ubuntu o usuário precisa estar no grupo "
+                           "adm; no Fedora, Arch e openSUSE, no grupo wheel ou systemd-journal. Distros sem "
+                           "systemd não têm esse registro."))
     else:
         n = len(erros)
         itens.append(_item("kernel", "Erros do disco no sistema (30 dias)", "nenhum" if not n else f"{n} mensagem(ns)",
@@ -504,6 +714,7 @@ def avaliar(d):
             nota = min(nota, 70) if i["chave"] not in ("temp",) and not i["chave"].startswith("part:") else min(nota, 85)
     if not d["smart"] and d["vida"] is None:
         nota = None
+    sem_smart = not d["smart"] and d["vida"] is None
     d["nivel"], d["nota"] = nivel, nota
     if nivel == CRITICO:
         d["resumo"] = "Copie seus arquivos para outro lugar agora: " + "; ".join(
@@ -511,8 +722,16 @@ def avaliar(d):
     elif nivel == ATENCAO:
         d["resumo"] = "Funciona, mas fique de olho: " + "; ".join(
             f"{i['titulo'].lower()}: {i['valor']}" for i in piores)
-    elif not d["smart"]:
-        d["resumo"] = "Este disco não informa a saúde (comum em pendrives e cases USB)."
+    elif sem_smart and d.get("sem_udisks") and d["tipo"] in ("NVMe", "SSD", "HD"):
+        d["resumo"] = ("Sem erros no sistema. A saúde completa (SMART) precisa do UDisks2, que não está rodando "
+                       "nesta distro: veja abaixo como ligar.")
+    elif sem_smart and d["tipo"] == "Virtual":
+        d["resumo"] = "Disco de máquina virtual: sem erros no sistema."
+    elif sem_smart:
+        d["resumo"] = "Este disco não informa a saúde (comum em pendrives, cartões e cases USB)."
+    elif d["tipo"] == "eMMC":
+        d["resumo"] = "Tudo certo: sem erros e com vida útil de sobra." if (d["vida"] or 0) >= 50 else \
+            "Sem erros, mas a vida útil já passou da metade."
     elif d["tipo"] == "HD":
         d["resumo"] = "Tudo certo: sem setores ruins e sem erros."
     else:

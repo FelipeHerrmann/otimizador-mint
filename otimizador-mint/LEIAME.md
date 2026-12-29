@@ -60,6 +60,20 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
 - Pelo terminal: `python3 ~/.local/share/otimizador-mint/app/saude_componentes.py`. O último teste de carga fica em
   `~/.local/share/otimizador-mint/saude-componentes.json`.
 
+### Em qualquer PC e distro (versão 1.29)
+A identificação de hardware lê o `/sys` e o `/proc` do kernel, então funciona em qualquer distro, em PC de mesa e
+em notebook. O que depende de ferramentas tem plano B:
+- **Discos sem o UDisks2:** modelo, série, tamanho, tipo (NVMe, SSD, HD, eMMC, SD, USB, virtual), temperatura,
+  conexão e partições vêm do `/sys`; só o SMART (desgaste, setores ruins, horas) precisa do `udisks2`.
+- **Sem lspci:** nomes pela tabela `pci.ids`/`usb.ids` (pacote hwdata, pciutils ou usbutils).
+- **Sem journalctl, ou sem permissão para ler o registro:** os erros aparecem como "não deu para ler o registro do
+  sistema" (no Mint e no Ubuntu o usuário precisa estar no grupo adm; no Fedora, Arch e openSUSE, wheel ou
+  systemd-journal).
+- **Sem udevadm:** os pentes de memória não aparecem (o total e o uso, sim).
+- Pelo terminal, em qualquer distro: `python3 saude_componentes.py` e `python3 saude_discos.py`.
+- Testes: `python3 testes/replicas.py` monta réplicas do `/sys` de outros PCs e roda a detecção nelas
+  (variável `CCFH_RAIZ`).
+
 ### Discos
 Na mesma página, sem senha (SMART pelo UDisks, o mesmo do app Discos):
 - Um cartão por disco com a situação geral e nota de 0 a 100, vida útil, temperatura (com os limites do próprio disco),

@@ -27,9 +27,28 @@ HIST = os.path.join(sd.CASA, ".local/share/otimizador-mint/saude-componentes.jso
 FAB_GPU = {"0x8086": "Intel", "0x1002": "AMD", "0x10de": "NVIDIA"}
 
 
+_r = sd._r                      # CCFH_RAIZ: lê o /sys e o /proc de outro PC (testes)
+
+
+def _glob(padrao):
+    return glob.glob(_r(padrao))
+
+
+def _existe(caminho):
+    return os.path.exists(_r(caminho))
+
+
+def _isdir(caminho):
+    return os.path.isdir(_r(caminho))
+
+
+def _real(caminho):
+    return os.path.realpath(_r(caminho))
+
+
 def _ler(caminho, padrao=""):
     try:
-        with open(caminho, errors="replace") as f:
+        with open(_r(caminho), errors="replace") as f:
             return f.read().strip()
     except OSError:
         return padrao
@@ -89,7 +108,7 @@ def _sh(*cmd, tempo=5):
 def hwmons():
     """{nome_do_chip: [caminho, ...]} de /sys/class/hwmon."""
     r = {}
-    for h in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
+    for h in sorted(_glob("/sys/class/hwmon/hwmon*")):
         r.setdefault(_ler(h + "/name"), []).append(h)
     return r
 
@@ -97,7 +116,7 @@ def hwmons():
 def _temps(h):
     """[(rótulo, °C, crítico °C ou None)] de um chip."""
     r = []
-    for f in sorted(glob.glob(h + "/temp*_input"), key=lambda x: int(re.sub(r"\D", "", os.path.basename(x)) or 0)):
+    for f in sorted(_glob(h + "/temp*_input"), key=lambda x: int(re.sub(r"\D", "", os.path.basename(x)) or 0)):
         b = f[:-len("_input")]
         v = _num(f)
         if v is None:
@@ -115,9 +134,27 @@ def registro_kernel():
     """Mensagens de aviso/erro do kernel nos últimos 30 dias (uma leitura por minuto, no máximo)."""
     if _REG.get("quando", 0) > time.time() - 60:
         return _REG["linhas"]
-    out = _sh("journalctl", "-k", "-p", "warning", "--since", "-30d", "-q", "--no-pager", "-o", "short", tempo=20)
-    _REG.update(quando=time.time(), linhas=out.splitlines())
+    linhas, ok = [], False
+    if sd.RAIZ:                               # teste: o registro do outro PC fica em journal.txt
+        ok = os.path.exists(sd.RAIZ + "/journal.txt")
+        linhas = _ler("/journal.txt").splitlines() if ok else []
+    elif shutil.which("journalctl"):
+        try:
+            r = subprocess.run(["journalctl", "-k", "-p", "warning", "--since", "-30d", "-q", "--no-pager", "-o",
+                                "short"], capture_output=True, text=True, timeout=20)
+            linhas, ok = r.stdout.splitlines(), r.returncode == 0 or bool(r.stdout)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    _REG.update(quando=time.time(), linhas=linhas, ok=ok)
     return _REG["linhas"]
+
+
+def registro_disponivel():
+    registro_kernel()
+    return _REG.get("ok", False)
+
+
+DEPENDE_DO_REGISTRO = ("mce", "xid", "erros", "oom")
 
 
 def _procurar(regex):
@@ -139,6 +176,8 @@ def _uso_cpu():
         _CPU_ANT["t"], _CPU_ANT["o"] = amostra()
         time.sleep(0.25)
     t, o = amostra()
+    if t == _CPU_ANT["t"]:
+        return 0.0                         # nada mudou (o /proc/stat de um PC de teste é fixo)
     dt = max(t - _CPU_ANT["t"], 1)
     uso = 1 - (o - _CPU_ANT["o"]) / dt
     _CPU_ANT["t"], _CPU_ANT["o"] = t, o
@@ -160,17 +199,36 @@ def temp_cpu():
             max(((v, c) for _l, v, c in ts), default=None)
         if pacote:
             return pacote[0], pacote[1] or 100.0, "coretemp"
+    for z in sorted(_glob("/sys/class/thermal/thermal_zone*")):
+        if _ler(z + "/type") in ("x86_pkg_temp", "cpu-thermal", "cpu_thermal", "soc_thermal", "cpu0-thermal",
+                                 "CPU-therm", "cpuss-0-thermal"):
+            t = _num(z + "/temp")
+            if t:
+                return t / 1000, 100.0 if _ler(z + "/type") == "x86_pkg_temp" else 85.0, _ler(z + "/type")
     for chip in ("cpu_thermal", "soc_thermal"):
         for h in hm.get(chip, []):
             ts = _temps(h)
             if ts:
                 return ts[0][1], ts[0][2] or 85.0, chip
+    for chip, rotulos in (("thinkpad", ("CPU", "")), ("dell_smm", ("CPU",)), ("asus", ("CPU",)),
+                          ("applesmc", ("TC0P", "TC0D"))):
+        for h in hm.get(chip, []):
+            ts = _temps(h)
+            achado = next((v for l, v, _c in ts if l in rotulos), None)
+            if achado is None and chip == "thinkpad" and ts:
+                achado = ts[0][1]                  # no ThinkPad o temp1 é o processador
+            if achado:
+                return achado, 95.0, chip
+    for h in hm.get("acpitz", []):             # último recurso: a zona térmica do ACPI (nem sempre é o processador)
+        ts = [v for _l, v, _c in _temps(h) if 25 < v < 110]
+        if ts:
+            return max(ts), 95.0, "acpitz (zona térmica do ACPI)"
     return None, None, ""
 
 
 def clocks_cpu():
     """(média MHz, maior MHz agora, máximo MHz com boost)."""
-    atuais = [_num(f) for f in glob.glob("/sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq")]
+    atuais = [_num(f) for f in _glob("/sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq")]
     atuais = [a / 1000 for a in atuais if a]
     maximo = _num("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq")
     if not atuais:
@@ -180,9 +238,10 @@ def clocks_cpu():
 
 def _topologia():
     nucleos = set()
-    for d in glob.glob("/sys/devices/system/cpu/cpu[0-9]*/topology"):
+    for d in _glob("/sys/devices/system/cpu/cpu[0-9]*/topology"):
         nucleos.add((_ler(d + "/physical_package_id"), _ler(d + "/die_id"), _ler(d + "/core_id")))
-    return len(nucleos) or os.cpu_count(), os.cpu_count()
+    threads = len(_glob("/sys/devices/system/cpu/cpu[0-9]*/topology")) or os.cpu_count()
+    return len(nucleos) or threads, threads
 
 
 def _cpuinfo():
@@ -224,7 +283,7 @@ def metricas_cpu():
     uso = _uso_cpu()
     carga = os.getloadavg()[0]
     m.append(_metrica("Uso", f"{uso:.0%}".replace("%", " %"),
-                      f"carga {_virgula(carga)} para {os.cpu_count()} threads", uso,
+                      f"carga {_virgula(carga)} para {_topologia()[1]} threads", uso,
                       ATENCAO if uso > 0.9 else OK))
     media, maior, maximo = clocks_cpu()
     if media:
@@ -247,6 +306,7 @@ def ler_cpu():
     info = _cpuinfo()
     modelo = re.sub(r"\s+", " ", info.get("model name") or info.get("Model") or "Processador").strip()
     modelo = re.sub(r"\s*(\d+-Core|with Radeon.*Graphics|CPU @.*|Processor)\s*$", "", modelo).strip() or modelo
+    modelo = re.sub(r"\s*\((R|TM|tm|r)\)|®|™", "", modelo).replace("  ", " ").strip()
     fab = "AMD" if "AMD" in info.get("vendor_id", "") else "Intel" if "Intel" in info.get("vendor_id", "") else ""
     c = {"id": "cpu", "tipo": "cpu", "icone": "cpu-symbolic", "titulo": modelo, "erros": [], "faixas": []}
     n, th = _topologia()
@@ -284,7 +344,7 @@ def ler_cpu():
                            "Quem decide o clock a cada instante. amd-pstate e intel_pstate são os mais modernos "
                            "(o próprio processador escolhe, muito rápido). A página Processador ajusta isso."))
     # Intel: quantas vezes freou por calor
-    freios = [_num(f, 0) for f in glob.glob("/sys/devices/system/cpu/cpu[0-9]*/thermal_throttle/core_throttle_count")]
+    freios = [_num(f, 0) for f in _glob("/sys/devices/system/cpu/cpu[0-9]*/thermal_throttle/core_throttle_count")]
     if freios:
         tot = sum(freios)
         itens.append(_item("freio", "Vezes que freou por calor", sd.milhar(tot), OK if tot == 0 else ATENCAO,
@@ -324,34 +384,90 @@ def ler_cpu():
 # ================================================================ placas de vídeo
 def placas():
     r = []
-    for card in sorted(glob.glob("/sys/class/drm/card[0-9]*"), key=lambda c: int(re.sub(r"\D", "", c) or 0)):
+    for card in sorted(_glob("/sys/class/drm/card[0-9]*"), key=lambda c: int(re.sub(r"\D", "", c) or 0)):
         nome = os.path.basename(card)
         if not re.fullmatch(r"card\d+", nome):
             continue
-        dev = os.path.realpath(card + "/device")
+        dev = _real(card + "/device")
         fab = FAB_GPU.get(_ler(dev + "/vendor"))
         if not fab:
             continue
-        monitores = [os.path.basename(o).split("-", 1)[1] for o in glob.glob(card + "-*")
+        monitores = [os.path.basename(o).split("-", 1)[1] for o in _glob(card + "-*")
                      if _ler(o + "/status") == "connected"]
         vram = _num(dev + "/mem_info_vram_total", 0) or 0
         integrada = fab == "Intel" or (fab == "AMD" and 0 < vram <= 2 * 1024 ** 3)
         r.append({"card": nome, "dev": dev, "pci": os.path.basename(dev), "fab": fab,
-                  "drv": os.path.basename(os.path.realpath(dev + "/driver")), "monitores": monitores,
+                  "drv": os.path.basename(_real(dev + "/driver")), "monitores": monitores,
                   "principal": _ler(dev + "/boot_vga") == "1", "integrada": integrada, "vram": vram})
     return r
 
 
+PCI_IDS = ("/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids", "/usr/share/pci.ids",
+           "/usr/share/hwdata/pci.ids.gz", "/usr/share/misc/pci.ids.gz")
+USB_IDS = ("/usr/share/hwdata/usb.ids", "/usr/share/misc/usb.ids", "/usr/share/usb.ids", "/var/lib/usbutils/usb.ids")
+
+
+def _tabela_ids(arquivos, fab, dev=None, subfab=None, subdev=None):
+    """(nome do fabricante, nome do aparelho, nome do fabricante da placa) pela tabela pci.ids/usb.ids
+    que quase toda distro tem (pacote hwdata, pciutils ou usbutils). Sem o lspci nem o lsusb."""
+    import gzip
+    caminho = next((a for a in arquivos if os.path.exists(a)), None)      # tabela de nomes: sempre a do sistema
+    if not caminho or not fab:
+        return "", "", ""
+    fab, dev = fab.lower(), (dev or "").lower()
+    nome_fab = nome_dev = nome_sub = ""
+    alvo_sub = f"{(subfab or '').lower()} {(subdev or '').lower()}"
+    try:
+        abrir = gzip.open if caminho.endswith(".gz") else open
+        with abrir(caminho, "rt", errors="replace") as f:
+            no_fab = no_dev = False
+            for linha in f:
+                if linha.startswith("#") or not linha.strip():
+                    continue
+                if not linha.startswith("\t"):
+                    if no_fab:
+                        break
+                    no_fab = linha[:4].lower() == fab
+                    if no_fab:
+                        nome_fab = linha[4:].strip()
+                    continue
+                if not no_fab:
+                    continue
+                if linha.startswith("\t\t"):
+                    if no_dev and linha[2:11].lower() == alvo_sub:
+                        nome_sub = linha[11:].strip()
+                    continue
+                no_dev = linha[1:5].lower() == dev
+                if no_dev:
+                    nome_dev = linha[5:].strip()
+    except OSError:
+        pass
+    return nome_fab, nome_dev, nome_sub
+
+
+def _texto_pci(pci):
+    """(nome do chip, fabricante da placa) como o 'lspci -mm' mostra; sem lspci, pela tabela pci.ids."""
+    if shutil.which("lspci") and not sd.RAIZ:
+        p = re.findall(r'"([^"]*)"', _sh("lspci", "-mm", "-s", pci))
+        if len(p) >= 3:
+            return p[2], p[3] if len(p) > 3 else ""
+    base = f"/sys/bus/pci/devices/{pci}"
+    ids = [_ler(f"{base}/{x}").replace("0x", "") for x in ("vendor", "device", "subsystem_vendor", "subsystem_device")]
+    _f, nome, _s = _tabela_ids(PCI_IDS, ids[0], ids[1], ids[2], ids[3])
+    fab_placa = _tabela_ids(PCI_IDS, ids[2])[0] if ids[2] else ""
+    return nome or (f"Device {ids[1]}" if ids[1] else ""), fab_placa
+
+
 def _codinome(pci):
-    """'Cezanne' de 'Cezanne [Radeon Vega Series / ...]' (o nome do chip, quando o lspci mostra)."""
-    p = re.findall(r'"([^"]*)"', _sh("lspci", "-mm", "-s", pci))
-    m = re.match(r"([A-Z][\w ]+?)\s*\[", p[2]) if len(p) >= 3 else None
+    """'Cezanne' de 'Cezanne [Radeon Vega Series / ...]' (o nome do chip, quando a tabela mostra)."""
+    texto, _fab = _texto_pci(pci)
+    m = re.match(r"([A-Z][\w ]+?)\s*\[", texto)
     return m.group(1).strip() if m and not m.group(1).startswith(("Device", "Navi", "Radeon")) else ""
 
 
 def _nome_lspci(pci):
-    out = _sh("lspci", "-mm", "-s", pci)
-    p = re.findall(r'"([^"]*)"', out)
+    texto, fab = _texto_pci(pci)
+    p = ["", "", texto, fab] if texto else []
     if len(p) >= 3:
         nome = re.sub(r"\s*\[(Radeon[^\]]*)\]", r" \1", p[2]).strip()
         m = re.search(r"\[([^\]]+)\]", p[2])
@@ -365,9 +481,20 @@ NV_CAMPOS = ["name", "driver_version", "temperature.gpu", "temperature.gpu.tlimi
              "pcie.link.gen.hostmax", "pcie.link.width.current", "pcie.link.width.max", "pci.bus_id"]
 
 
+def _pcie_link(dev):
+    """(geração atual, linhas, geração máxima, linhas máximas) do link PCIe de um dispositivo do /sys."""
+    def ger(arq):
+        return sd.GERACAO_PCIE.get(_ler(f"{dev}/{arq}").split(" ")[0])
+    try:
+        return ger("current_link_speed"), int(_ler(f"{dev}/current_link_width", "0") or 0), \
+            ger("max_link_speed"), int(_ler(f"{dev}/max_link_width", "0") or 0)
+    except ValueError:
+        return None, 0, None, 0
+
+
 def _nvidia():
     """{bus_id curto: {campo: valor}} pelo nvidia-smi (sem ele, vazio)."""
-    if not shutil.which("nvidia-smi"):
+    if not shutil.which("nvidia-smi") or sd.RAIZ:
         return {}
     out = _sh("nvidia-smi", "--query-gpu=" + ",".join(NV_CAMPOS), "--format=csv,noheader,nounits")
     r = {}
@@ -411,7 +538,7 @@ def _minutos(us):
 
 def metricas_gpu(p, nv=None):
     m = []
-    if p["fab"] == "NVIDIA":
+    if p["fab"] == "NVIDIA" and p["drv"] == "nvidia":
         d = (nv if nv is not None else _nvidia()).get(p["pci"].lower()[-12:])
         if not d:
             return [_metrica("Driver", "—", "o nvidia-smi não respondeu")]
@@ -435,7 +562,7 @@ def metricas_gpu(p, nv=None):
                           (f"de {wl:.0f} W" if wl else "") + (f" · ventoinha {fan:.0f} %" if fan is not None else ""),
                           w / wl if w is not None and wl else None))
         return m
-    hw = next(iter(glob.glob(p["dev"] + "/hwmon/hwmon*")), None)
+    hw = next(iter(_glob(p["dev"] + "/hwmon/hwmon*")), None)
     ts = _temps(hw) if hw else []
     if ts:
         junc = next(((v, c) for l, v, c in ts if l == "junction"), None)
@@ -443,7 +570,7 @@ def metricas_gpu(p, nv=None):
         t, crit = junc or edge
         lim = crit or (110 if junc else 100)
         m.append(_metrica("Temperatura", f"{t:.0f} °C", f"a placa freia em {lim:.0f} °C"
-                          + (" (ponto mais quente)" if junc else ""), t / lim, _nivel_temp(t, lim)))
+                          + (" no ponto mais quente" if junc else ""), t / lim, _nivel_temp(t, lim)))
     elif p["fab"] != "Intel":
         m.append(_metrica("Temperatura", "—", "a placa não informa"))
     busy = _num(p["dev"] + "/gpu_busy_percent")
@@ -455,9 +582,13 @@ def metricas_gpu(p, nv=None):
     clk = maxclk = None
     if hw and _num(hw + "/freq1_input"):
         clk = _num(hw + "/freq1_input") / 1e6
-    niveis = re.findall(r"(\d+)\s*Mhz", _ler(p["dev"] + "/pp_dpm_sclk"), re.I)
+    tabela = _ler(p["dev"] + "/pp_dpm_sclk")
+    niveis = re.findall(r"(\d+)\s*Mhz", tabela, re.I)
     if niveis:
         maxclk = max(int(x) for x in niveis)
+        atual = re.search(r"(\d+)\s*Mhz\s*\*", tabela, re.I)       # o nível em uso agora vem marcado com *
+        if not clk and atual:
+            clk = int(atual.group(1))
     if p["fab"] == "Intel":
         base = f"/sys/class/drm/{p['card']}"
         clk = _num(base + "/gt_act_freq_mhz") or _num(base + "/gt_cur_freq_mhz") or \
@@ -484,7 +615,7 @@ def ler_gpus():
     for i, p in enumerate(lista):
         c = {"id": f"gpu:{p['pci']}", "tipo": "gpu", "icone": "video-display-symbolic", "erros": [], "faixas": [],
              "placa": p}
-        d = nv.get(p["pci"].lower()[-12:]) if p["fab"] == "NVIDIA" else None
+        d = nv.get(p["pci"].lower()[-12:]) if p["fab"] == "NVIDIA" and p["drv"] == "nvidia" else None
         nome, fabricante = _nome_lspci(p["pci"])
         codigo = _codinome(p["pci"])
         if d:
@@ -578,6 +709,9 @@ def ler_gpus():
                 erros = _procurar(rf"amdgpu {re.escape(p['pci'])}.*(ring \S+ timeout|GPU reset|GPU fault|page fault|"
                                   r"GPU hang|VM_L2_PROTECTION|\*ERROR\*)")
                 nome_erro = "Erros do driver amdgpu (30 dias)"
+            elif p["drv"] == "nouveau":
+                erros = _procurar(rf"nouveau {re.escape(p['pci'])}.*(fault|error|timeout|hang|failed)")
+                nome_erro = "Erros do driver nouveau (30 dias)"
             elif p["fab"] == "Intel":
                 erros = _procurar(r"(i915|xe) .*(GPU HANG|reset|hang|fault)")
                 nome_erro = "Erros do driver Intel (30 dias)"
@@ -589,12 +723,21 @@ def ler_gpus():
                                "sempre no mesmo jogo, é bug do jogo ou do driver; em tudo, pode ser defeito ou "
                                "overclock.", alerta=bool(erros)))
             c["erros"] = erros[-30:]
+            hw = next(iter(_glob(p["dev"] + "/hwmon/hwmon*")), None)
+            rpm = _num(hw + "/fan1_input") if hw else None
+            if rpm is not None and not p["integrada"]:
+                itens.append(_item("fan", "Ventoinha", "parada" if rpm == 0 else f"{sd.milhar(rpm)} rpm", OK,
+                                   "Muitas placas param as ventoinhas quando estão frias (modo silencioso); isso é "
+                                   "normal. Jogando, elas precisam girar."))
             if not p["integrada"]:
-                ger, gmax, larg, lmax, _mbs = sd._pcie(p["dev"])
+                ger, larg, gmax, lmax = _pcie_link(p["dev"])
                 if ger:
-                    itens.append(_item("pcie", "Conexão PCIe", f"PCIe {ger}.0 x{larg}", OK,
+                    txt = f"PCIe {ger}.0 x{larg}" + (f" (a placa aceita {gmax}.0 x{lmax})" if gmax and (
+                        gmax > ger or lmax > larg) else "")
+                    itens.append(_item("pcie", "Conexão PCIe", txt, OK,
                                        "Por onde passam os dados entre a placa e o processador. Parada, a placa "
-                                       "baixa a velocidade para economizar energia; isso é normal."))
+                                       "baixa a velocidade para economizar energia; isso é normal. Numa AMD o "
+                                       "número mostrado às vezes é o da ponte interna da própria placa."))
         if p["integrada"] and any(not x["integrada"] for x in lista):
             itens.append(_item("papel", "Papel neste PC", "reserva", OK,
                                "Há uma placa dedicada no PC, então esta fica de reserva"
@@ -619,7 +762,8 @@ def meminfo():
 
 def modulos_ram():
     """Pentes pelo DMI que o udev publica (sem senha). [] se a placa não informa."""
-    out = _sh("udevadm", "info", "--query=property", "/sys/devices/virtual/dmi/id")
+    out = _ler("/udev-dmi.txt") if sd.RAIZ else \
+        _sh("udevadm", "info", "--query=property", "/sys/devices/virtual/dmi/id") if shutil.which("udevadm") else ""
     props = dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
     mods, slots = [], 0
     i = 0
@@ -643,9 +787,10 @@ def modulos_ram():
 
 def _canal(m):
     t = f"{m['banco']} {m['slot']}"
-    r = re.search(r"CHANNEL\s*([A-H])|Channel\s*([A-H])|ChannelA|ChannelB|Controller(\d)|_([AB])\d", t, re.I)
-    if r:
-        return next(g for g in r.groups() if g) if any(r.groups()) else r.group(0)[-1]
+    for padrao in (r"CHANNEL\s*([A-H])\b", r"DIMM_?([A-H])\d", r"_([A-H])\d\b", r"Controller(\d)"):
+        r = re.search(padrao, t, re.I)
+        if r:
+            return r.group(1).upper()
     r = re.search(r"\b([AB])\d\b|DIMM_?([AB])", t)
     return next((g for g in r.groups() if g), None) if r else None
 
@@ -705,6 +850,11 @@ def ler_ram():
                            " · ".join(x for x in partes if x), OK,
                            "Pente instalado neste slot." + (f" Rank {m['rank']}." if m["rank"] else "")
                            + (f" Tensão configurada: {m['volts']} V." if m["volts"] and m["volts"] != "1" else "")))
+    if not mods:
+        itens.append(_item("pentes", "Pentes de memória", "o sistema não informou", INFO,
+                           "Os dados dos pentes (slot, velocidade, fabricante) vêm do DMI pelo udev. Neste sistema "
+                           "eles não estão disponíveis sem senha (distro sem systemd/udev recente ou BIOS que não "
+                           "informa). O total de memória e o uso continuam certos."))
     if len(mods) == 1:
         itens.append(_item("canal", "Canal da memória", "único (1 pente)", ATENCAO if slots >= 2 else INFO,
                            "Com um pente só, a memória usa um canal e entrega metade da velocidade. O processador "
@@ -734,12 +884,20 @@ def ler_ram():
                            "Os pentes não são iguais (tamanho, modelo ou velocidade). Funciona, mas todos rodam na "
                            "velocidade do mais lento, e pentes de tamanhos diferentes perdem parte do canal duplo."))
     if maxcap and slots:
-        itens.append(_item("max", "Quanto a placa-mãe aceita", f"até {gb(maxcap)} em {slots} slots", OK,
+        itens.append(_item("max", "Quanto a placa-mãe aceita", f"até {gb(maxcap)} em {slots} "
+                           + ("slot" if slots == 1 else "slots"), OK,
                            f"Bom saber antes de comprar mais memória: {slots - len(mods)} slots estão livres."))
+    tpentes = [v for chip in ("spd5118", "jc42") for h in hwmons().get(chip, []) for _l, v, _c in _temps(h)]
+    if tpentes:
+        t = max(tpentes)
+        itens.append(_item("temp", "Temperatura dos pentes", ", ".join(f"{v:.0f} °C" for v in tpentes),
+                           ATENCAO if t >= 75 else OK,
+                           "Lida do sensor dos próprios pentes. Até uns 60 °C é o normal; acima de 75 °C a memória "
+                           "pode ficar instável (comum em DDR5 sem ventilação)."))
     # erros de memória corrigidos/não corrigidos (EDAC, só em memória ECC)
-    ce = sum(_num(f, 0) for f in glob.glob("/sys/devices/system/edac/mc/mc*/ce_count"))
-    ue = sum(_num(f, 0) for f in glob.glob("/sys/devices/system/edac/mc/mc*/ue_count"))
-    if glob.glob("/sys/devices/system/edac/mc/mc*/ce_count"):
+    ce = sum(_num(f, 0) for f in _glob("/sys/devices/system/edac/mc/mc*/ce_count"))
+    ue = sum(_num(f, 0) for f in _glob("/sys/devices/system/edac/mc/mc*/ue_count"))
+    if _glob("/sys/devices/system/edac/mc/mc*/ce_count"):
         itens.append(_item("edac", "Erros de memória detectados (ECC)", f"{sd.milhar(ce)} corrigidos, "
                            f"{sd.milhar(ue)} sem correção", OK if ce + ue == 0 else CRITICO if ue else ATENCAO,
                            "A memória ECC corrige erros sozinha e conta quantos aconteceram. Erros que crescem "
@@ -751,8 +909,9 @@ def ler_ram():
                        "sem ECC um pente ruim costuma aparecer como travamentos e programas fechando: faça o teste "
                        "completo da memória abaixo.", alerta=bool(falhas)))
     oom = _procurar(r"Out of memory: Killed process")
-    eo = [l for l in _sh("journalctl", "-u", "earlyoom", "--since", "-30d", "-q", "--no-pager", "-o", "cat",
-                         tempo=10).splitlines() if re.search(r"sending SIG(TERM|KILL) to process", l)]
+    eo = [] if sd.RAIZ or not shutil.which("journalctl") else \
+        [l for l in _sh("journalctl", "-u", "earlyoom", "--since", "-30d", "-q", "--no-pager", "-o", "cat",
+                        tempo=10).splitlines() if re.search(r"sending SIG(TERM|KILL) to process", l)]
     fechados = len(oom) + len(eo)
     itens.append(_item("oom", "Programas fechados por falta de memória (30 dias)", sd.milhar(fechados),
                        OK if fechados == 0 else ATENCAO if fechados >= 3 else INFO,
@@ -773,11 +932,11 @@ def ler_ram():
 
 
 def memtest_instalado():
-    return bool(glob.glob("/boot/memtest86+*"))
+    return bool(_glob("/boot/memtest86+*"))
 
 
 def secure_boot():
-    for f in glob.glob("/sys/firmware/efi/efivars/SecureBoot-*"):
+    for f in _glob("/sys/firmware/efi/efivars/SecureBoot-*"):
         try:
             with open(f, "rb") as a:
                 return a.read()[-1:] == b"\x01"
@@ -792,22 +951,43 @@ CHIPS_PLACA = ("gigabyte_wmi", "nct6775", "nct6683", "nct6687", "it87", "it8686"
                "acpi_fan", "asus", "msi_ec", "legion_hwmon")
 
 
+NAO_E_PLACA = ("k10temp", "zenpower", "coretemp", "nvme", "amdgpu", "nouveau", "radeon", "i915", "xe", "drivetemp",
+               "acpitz", "spd5118", "jc42", "cpu_thermal", "soc_thermal", "iwlwifi", "mt79", "ath1", "rtw", "r8169",
+               "hidpp", "BAT", "AC", "ADP", "ucsi", "nvidia", "thermal_zone", "dell_ddv", "power_meter")
+
+
+def _chip_da_placa(chip):
+    return chip in CHIPS_PLACA or chip.startswith(("nct6", "it8", "asus", "pch_", "dell", "thinkpad", "hp", "acer",
+                                                   "msi", "legion", "applesmc", "gigabyte", "lenovo", "system76",
+                                                   "framework", "tuxedo", "clevo", "huawei", "surface"))
+
+
 def _sensores_placa():
     hm = hwmons()
     temps, fans, volts = [], [], []
+    tem_it87 = any(c.startswith("it8") for c in hm)
     for chip, hs in hm.items():
-        if chip not in CHIPS_PLACA and not chip.startswith(("nct6", "it8", "asus")):
+        if chip.startswith(NAO_E_PLACA) or (chip == "gigabyte_wmi" and tem_it87):   # o WMI repete o chip it87
+            continue
+        so_ventoinha = not _chip_da_placa(chip)    # chip desconhecido: aproveita só as ventoinhas
+        if so_ventoinha and not any(_glob(h + "/fan*_input") for h in hs):
             continue
         for h in hs:
+            if so_ventoinha:
+                for f in sorted(_glob(h + "/fan*_input")):
+                    rpm = _num(f)
+                    if rpm is not None:
+                        fans.append((_ler(f[:-len("_input")] + "_label") or f"ventoinha ({chip})", rpm))
+                continue
             for n, (l, v, _c) in enumerate(_temps(h), 1):
                 if -5 < v < 125:
                     temps.append((l or f"sensor {n}", v))
-            for f in sorted(glob.glob(h + "/fan*_input")):
+            for f in sorted(_glob(h + "/fan*_input")):
                 b = f[:-len("_input")]
                 rpm = _num(f)
                 if rpm is not None:
                     fans.append((_ler(b + "_label") or f"ventoinha {re.sub(r'\D', '', os.path.basename(b))}", rpm))
-            for f in sorted(glob.glob(h + "/in*_input")):
+            for f in sorted(_glob(h + "/in*_input")):
                 b = f[:-len("_input")]
                 l = _ler(b + "_label")
                 if l and _num(f):
@@ -827,7 +1007,8 @@ def metricas_placa():
     m = []
     if temps:
         t = max(v for _l, v in temps)
-        m.append(_metrica("Temperatura", f"{t:.0f} °C", f"o mais quente de {len(temps)} sensores", t / 90,
+        m.append(_metrica("Temperatura", f"{t:.0f} °C", f"o mais quente de {len(temps)} "
+                          + ("sensor" if len(temps) == 1 else "sensores"), t / 90,
                           ATENCAO if t >= 75 else OK))
     else:
         m.append(_metrica("Temperatura", "—", "a placa não informa ao Linux"))
@@ -850,9 +1031,14 @@ def ler_placa():
     fab, modelo = dmi("board_vendor"), dmi("board_name")
     sys_fab, produto = dmi("sys_vendor"), dmi("product_name")
     chassi = dmi("chassis_type")
-    notebook = chassi in ("8", "9", "10", "14", "31", "32") or bool(glob.glob("/sys/class/power_supply/BAT*"))
+    notebook = chassi in ("8", "9", "10", "14", "30", "31", "32") or any(
+        _ler(b + "/type") == "Battery" and _ler(b + "/scope") != "Device" for b in _glob("/sys/class/power_supply/*"))
     lixo = ("To be filled", "Default string", "System Product Name", "O.E.M.", "Not Applicable", "")
-    if notebook and produto not in lixo:
+    versao_prod = dmi("product_version")
+    if sys_fab.upper() == "LENOVO" and re.search(r"[a-z]", versao_prod) and versao_prod not in lixo:
+        titulo = versao_prod if versao_prod.lower().startswith(("thinkpad", "ideapad", "legion", "yoga", "thinkbook",
+                                                                "thinkcentre", "lenovo")) else f"Lenovo {versao_prod}"
+    elif notebook and produto not in lixo:
         titulo = f"{sys_fab} {produto}".strip()
     else:
         titulo = f"{fab} {modelo}".replace("Technology Co., Ltd.", "").replace("Co., Ltd.", "").replace(
@@ -902,11 +1088,11 @@ def ler_placa():
                            OK, "Tensões que a placa-mãe mede (da fonte e dos reguladores). Variação de uns 5 % em "
                                "volta do valor nominal (12 V, 5 V, 3,3 V) é normal."))
     aer = 0
-    for f in glob.glob("/sys/bus/pci/devices/*/aer_dev_correctable"):
+    for f in _glob("/sys/bus/pci/devices/*/aer_dev_correctable"):
         m = re.search(r"TOTAL_ERR_COR (\d+)", _ler(f))
         aer += int(m.group(1)) if m else 0
     fatal = 0
-    for f in glob.glob("/sys/bus/pci/devices/*/aer_dev_fatal") + glob.glob("/sys/bus/pci/devices/*/aer_dev_nonfatal"):
+    for f in _glob("/sys/bus/pci/devices/*/aer_dev_fatal") + _glob("/sys/bus/pci/devices/*/aer_dev_nonfatal"):
         m = re.search(r"TOTAL_ERR_(FATAL|NONFATAL) (\d+)", _ler(f))
         fatal += int(m.group(2)) if m else 0
     reg = _procurar(r"PCIe Bus Error|AER: (Corrected|Uncorrected|Multiple)")
@@ -947,8 +1133,8 @@ def metricas_bateria(b):
 
 def ler_baterias():
     comps = []
-    for b in sorted(glob.glob("/sys/class/power_supply/BAT*")):
-        if _ler(b + "/type") != "Battery" or _ler(b + "/present") == "0":
+    for b in sorted(_glob("/sys/class/power_supply/*")):
+        if _ler(b + "/type") != "Battery" or _ler(b + "/present") == "0" or _ler(b + "/scope") == "Device":
             continue
         nome = " ".join(x for x in (_ler(b + "/manufacturer"), _ler(b + "/model_name")) if x) or "Bateria"
         c = {"id": "bat:" + os.path.basename(b), "tipo": "bateria", "icone": "battery-good-symbolic",
@@ -982,8 +1168,178 @@ def ler_baterias():
     return comps
 
 
+# ================================================================ outros componentes (inventário)
+def _ler_bytes(caminho):
+    try:
+        with open(_r(caminho), "rb") as f:
+            return f.read()
+    except OSError:
+        return b""
+
+
+def _edid(dados):
+    """(fabricante, nome, (largura, altura), polegadas) de um EDID."""
+    if len(dados) < 128 or dados[:8] != b"\x00\xff\xff\xff\xff\xff\xff\x00":
+        return "", "", None, None
+    m = (dados[8] << 8) | dados[9]
+    fab = "".join(chr(((m >> s) & 0x1F) + 64) for s in (10, 5, 0))
+    nome = ""
+    for i in (54, 72, 90, 108):
+        if dados[i:i + 3] == b"\x00\x00\x00" and dados[i + 3] == 0xFC:
+            nome = dados[i + 5:i + 18].split(b"\n")[0].decode("latin-1", "replace").strip()
+    res = None
+    if dados[54] or dados[55]:
+        res = (dados[56] | ((dados[58] & 0xF0) << 4), dados[59] | ((dados[61] & 0xF0) << 4))
+    pol = None
+    if dados[21] and dados[22]:
+        pol = round(((dados[21] ** 2 + dados[22] ** 2) ** 0.5) / 2.54, 1)
+    return fab, nome, res, pol
+
+
+FAB_TELA = {"SAM": "Samsung", "GSM": "LG", "LGD": "LG", "AOC": "AOC", "DEL": "Dell", "ACR": "Acer", "BNQ": "BenQ",
+            "AUS": "ASUS", "HWP": "HP", "HPN": "HP", "LEN": "Lenovo", "PHL": "Philips", "VSC": "ViewSonic",
+            "BOE": "BOE", "AUO": "AU Optronics", "CMN": "Innolux", "SHP": "Sharp", "MSI": "MSI", "GBT": "Gigabyte",
+            "SNY": "Sony", "TCL": "TCL", "XMI": "Xiaomi", "IVM": "Iiyama", "HKC": "HKC", "AOP": "AOPEN", "PGS": "Pichau"}
+
+
+def _nome_usb(base):
+    """Nome de um aparelho USB pelo que ele mesmo informa, ou pela tabela usb.ids."""
+    prod, fab = _ler(base + "/product"), _ler(base + "/manufacturer")
+    if prod:
+        return prod if not fab or fab.lower() in prod.lower() else f"{fab} {prod}"
+    f, d, _s = _tabela_ids(USB_IDS, _ler(base + "/idVendor"), _ler(base + "/idProduct"))
+    return f"{f} {d}".strip() or "Aparelho USB"
+
+
+def _nome_do_aparelho(dev):
+    """Nome de uma placa pelo barramento (PCI ou USB) do caminho do /sys."""
+    real = _real(dev)
+    if "/usb" in real:
+        base = real
+        while base and not os.path.exists(base + "/idVendor"):
+            base = os.path.dirname(base)
+        return _nome_usb(base) if base else "Aparelho USB", "USB"
+    m = re.search(r"([0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9])$", real)
+    if m:
+        nome, fab = _texto_pci(m.group(1))
+        nome = re.sub(r"^.*\[([^\]]+)\].*$", r"\1", nome) if "[" in nome else nome
+        f = _tabela_ids(PCI_IDS, _ler(real + "/vendor").replace("0x", ""))[0]
+        f = re.sub(r",? ?(Inc|Corporation|Corp|Co\., Ltd|Ltd|Semiconductor Co\., Ltd|Technology Co\., Ltd)\.?$", "", f)
+        return (f"{f.split(' ')[0]} {nome}".strip() if f and f.split(" ")[0].lower() not in nome.lower() else nome), "PCI"
+    return "", ""
+
+
+def ler_outros():
+    """Rede, Bluetooth, telas, áudio, câmeras, entrada e USB: o que tem no PC e se está funcionando."""
+    c = {"id": "outros", "tipo": "outros", "titulo": "Outros componentes", "erros": [], "faixas": []}
+    itens = []
+    redes = telas = 0
+    # ---- rede
+    for n in sorted(_glob("/sys/class/net/*")):
+        nome_if = os.path.basename(n)
+        if nome_if == "lo" or not _existe(n + "/device"):
+            continue                              # sem 'device' é virtual (docker, VPN, ponte)
+        wifi = _existe(n + "/wireless") or _existe(n + "/phy80211")
+        nome, bus = _nome_do_aparelho(n + "/device")
+        drv = os.path.basename(_real(n + "/device/driver"))
+        estado = _ler(n + "/operstate")
+        velo = _ler(n + "/speed")
+        if wifi:
+            txt = "conectado" if estado == "up" else "desconectado"
+        else:
+            txt = (f"conectado a {int(velo):,} Mb/s".replace(",", ".") if estado == "up" and velo.isdigit()
+                   and int(velo) > 0 else "sem cabo" if estado in ("down", "lowerlayerdown") else estado)
+        redes += 1
+        lento = (not wifi and estado == "up" and velo.isdigit() and 0 < int(velo) < 1000
+                 and re.search(r"2\.5G|5G|10G|Gigabit|GbE|RTL8111|RTL8168|I2[12]5|I219|AQC", nome or "", re.I))
+        itens.append(_item(f"rede:{nome_if}", ("Wi-Fi" if wifi else "Rede cabeada") + f" ({nome_if})",
+                           f"{nome or 'placa de rede'} · {txt}", INFO if lento else OK,
+                           f"Driver {drv}, ligado por {bus or 'barramento interno'}."
+                           + (" A placa aceita 1 Gb/s ou mais, mas conectou mais devagar: costuma ser cabo velho "
+                              "(Cat5) ou porta do roteador de 100 Mb/s." if lento else "")))
+    # ---- bluetooth
+    for h in sorted(_glob("/sys/class/bluetooth/hci*")):
+        if ":" in os.path.basename(h):
+            continue
+        nome, bus = _nome_do_aparelho(h + "/device")
+        itens.append(_item(f"bt:{os.path.basename(h)}", "Bluetooth", nome or "adaptador Bluetooth", OK,
+                           f"Adaptador Bluetooth ligado por {bus or 'barramento interno'}."))
+    # ---- telas
+    for con in sorted(_glob("/sys/class/drm/card*-*")):
+        if _ler(con + "/status") != "connected":
+            continue
+        porta = os.path.basename(con).split("-", 1)[1]
+        fab, nome, res, pol = _edid(_ler_bytes(con + "/edid"))
+        modo = (_ler(con + "/modes").splitlines() or [""])[0]
+        if res and not modo:
+            modo = f"{res[0]}x{res[1]}"
+        interna = porta.startswith(("eDP", "LVDS", "DSI"))
+        titulo = "Tela do notebook" if interna else "Monitor"
+        marca = FAB_TELA.get(fab, "" if fab in ("XXX", "@@@", "AAA") else fab)
+        desc = " ".join(x for x in (marca if marca and marca.lower() not in nome.lower() else "", nome) if x) or \
+            ("tela interna" if interna else "monitor")
+        partes = [desc, modo.replace("x", " × ") if modo else "", f'{pol}"'.replace(".", ",") if pol else "",
+                  f"na saída {porta}"]
+        telas += 1
+        itens.append(_item(f"tela:{porta}", titulo, " · ".join(x for x in partes if x), OK,
+                           "Nome e resolução lidos do próprio monitor (EDID)." if fab else
+                           "Este driver não repassa os dados do monitor (o da NVIDIA costuma não repassar); a "
+                           "resolução é a que o sistema está usando."))
+    # ---- áudio
+    for l in _ler("/proc/asound/cards").splitlines():
+        m = re.match(r"\s*(\d+) \[[^\]]+\]: (\S+) - (.+)", l)
+        if m:
+            nome = m.group(3).strip()
+            pcms = [re.search(r"^name: (.*)$", _ler(f), re.M) for f in _glob(f"/proc/asound/card{m.group(1)}/pcm*p/info")]
+            pcms = [x.group(1) for x in pcms if x]
+            hdmi = bool(pcms) and all(re.search(r"HDMI|DP|DisplayPort", x) for x in pcms)
+            itens.append(_item(f"audio:{m.group(1)}", "Áudio" + (" (saída de vídeo)" if hdmi else ""), nome, OK,
+                               "Placa de som. As de HDMI/DisplayPort mandam o som pelo cabo do monitor."
+                               if hdmi else "Placa de som ou fone USB."))
+    # ---- câmeras
+    vistas = set()
+    for v in sorted(_glob("/sys/class/video4linux/video*")):
+        nome = _ler(v + "/name").split(":")[0].strip()
+        if nome and nome not in vistas:
+            vistas.add(nome)
+            itens.append(_item(f"cam:{nome}", "Câmera", nome, OK, "Webcam ou câmera."))
+    # ---- teclado, mouse e touchpad
+    nomes_entrada = re.findall(r'^N: Name="([^"]+)"', _ler("/proc/bus/input/devices"), re.M)
+    touch = [n for n in nomes_entrada if re.search(r"touchpad|trackpad|clickpad", n, re.I)]
+    for n in sorted(set(touch)):
+        itens.append(_item(f"in:{n}", "Touchpad", n, OK, "O touchpad do notebook."))
+    # ---- aparelhos USB (sem os hubs)
+    usbs = []
+    for u in sorted(_glob("/sys/bus/usb/devices/*")):
+        b = os.path.basename(u)
+        if ":" in b or b.startswith("usb") or _ler(u + "/bDeviceClass") == "09":
+            continue
+        nome = _nome_usb(u)
+        velo = _ler(u + "/speed")
+        usbs.append(nome)
+        velo = velo.replace(".", ",")
+        itens.append(_item(f"usb:{b}", "USB", nome + (f" · {velo} Mb/s" if velo else ""), OK,
+                           "Aparelho ligado numa porta USB (1,5 e 12 Mb/s: USB 1; 480: USB 2; 5.000 ou mais: USB 3)."))
+    c["metricas"] = [_metrica("Rede", str(redes), "placas de rede com cabo e Wi-Fi"),
+                     _metrica("Telas", str(telas), "monitores ligados agora"),
+                     _metrica("USB", str(len(usbs)), "aparelhos nas portas USB"),
+                     _metrica("Áudio", str(sum(1 for i in itens if i["chave"].startswith("audio:"))), "placas de som")]
+    c["sub"] = "Rede, Bluetooth, telas, áudio, câmeras, touchpad e o que está nas portas USB"
+    c["ident"] = ""
+    c["itens"] = itens
+    return _avaliar(c, {"ok": "Tudo o que o Linux encontrou além das peças principais.",
+                        "info": "Tudo o que o Linux encontrou além das peças principais."})
+
+
 # ================================================================ avaliação, leitura e ao vivo
 def _avaliar(c, frases):
+    if not registro_disponivel():
+        for i in c["itens"]:
+            if i["chave"] in DEPENDE_DO_REGISTRO:
+                i.update(valor="não deu para ler o registro do sistema", nivel=INFO, alerta=False,
+                         explicacao=i["explicacao"] + " Este sistema não deixou o app ler o registro do kernel: no "
+                         "Mint e no Ubuntu o usuário precisa estar no grupo adm; no Fedora, Arch e openSUSE, no "
+                         "grupo wheel ou systemd-journal. Distros sem systemd não têm esse registro.")
     piores = [i for i in c["itens"] if i["nivel"] in (ATENCAO, CRITICO)]
     nivel = max((i["nivel"] for i in c["itens"]), key=lambda n: ORDEM[n], default=OK)
     c["nivel"] = nivel
@@ -1001,7 +1357,7 @@ def _avaliar(c, frases):
 def ler():
     """Todos os componentes, menos os discos."""
     comps = []
-    for f in (ler_cpu, ler_gpus, ler_ram, ler_placa, ler_baterias):
+    for f in (ler_cpu, ler_gpus, ler_ram, ler_placa, ler_baterias, ler_outros):
         try:
             r = f()
         except Exception as e:     # noqa: BLE001 - um componente que falha não esconde os outros
@@ -1078,7 +1434,7 @@ def alertas_novos(comps=None):
 
 # ================================================================ teste de carga do processador
 def ultimo_teste_cpu():
-    return _historico().get("teste_cpu")
+    return None if sd.RAIZ else _historico().get("teste_cpu")
 
 
 def teste_cpu(segundos=60, avisar=lambda seg, temp, mhz: None, parar=lambda: False):

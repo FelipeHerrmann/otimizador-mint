@@ -1,5 +1,15 @@
 # Novidades do Control Center FH
 
+## 1.29
+- Saúde dos componentes identifica o hardware de qualquer PC e notebook, em qualquer distro: sem o UDisks2 os discos vêm direto do /sys (modelo, série, tamanho, tipo, temperatura, conexão e partições); sem lspci os nomes saem da tabela pci.ids; sem journalctl, udevadm, lsblk ou nvidia-smi o app avisa o que não deu para ler em vez de mostrar "0 erros"
+- Discos novos: eMMC (o SSD soldado de notebooks baratos e Chromebooks, com o desgaste que o próprio chip informa), cartão SD, pendrive ou SSD USB e disco de máquina virtual. eMMC interno não aparece mais como externo
+- Notebooks: temperatura do processador em Intel de notebook (x86_pkg_temp), ThinkPad, Dell, ASUS, ARM e pela zona do ACPI; ventoinhas de notebook; nome comercial dos Lenovo (ThinkPad, IdeaPad…); qualquer bateria (BAT0, BAT1, CMB0…), em Wh ou em Ah
+- Placas de vídeo: corrigido um erro que escondia todas as placas de vídeo em PCs com placa AMD dedicada; NVIDIA com o driver livre (nouveau); clock da AMD pela tabela do driver; ventoinha das placas AMD e nouveau
+- Memória: temperatura dos pentes (DDR4 com jc42, DDR5 com spd5118) e aviso quando o sistema não informa os pentes
+- Novo cartão "Outros componentes": placas de rede com cabo e Wi-Fi (e se o cabo conectou mais devagar do que a placa aceita), Bluetooth, monitores e a tela do notebook (marca, modelo, resolução e polegadas), placas de som, câmeras, touchpad e o que está nas portas USB
+- Erros de disco SATA no registro também pelo nome da porta (ata1.00) e "Unrecovered read error"
+- Testado com réplicas de um ThinkPad T14 com Intel, um notebook barato com eMMC e um PC de mesa com HD, SSD, pendrive, AMD RX 6600 e NVIDIA com nouveau (pasta testes/ do repositório)
+
 ## 1.28
 - Visual novo, com as cores do ícone: fundo azul-marinho, destaques em ciano e roxo e o gradiente verde-ciano-roxo nos botões principais, barras de progresso e seleção. Verde, amarelo e vermelho ficam só para o estado das coisas (saudável, atenção, crítico)
 - "By Felipe Herrmann" no topo do menu lateral, ao lado do ícone, e na janela Sobre
