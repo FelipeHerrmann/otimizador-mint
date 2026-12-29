@@ -22,7 +22,8 @@ Limpa o lixo e deixa o **Linux Mint 22.x XFCE** mais rápido, com segurança e b
   SMART explicado, autoteste e velocidade do disco e aviso no login quando surge um problema.
 - **Ventoinhas e RGB:** perfis prontos (silencioso, equilibrado, desempenho, máximo) ou a curva de cada ventoinha,
   arrastando os pontos, para a placa-mãe e as placas de vídeo NVIDIA e AMD, com travas de segurança. Instala o driver
-  das ventoinhas das placas Gigabyte que o kernel não reconhece e controla o RGB pelo OpenRGB (cor, efeito, brilho).
+  das ventoinhas das placas Gigabyte que o kernel não reconhece e controla o RGB pelo OpenRGB embutido no app
+  (cor, efeito, brilho), só pelo USB por padrão.
 - **Central de rede:** latência, perda, MTU, DNS mais rápido, teste de velocidade, pacotes TCP e duplex da placa.
 - **Status real:** cada ajuste mostra se está ativo agora e desde quando, e é conferido depois de aplicar.
 - **Permanente:** tudo continua depois de reiniciar, até você desligar. O DNS vale em redes novas, e 1 minuto

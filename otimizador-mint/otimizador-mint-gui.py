@@ -733,7 +733,8 @@ NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinst
               "it87": "Instalando o driver das ventoinhas da placa-mãe",
               "it87off": "Removendo o driver das ventoinhas da placa-mãe",
               "it87manter": "Driver da placa-mãe carregando em todo boot",
-              "openrgb": "Instalando o OpenRGB", "openrgboff": "Removendo o OpenRGB",
+              "openrgb": "Ativando o RGB (OpenRGB embutido, só USB)", "openrgboff": "Removendo o OpenRGB",
+              "openrgbsmbus": "RGB: procurando também no SMBus", "openrgbsmbusoff": "RGB: só pelo USB",
               "redeplus": "Ajustes de pacotes TCP", "redeplusoff": "Pacotes TCP de volta ao padrão",
               "redeoff": "BBR desligado", "cpufixooff": "Processador: modo fixo desligado", "servicos": "Aplicando mudanças nos serviços",
               "psd": "Levando o perfil do navegador para a RAM", "psdoff": "Devolvendo o perfil para o disco",
@@ -1035,6 +1036,11 @@ def linha_lista(icone, titulo, sub, direita=None, tags=()):
 
 def nova_lista():
     return classe(Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE), "lista")
+
+
+def _estado_rgb():
+    import rgb
+    return bool(rgb.programa()), rgb.usb_liberado(), rgb.smbus_ligado()
 
 
 def ventoinhas_mod():
@@ -4637,7 +4643,7 @@ class Janela(Gtk.ApplicationWindow):
             try:
                 dados = {"lista": vt.ventoinhas(), "fontes": vt.fontes(), "placa": vt.placa_sem_driver(),
                          "it87": vt.it87_instalado(), "it87_fixo": vt.it87_fixo(),
-                         "it87_carregado": vt.it87_carregado(), "servico": os.path.exists("/etc/systemd/system/"
+                         "it87_carregado": vt.it87_carregado(), "rgb": _estado_rgb(), "servico": os.path.exists("/etc/systemd/system/"
                                                                                   "otimizador-mint-ventoinhas.service"),
                          "cfg": vt.ler_config(), "erro": ""}
             except Exception as e:     # noqa: BLE001 - mostra na página
@@ -4653,7 +4659,7 @@ class Janela(Gtk.ApplicationWindow):
         self.vt_lido = time.time()
         self.vt_dados = dados
         self.vt_assinatura = (dados["servico"], (dados["it87"], dados.get("it87_fixo")),
-                              tuple(v["id"] for v in dados["lista"]))
+                              tuple(v["id"] for v in dados["lista"]), dados.get("rgb"))
         self.vt_cfg = json.loads(json.dumps(dados["cfg"]))
         for w in self.vt_topo.get_children():
             self.vt_topo.remove(w)
@@ -4948,7 +4954,7 @@ class Janela(Gtk.ApplicationWindow):
                         temps[f] = vt.temperatura(f)[0]
                 estado = vt.estado_servico()
                 assinatura = (os.path.exists("/etc/systemd/system/otimizador-mint-ventoinhas.service"),
-                              (vt.it87_instalado(), vt.it87_fixo()), tuple(agora))
+                              (vt.it87_instalado(), vt.it87_fixo()), tuple(agora), _estado_rgb())
             except Exception:          # noqa: BLE001
                 agora, temps, estado, assinatura = {}, {}, None, None
             GLib.idle_add(self._vt_vivo_pronto, agora, temps, estado, assinatura)
@@ -5002,6 +5008,8 @@ class Janela(Gtk.ApplicationWindow):
         def trabalho():
             import rgb
             cmd = rgb.comando()
+            if cmd:
+                rgb.iniciar_servidor()       # escondido, sem janela: cada mudança leva uns 0,2 s
             ds = rgb.dispositivos() if cmd else None
             GLib.idle_add(self._rgb_montar, bool(cmd), ds or [], rgb.ler_config())
         threading.Thread(target=trabalho, daemon=True).start()
@@ -5009,16 +5017,20 @@ class Janela(Gtk.ApplicationWindow):
     def _rgb_montar(self, instalado, ds, cfg):
         import rgb
         self.rgb_lendo = False
+        if instalado and not getattr(self, "rgb_fechar_ligado", False):
+            import atexit
+            self.rgb_fechar_ligado = True
+            atexit.register(rgb.parar_servidor)       # o servidor escondido sai junto com o app
         for w in self.rgb_caixa.get_children():
             self.rgb_caixa.remove(w)
         if not instalado:
             caixa = self._faixa(
-                "preferences-color-symbolic", "Para mexer no RGB, o app usa o OpenRGB",
-                "É o programa livre que conversa com o RGB da placa-mãe, da memória, da placa de vídeo, de coolers, "
-                "teclados e mouses de quase todas as marcas. O app instala o OpenRGB pelo Flathub (precisa de "
-                "internet e da senha de administrador) com as permissões de acesso ao USB e ao SMBus, e você controla "
-                "tudo daqui: cor, efeito e brilho.")
-            b = Gtk.Button(label="Instalar o OpenRGB")
+                "preferences-color-symbolic", "Ativar o controle do RGB",
+                "O app usa por baixo o OpenRGB, o programa livre que conversa com o RGB da placa-mãe, de coolers, "
+                "fitas de LED, teclados e mouses de quase todas as marcas. Ele fica embutido no Otimizador: o app "
+                f"baixa a versão oficial ({rgb.VERSAO}, 37 MB) para dentro da pasta dele, confere o arquivo e libera "
+                "o acesso só pelo USB (pede a senha de administrador uma vez). Não aparece no menu nem abre janela.")
+            b = Gtk.Button(label="Ativar o RGB")
             b.set_valign(Gtk.Align.CENTER)
             b.connect("clicked", lambda *_: self.iniciar(["openrgb"]))
             caixa.pack_end(b, False, False, 0)
@@ -5085,12 +5097,31 @@ class Janela(Gtk.ApplicationWindow):
         b = Gtk.Button(label="Procurar de novo")
         b.connect("clicked", lambda *_: self._rgb_ler())
         rodape.pack_start(b, False, False, 0)
+        if rgb.smbus_ligado():
+            b = Gtk.Button(label="Parar de procurar no SMBus")
+            b.set_tooltip_text("Volta a procurar RGB só pelo USB.")
+            b.connect("clicked", lambda *_: self.iniciar(["openrgbsmbusoff"]))
+        else:
+            b = Gtk.Button(label="Procurar RGB de memória e placa de vídeo")
+            b.set_tooltip_text("Libera o SMBus, por onde passa o RGB de pentes de memória e de algumas placas "
+                               "de vídeo.")
+            b.connect("clicked", lambda *_: self._confirmar(
+                "Procurar RGB também no SMBus?",
+                "O RGB de pentes de memória e de algumas placas de vídeo passa pelo SMBus, o mesmo barramento que a "
+                "placa-mãe usa para falar com a memória. Para achar esses aparelhos o OpenRGB faz uma varredura nele. "
+                "Hoje ela é bem limitada, mas em casos raros já fez controladores de RGB pararem de responder. Ligue "
+                "só se a sua memória ou a placa de vídeo tem luzes RGB.") and self.iniciar(["openrgbsmbus"]))
+        rodape.pack_start(b, False, False, 0)
         b = Gtk.Button(label="Remover o OpenRGB")
-        b.connect("clicked", lambda *_: self._confirmar("Remover o OpenRGB?", "O RGB fica como está até desligar o "
-                                                        "PC da tomada; depois volta ao padrão da placa.")
-                  and self.iniciar(["openrgboff"]))
+        b.connect("clicked", lambda *_: self._confirmar("Remover o OpenRGB do Otimizador?", "O RGB fica como está até "
+                                                        "o PC ficar sem energia; depois volta ao padrão da placa.")
+                  and (rgb.parar_servidor(), self.iniciar(["openrgboff"])))
         rodape.pack_end(b, False, False, 0)
         self.rgb_caixa.pack_start(rodape, False, False, 0)
+        self.rgb_caixa.pack_start(rotulo(
+            f"OpenRGB {rgb.VERSAO} embutido · software livre (GPL-2.0) · código em {rgb.CODIGO}"
+            + (" · procurando no USB e no SMBus" if rgb.smbus_ligado() else " · procurando só no USB"),
+            "status", wrap=True), False, False, 0)
         self.rgb_caixa.show_all()
         return False
 

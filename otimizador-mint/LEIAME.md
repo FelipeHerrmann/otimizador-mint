@@ -96,9 +96,16 @@ Página **Ferramentas → Ventoinhas e RGB**:
   de terceiros, então entra **em teste**: vale só até reiniciar. Se o PC travar, reiniciar tira o driver. Se estiver
   tudo bem, "Está funcionando, manter" faz ele carregar em todo boot (`/etc/modules-load.d/otimizador-it87.conf`).
   Para tirar: botão "Remover o driver" ou `otimizador-mint --executar it87off`.
-- **RGB:** pelo OpenRGB (Flathub), com as regras de acesso ao USB e ao SMBus. A página lista o que tem RGB, e você
+- **RGB:** pelo OpenRGB embutido (software livre, GPL-2.0, código em https://codeberg.org/OpenRGB/OpenRGB). "Ativar o
+  RGB" baixa a versão oficial 1.1 (37 MB) para `~/.local/share/otimizador-mint/openrgb`, confere o sha256 e instala
+  `/etc/udev/rules.d/60-otimizador-openrgb.rules`: as regras oficiais só de USB e HID, sem SMBus, sem acesso ao Super I/O
+  (`/dev/port`) e sem os `chmod` de notebooks ASUS. O OpenRGB não aparece no menu; com a página aberta ele roda
+  escondido como servidor (porta 6742, só no próprio PC) e fecha junto com o app. A página lista o que tem RGB, e você
   escolhe efeito, cor e brilho ou desliga as luzes. A escolha fica em `~/.config/otimizador-mint/rgb.json` e é aplicada
   de novo em cada login.
+- **RGB de memória e de placa de vídeo:** passa pelo SMBus. "Procurar RGB de memória e placa de vídeo" carrega o
+  `i2c-dev` e libera o acesso (`61-otimizador-openrgb-smbus.rules`); a varredura do OpenRGB nesse barramento já fez,
+  em casos raros, controladores de RGB pararem de responder, então só ligue se tem RGB nesses aparelhos.
 - O "Desfazer tudo" e a desinstalação desligam o serviço (as ventoinhas voltam para o automático).
 
 ## Desfazer

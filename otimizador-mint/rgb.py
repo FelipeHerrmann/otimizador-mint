@@ -1,19 +1,37 @@
 #!/usr/bin/env python3
-"""RGB pelo OpenRGB (Flatpak org.openrgb.OpenRGB, ou o openrgb instalado no sistema), pela linha de comando.
+"""RGB pelo OpenRGB embutido no Otimizador.
 
-O app guarda a escolha em ~/.config/otimizador-mint/rgb.json e aplica de novo no login (o RGB volta ao
-padrão da placa quando o PC desliga da tomada).
+O OpenRGB (software livre, GPL-2.0, https://codeberg.org/OpenRGB/OpenRGB) fica dentro da pasta do app,
+em ~/.local/share/otimizador-mint/openrgb (o script baixa a versão oficial e confere o sha256), com a
+configuração dele na mesma pasta. Ele não aparece no menu: a página Ventoinhas e RGB usa por baixo.
+
+Enquanto a página está aberta, um servidor do OpenRGB roda escondido (sem janela) e cada mudança leva
+uns 0,2 s. Sem o servidor, cada comando procura os aparelhos de novo (meio segundo ou mais).
+
+A escolha fica em ~/.config/otimizador-mint/rgb.json e é aplicada de novo no login (o RGB volta ao
+padrão da placa quando o PC fica sem energia).
 """
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
+import time
 
 CASA = os.path.expanduser("~")
+PASTA = os.path.join(CASA, ".local/share/otimizador-mint/openrgb")
+APPIMAGE = os.path.join(PASTA, "OpenRGB.AppImage")
+EXTRAIDO = os.path.join(PASTA, "squashfs-root/AppRun")
+CONFIG_OPENRGB = os.path.join(PASTA, "config")
+PID = os.path.join(PASTA, "servidor.pid")
 CONFIG = os.path.join(CASA, ".config/otimizador-mint/rgb.json")
-FLATPAK_ID = "org.openrgb.OpenRGB"
+PORTA = 6742
+SMBUS_REGRA = "/etc/udev/rules.d/61-otimizador-openrgb-smbus.rules"
+USB_REGRA = "/etc/udev/rules.d/60-otimizador-openrgb.rules"
+VERSAO = "1.1"
+CODIGO = "https://codeberg.org/OpenRGB/OpenRGB"
 
 # nomes dos modos do OpenRGB -> português (os que não estão aqui aparecem com o nome original)
 MODOS = {"static": "Cor fixa", "breathing": "Respirando", "blinking": "Piscando", "flashing": "Piscando",
@@ -21,46 +39,164 @@ MODOS = {"static": "Cor fixa", "breathing": "Respirando", "blinking": "Piscando"
          "wave": "Onda", "rainbow wave": "Onda arco-íris", "rainbow": "Arco-íris", "off": "Desligado",
          "double flash": "Piscada dupla", "random": "Aleatório", "music": "Ritmo da música", "direct": "Direto",
          "reactive": "Reage ao toque", "comet": "Cometa", "spark": "Faíscas", "marquee": "Letreiro"}
-OCULTOS = {"direct", "custom"}     # precisam de um programa rodando o tempo todo
+OCULTOS = {"direct", "custom"}     # precisam de um programa mandando as cores o tempo todo
+SEM_COR = {"off", "color cycle", "spectrum cycle", "rainbow wave", "rainbow", "random"}
+TIPOS = {"Motherboard": "Placa-mãe", "DRAM": "Memória RAM", "GPU": "Placa de vídeo", "Cooler": "Cooler",
+         "LED Strip": "Fita de LED", "Keyboard": "Teclado", "Mouse": "Mouse", "Mousemat": "Mousepad",
+         "Headset": "Fone", "Headset Stand": "Suporte de fone", "Gamepad": "Controle", "Light": "Luz",
+         "Speaker": "Caixa de som", "Case": "Gabinete", "Microphone": "Microfone", "Unknown": "Outro"}
+
+
+def programa():
+    """O OpenRGB embutido (ou, se não tiver, um instalado no sistema)."""
+    if os.access(EXTRAIDO, os.X_OK):
+        return EXTRAIDO
+    if os.access(APPIMAGE, os.X_OK):
+        return APPIMAGE
+    return shutil.which("openrgb")
+
+
+def embutido():
+    return programa() in (EXTRAIDO, APPIMAGE)
 
 
 def comando():
-    """Como chamar o OpenRGB, ou None se ele não está instalado."""
-    if shutil.which("openrgb"):
-        return ["openrgb"]
-    if shutil.which("flatpak"):
-        r = subprocess.run(["flatpak", "info", FLATPAK_ID], capture_output=True)
-        if r.returncode == 0:
-            return ["flatpak", "run", "--command=openrgb", FLATPAK_ID]
-    return None
+    p = programa()
+    return [p] if p else None
+
+
+def _ambiente():
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")     # nunca abre janela
+    return env
+
+
+RE_SMBUS = re.compile(r"SMBus|I2C|DRAM|\bRAM\b|Super ?IO|SuperIO|ENE|Aura Core|Trident|Vengeance|Fury|"
+                      r"Spectrix|Dominator|Polychrome V\d|Crucial|Kingston|G\.Skill|Patriot|TeamGroup|XPG", re.I)
+
+
+def _detectores():
+    """Sem o SMBus liberado, desliga na configuração do OpenRGB todo detector que procura no SMBus
+    (memória, placas de vídeo e placas-mãe antigas): segunda trava, além da falta de permissão."""
+    arq = os.path.join(CONFIG_OPENRGB, "OpenRGB.json")
+    try:
+        with open(arq) as f:
+            cfg = json.load(f)
+    except (OSError, ValueError):
+        return
+    dets = cfg.get("Detectors", {}).get("detectors")
+    if not isinstance(dets, dict):
+        return
+    ligar = smbus_ligado()
+    mudou = False
+    for nome in dets:
+        if RE_SMBUS.search(nome) and not re.search(r"USB|HID", nome, re.I) and dets[nome] != ligar:
+            dets[nome] = ligar
+            mudou = True
+    if mudou:
+        tmp = arq + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(cfg, f, indent=4)
+        os.replace(tmp, arq)
+
+
+def _base():
+    p = programa()
+    if not p:
+        return None
+    os.makedirs(CONFIG_OPENRGB, exist_ok=True)
+    if not servidor_ativo():
+        _detectores()
+    return [p, "--config", CONFIG_OPENRGB]
+
+
+# ================================================================ servidor escondido
+def servidor_ativo():
+    try:
+        with socket.create_connection(("127.0.0.1", PORTA), timeout=0.3):
+            return True
+    except OSError:
+        return False
+
+
+def iniciar_servidor(espera=15):
+    """Sobe o servidor do OpenRGB sem janela. True se ele está respondendo."""
+    if servidor_ativo():
+        return True
+    base = _base()
+    if not base:
+        return False
+    log = open(os.path.join(PASTA, "servidor.log"), "w")
+    p = subprocess.Popen(base + ["--noautoconnect", "--server", "--server-port", str(PORTA)], env=_ambiente(),
+                         stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+    fim = time.time() + espera
+    while time.time() < fim:
+        if servidor_ativo():
+            break
+        if p.poll() is not None and not servidor_ativo():
+            time.sleep(0.3)        # o AppImage pode ter passado o serviço para outro processo
+        time.sleep(0.3)
+    ok = servidor_ativo()
+    if ok:
+        with open(PID, "w") as f:
+            f.write(str(_pid_servidor() or p.pid))
+    return ok
+
+
+def _pid_servidor():
+    """PID do OpenRGB que está ouvindo na porta (o AppImage roda o programa num processo filho)."""
+    r = subprocess.run(["pgrep", "-f", "--", f"--config {CONFIG_OPENRGB} --noautoconnect --server"],
+                       capture_output=True, text=True)
+    pids = [int(x) for x in r.stdout.split()]
+    return max(pids) if pids else None
+
+
+def parar_servidor():
+    """Para só o servidor que o app abriu (nunca um OpenRGB que você abriu por fora)."""
+    r = subprocess.run(["pgrep", "-f", "--", f"--config {CONFIG_OPENRGB} --noautoconnect --server"],
+                       capture_output=True, text=True)
+    for x in r.stdout.split():
+        try:
+            os.kill(int(x), 15)
+        except (OSError, ValueError):
+            pass
+    try:
+        os.remove(PID)
+    except OSError:
+        pass
 
 
 def _rodar(args, tempo=60):
-    cmd = comando()
-    if not cmd:
+    base = _base()
+    if not base:
         return None
+    if servidor_ativo():
+        cmd = base + ["--nodetect", "--client", f"127.0.0.1:{PORTA}"] + args
+    else:
+        cmd = base + ["--noautoconnect"] + args
     try:
-        return subprocess.run(cmd + ["--noautoconnect"] + args, capture_output=True, text=True, timeout=tempo)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=tempo, env=_ambiente(),
+                              stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         return None
 
 
+# ================================================================ aparelhos e comandos
 def _nomes(texto):
     """"[Direct] Static 'Color Cycle' Wave" -> ['Direct', 'Static', 'Color Cycle', 'Wave']"""
     return [a or b for a, b in re.findall(r"'([^']+)'|(\S+)", texto.replace("[", "").replace("]", ""))]
 
 
 def dispositivos():
-    """[{indice, nome, tipo, modos: [nomes do OpenRGB], zonas, leds}] (vazio se nada tem RGB ou falta permissão)."""
-    r = _rodar(["--list-devices"])
+    """[{indice, nome, tipo, descricao, modos, zonas, leds}] (vazio se nada tem RGB ou falta permissão)."""
+    r = _rodar(["--list-detailed"])
     if r is None:
         return None
     lista, atual = [], None
     for linha in r.stdout.splitlines():
         m = re.match(r"^(\d+): (.+)$", linha)
         if m:
-            atual = {"indice": int(m.group(1)), "nome": m.group(2).strip(), "tipo": "", "modos": [], "zonas": [],
-                     "leds": 0}
+            atual = {"indice": int(m.group(1)), "nome": m.group(2).strip(), "tipo": "", "descricao": "",
+                     "modos": [], "zonas": [], "leds": 0}
             lista.append(atual)
             continue
         if atual is None:
@@ -69,19 +205,24 @@ def dispositivos():
         valor = valor.strip()
         if chave == "Type":
             atual["tipo"] = valor
+        elif chave == "Description":
+            atual["descricao"] = valor
         elif chave == "Modes":
             atual["modos"] = _nomes(valor)
         elif chave == "Zones":
             atual["zonas"] = _nomes(valor)
         elif chave == "LEDs":
             atual["leds"] = len(_nomes(valor))
-    return lista
-
-
-TIPOS = {"Motherboard": "Placa-mãe", "DRAM": "Memória RAM", "GPU": "Placa de vídeo", "Cooler": "Cooler",
-         "LED Strip": "Fita de LED", "Keyboard": "Teclado", "Mouse": "Mouse", "Mousemat": "Mousepad",
-         "Headset": "Fone", "Headset Stand": "Suporte de fone", "Gamepad": "Controle", "Light": "Luz",
-         "Speaker": "Caixa de som", "Case": "Gabinete", "Microphone": "Microfone", "Unknown": "Outro"}
+        elif chave == "Location":
+            atual["local"] = valor
+    # o servidor do OpenRGB 1.1 às vezes lista o mesmo aparelho duas vezes: fica o primeiro
+    vistos, unicos = set(), []
+    for d in lista:
+        chave = d.get("local") or f"{d['nome']}#{d['indice']}"
+        if chave not in vistos:
+            vistos.add(chave)
+            unicos.append(d)
+    return unicos
 
 
 def nome_modo(m):
@@ -93,15 +234,14 @@ def modos_visiveis(d):
 
 
 def aplicar(indices, modo, cor, brilho=None):
-    """indices: lista de dispositivos ou None (todos). cor: 'RRGGBB'. Devolve (ok, mensagem)."""
+    """indices: lista de aparelhos ou None (todos). cor: 'RRGGBB'. Devolve (ok, mensagem)."""
     args = []
-    alvos = indices if indices else [None]
-    for i in alvos:
+    for i in (indices if indices else [None]):
         if i is not None:
             args += ["--device", str(i)]
         if modo:
             args += ["--mode", modo]
-        if cor and modo.lower() not in ("off", "color cycle", "spectrum cycle", "rainbow wave", "rainbow", "random"):
+        if cor and (modo or "").lower() not in SEM_COR:
             args += ["--color", cor.upper()]
         if brilho is not None:
             args += ["--brightness", str(int(brilho))]
@@ -117,17 +257,25 @@ def aplicar(indices, modo, cor, brilho=None):
 def desligar(indices=None):
     """Apaga as luzes: modo Off quando o aparelho tem, senão cor preta fixa."""
     ds = dispositivos() or []
-    alvo = [d for d in ds if indices is None or d["indice"] in indices]
     falhas = []
-    for d in alvo:
-        modo = next((m for m in d["modos"] if m.lower() == "off"), None)
-        ok, msg = aplicar([d["indice"]], modo or next((m for m in d["modos"] if m.lower() in ("static", "direct")),
-                                                         "Static"), "000000")
+    for d in [d for d in ds if indices is None or d["indice"] in indices]:
+        modo = next((m for m in d["modos"] if m.lower() == "off"), None) or \
+            next((m for m in d["modos"] if m.lower() == "static"), "Static")
+        ok, msg = aplicar([d["indice"]], modo, "000000")
         if not ok:
             falhas.append(f"{d['nome']}: {msg}")
     return (not falhas), "; ".join(falhas)
 
 
+def smbus_ligado():
+    return os.path.exists(SMBUS_REGRA)
+
+
+def usb_liberado():
+    return os.path.exists(USB_REGRA)
+
+
+# ================================================================ escolha salva
 def ler_config():
     try:
         with open(CONFIG) as f:
@@ -146,9 +294,9 @@ def salvar_config(c):
 
 
 def reaplicar():
-    """No login: aplica de novo a última escolha (sem janela)."""
+    """No login: aplica de novo a última escolha (sem janela e sem servidor)."""
     c = ler_config()
-    if not c or not comando():
+    if not c or not programa():
         return None
     if c.get("desligado"):
         return desligar(c.get("dispositivos"))
@@ -159,7 +307,8 @@ if __name__ == "__main__":
     if "--reaplicar" in sys.argv:
         print(reaplicar())
         sys.exit(0)
-    print("OpenRGB:", comando())
+    print("OpenRGB:", programa(), "(embutido)" if embutido() else "")
+    print("servidor:", servidor_ativo())
     for d in dispositivos() or []:
-        print(f"{d['indice']}: {d['nome']} [{TIPOS.get(d['tipo'], d['tipo'])}] modos: "
-              f"{', '.join(nome_modo(m) for m in modos_visiveis(d))} · {d['leds']} LEDs")
+        print(f"{d['indice']}: {d['nome']} [{TIPOS.get(d['tipo'], d['tipo'])}] {d['descricao']} · modos: "
+              f"{', '.join(nome_modo(m) for m in modos_visiveis(d))} · zonas: {', '.join(d['zonas'])}")

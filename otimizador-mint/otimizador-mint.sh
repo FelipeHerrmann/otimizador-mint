@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.21"
+VERSAO="1.22"
 APP="Otimizador Mint XFCE"
 SIMULAR=0
 PERFIL=""
@@ -1543,7 +1543,7 @@ registrar_item() {   # registrar_item ITEM
         dnsusar) chave=dns; [ "$detalhe" = roteador ] && apagar=dns ;;
         memoria|zram|earlyoom) detalhe=$PERFIL ;;       # lembra com qual perfil foi aplicado
         eth) chave="eth:${detalhe%%:*}"; detalhe=${detalhe#*:} ;;
-        initramfsoff|bootlimpooff|manutencaooff|hwpboostoff|mglruoff|memfluidaoff|ksmoff|preemptoff|videogpuoff|nvmeapstoff|zramoff|zswapoff|guardiaooff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|animacoesoff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|harpyramoff|redeplusoff|cpufixooff|gamemodeoff|shadercacheoff|ntsyncoff|jogosgpuoff|ventoinhasoff|it87off|openrgboff)
+        initramfsoff|bootlimpooff|manutencaooff|hwpboostoff|mglruoff|memfluidaoff|ksmoff|preemptoff|videogpuoff|nvmeapstoff|zramoff|zswapoff|guardiaooff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|animacoesoff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|harpyramoff|redeplusoff|cpufixooff|gamemodeoff|shadercacheoff|ntsyncoff|jogosgpuoff|ventoinhasoff|it87off|openrgboff|openrgbsmbusoff)
             apagar=${chave%off} ;;
     esac
     {
@@ -1874,8 +1874,12 @@ IT87_SRC="/usr/src/it87-$IT87_VER"
 IT87_URL="https://github.com/frankcrawford/it87/archive/refs/heads/master.tar.gz"
 IT87_CONF="/etc/modprobe.d/otimizador-it87.conf"
 IT87_LOAD="/etc/modules-load.d/otimizador-it87.conf"
-OPENRGB_ID="org.openrgb.OpenRGB"
-OPENRGB_UDEV="/etc/udev/rules.d/60-openrgb.rules"
+OPENRGB_VER="1.1"
+OPENRGB_URL="https://codeberg.org/OpenRGB/OpenRGB/releases/download/release_1.1/OpenRGB_1.1_x86_64_8e16de2.AppImage"
+OPENRGB_SHA="d556c2273b0ef863dbee7ffdb438304b382add5d685c93c60758b42de3b0268d"
+OPENRGB_DIR="$HOME/.local/share/otimizador-mint/openrgb"
+OPENRGB_UDEV="/etc/udev/rules.d/60-otimizador-openrgb.rules"
+OPENRGB_SMBUS="/etc/udev/rules.d/61-otimizador-openrgb-smbus.rules"
 OPENRGB_I2C="/etc/modules-load.d/otimizador-i2c-dev.conf"
 
 otim_ventoinhas() {
@@ -1997,36 +2001,66 @@ otim_it87off() {
 }
 
 otim_openrgb() {
-    titulo "OpenRGB: controle do RGB da placa-mãe, memória, placa de vídeo e periféricos"
-    instalar flatpak || { falhou "instalar o Flatpak"; return 1; }
-    root flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-    root flatpak install -y --noninteractive flathub "$OPENRGB_ID" || { falhou "instalar o OpenRGB (sem internet?)"; return 1; }
-    # o Flatpak não instala as regras de acesso ao USB e ao SMBus: sem elas o OpenRGB não vê nada
-    local regras
-    regras=$(find /var/lib/flatpak/app/$OPENRGB_ID/current/active/files -name '60-openrgb.rules' 2>/dev/null | head -1)
-    if [ -n "$regras" ]; then
-        root install -m 644 "$regras" "$OPENRGB_UDEV"
-    else
-        grava_root "$OPENRGB_UDEV" <<'EOF'
-# Gerado pelo Otimizador Mint: acesso do usuário aos controladores de RGB (USB HID e SMBus)
-SUBSYSTEM=="hidraw", TAG+="uaccess"
-SUBSYSTEM=="usb", ATTR{bInterfaceClass}=="03", TAG+="uaccess"
-KERNEL=="i2c-[0-9]*", TAG+="uaccess"
-EOF
+    titulo "RGB: OpenRGB $OPENRGB_VER embutido no Otimizador (acesso só pelo USB)"
+    log "  O OpenRGB é software livre (GPL-2.0, https://codeberg.org/OpenRGB/OpenRGB). O app baixa a versão oficial"
+    log "  para dentro da pasta dele ($OPENRGB_DIR), confere o arquivo e usa por baixo da página Ventoinhas e RGB."
+    [ "$(uname -m)" = x86_64 ] || { falhou "o OpenRGB embutido só existe para PC de 64 bits (x86_64)"; return 1; }
+    local aqui; aqui=$(dirname "$(readlink -f "$0")")
+    [ -f "$aqui/openrgb-usb.rules" ] || { falhou "não achei o openrgb-usb.rules ao lado do script"; return 1; }
+    if [ "$SIMULAR" -eq 1 ]; then
+        log "  [simulação] baixaria $OPENRGB_URL (37 MB) e conferiria o sha256 $OPENRGB_SHA"
+        log "  [simulação] instalaria $OPENRGB_UDEV (só USB e HID: sem SMBus e sem Super I/O)"
+        return 0
     fi
-    grava_root "$OPENRGB_I2C" <<<"i2c-dev"      # RGB de memória e de algumas placas de vídeo fica no SMBus
-    root modprobe i2c-dev
+    mkdir -p "$OPENRGB_DIR"
+    local arq="$OPENRGB_DIR/OpenRGB.AppImage"
+    if ! echo "$OPENRGB_SHA  $arq" | sha256sum -c --status 2>/dev/null; then
+        log "  baixando o OpenRGB $OPENRGB_VER (37 MB)..."
+        curl -fsSL --max-time 600 -o "$arq.part" "$OPENRGB_URL" || { rm -f "$arq.part"; falhou "baixar o OpenRGB (sem internet?)"; return 1; }
+        if ! echo "$OPENRGB_SHA  $arq.part" | sha256sum -c --status; then
+            rm -f "$arq.part"; falhou "o arquivo baixado não confere com o oficial (sha256): não foi usado"; return 1
+        fi
+        mv "$arq.part" "$arq"
+        rm -rf "$OPENRGB_DIR/squashfs-root"
+    fi
+    chmod 755 "$arq"
+    log "  Conferido: é o arquivo oficial do OpenRGB $OPENRGB_VER (sha256 igual ao publicado)."
+    # sem a libfuse2 o AppImage não abre direto: extrai uma vez dentro da mesma pasta
+    if ! ls /usr/lib/x86_64-linux-gnu/libfuse.so.2* >/dev/null 2>&1 && [ ! -x "$OPENRGB_DIR/squashfs-root/AppRun" ]; then
+        log "  sem a libfuse2: extraindo o OpenRGB na pasta do app"
+        ( cd "$OPENRGB_DIR" && ./OpenRGB.AppImage --appimage-extract >/dev/null ) || { falhou "extrair o OpenRGB"; return 1; }
+    fi
+    root install -m 644 -o root -g root "$aqui/openrgb-usb.rules" "$OPENRGB_UDEV"
     root udevadm control --reload-rules
-    root udevadm trigger
-    log "  Pronto: a página Ventoinhas e RGB mostra o que tem RGB neste PC."
+    root udevadm trigger --subsystem-match=hidraw --subsystem-match=usb --action=change
+    log "  Pronto: a página Ventoinhas e RGB mostra o que tem RGB neste PC (acesso só pelo USB)."
 }
 otim_openrgboff() {
-    [ -f "$OPENRGB_UDEV" ] || flatpak info "$OPENRGB_ID" >/dev/null 2>&1 || return 0
-    titulo "OpenRGB: removido (o RGB fica como está até desligar o PC)"
-    root flatpak uninstall -y --noninteractive "$OPENRGB_ID"
-    root rm -f "$OPENRGB_UDEV" "$OPENRGB_I2C"
-    root udevadm control --reload-rules
+    [ -d "$OPENRGB_DIR" ] || [ -f "$OPENRGB_UDEV" ] || [ -f "$OPENRGB_SMBUS" ] || return 0
+    titulo "OpenRGB: removido do Otimizador (o RGB fica como está até o PC ficar sem energia)"
+    pkill -f "$OPENRGB_DIR/" 2>/dev/null
+    run rm -rf "$OPENRGB_DIR"
     rm -f "$HOME/.config/otimizador-mint/rgb.json"
+    otim_openrgbsmbusoff
+    [ -f "$OPENRGB_UDEV" ] && root rm -f "$OPENRGB_UDEV" && root udevadm control --reload-rules
+    return 0
+}
+otim_openrgbsmbus() {
+    titulo "RGB: acesso ao SMBus (RGB de memória e de algumas placas de vídeo)"
+    log "  Deixa o OpenRGB procurar RGB no barramento SMBus. Em casos raros, essa procura já fez controladores"
+    log "  de RGB pararem de responder: ligue só se a sua memória ou placa de vídeo tem RGB."
+    grava_root "$OPENRGB_I2C" <<<"i2c-dev"
+    grava_root "$OPENRGB_SMBUS" <<<'# Gerado pelo Otimizador Mint: OpenRGB no SMBus (RGB de memória e de placas de vídeo)
+KERNEL=="i2c-[0-9]*", TAG+="uaccess"'
+    root modprobe i2c-dev
+    root udevadm control --reload-rules
+    root udevadm trigger --subsystem-match=i2c-dev --action=change
+}
+otim_openrgbsmbusoff() {
+    [ -f "$OPENRGB_SMBUS" ] || [ -f "$OPENRGB_I2C" ] || return 0
+    titulo "RGB: acesso ao SMBus desligado"
+    root rm -f "$OPENRGB_SMBUS" "$OPENRGB_I2C"
+    root udevadm control --reload-rules
 }
 
 # ======================= REDE: pacotes, DNS e placa de rede =======================
@@ -2951,6 +2985,7 @@ desinstalar() {
     fi
     otim_harpyramoff      # o serviço roda de dentro da pasta do app, que vai ser apagada
     otim_ventoinhasoff
+    otim_openrgboff
     otim_guardiaooff
     # a regra que lembra a senha por 30 minutos sai junto
     [ -f "$SUDO_REGRA" ] && { log "  removendo $SUDO_REGRA"; root rm -f "$SUDO_REGRA"; }
@@ -3127,6 +3162,8 @@ executar() {
             it87manter) otim_it87manter ;;
             openrgb) otim_openrgb ;;
             openrgboff) otim_openrgboff ;;
+            openrgbsmbus) otim_openrgbsmbus ;;
+            openrgbsmbusoff) otim_openrgbsmbusoff ;;
             redeoff) otim_redeoff ;;
             redeplus) rede_pacotes ;;
             redeplusoff) rede_pacotes_off ;;

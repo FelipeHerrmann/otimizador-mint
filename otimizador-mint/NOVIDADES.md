@@ -1,5 +1,12 @@
 # Novidades do Otimizador Mint
 
+## 1.22
+- O OpenRGB agora fica embutido no Otimizador: o app baixa a versão oficial (1.1, do Codeberg do projeto) para dentro da pasta dele e confere o arquivo pelo sha256. Não instala Flatpak, não aparece no menu e não abre janela
+- Enquanto a página Ventoinhas e RGB está aberta, o OpenRGB roda escondido como servidor e cada mudança de cor ou efeito leva uns 0,2 segundo; ele fecha junto com o app
+- Acesso só pelo USB por padrão: as regras de permissão são as oficiais menos o SMBus, o acesso direto ao Super I/O (o mesmo chip das ventoinhas) e os chmod de notebooks ASUS. Os detectores de SMBus também ficam desligados na configuração do OpenRGB
+- RGB de memória e de placa de vídeo (SMBus) é uma opção separada, com aviso
+- Testado no RGB Fusion 2 da Gigabyte B550M DS3H AC
+
 ## 1.21
 - Nova página "Ventoinhas e RGB" (Ferramentas): perfis prontos (Silencioso, Equilibrado, Desempenho, Máximo) ou, para cada ventoinha, velocidade fixa ou uma curva temperatura → velocidade que você monta arrastando os pontos, com a temperatura de agora marcada no gráfico
 - A curva pode seguir o processador, a placa de vídeo, a placa-mãe ou a mais quente; funciona com as ventoinhas da placa-mãe, das placas NVIDIA (sem precisar do Coolbits) e das AMD

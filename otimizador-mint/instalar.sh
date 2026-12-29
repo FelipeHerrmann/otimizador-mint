@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 DEST=~/.local/share/otimizador-mint/app
 mkdir -p "$DEST" ~/.local/bin ~/.local/share/applications
 install -m 755 otimizador-mint.sh otimizador-mint-gui.py harpy-ram.py desinstalador.py saude_discos.py saude_componentes.py ventoinhas.py rgb.py "$DEST/"
+install -m 644 openrgb-usb.rules "$DEST/"
 install -m 644 otimizador-mint.svg "$DEST/"
 [ -f NOVIDADES.md ] && install -m 644 NOVIDADES.md "$DEST/"
 mkdir -p ~/.local/share/icons/hicolor/scalable/apps
