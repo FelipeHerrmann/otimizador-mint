@@ -5102,7 +5102,15 @@ class Janela(Gtk.ApplicationWindow):
                 "Se o PC tem RGB, reinicie uma vez depois de ativar: as permissões novas do USB só valem depois. "
                 "Pentes e placas de vídeo sem RGB não aparecem."), False, False, 0)
         else:
-            self.rgb_caixa.pack_start(self._rgb_painel(ds, cfg, rgb), False, False, 0)
+            try:
+                self.rgb_caixa.pack_start(self._rgb_painel(ds, cfg, rgb), False, False, 0)
+            except Exception as e:     # noqa: BLE001 - um erro aqui não pode sumir com a seção inteira
+                import traceback
+                traceback.print_exc()
+                self.rgb_caixa.pack_start(self._faixa(
+                    "dialog-warning-symbolic", "Não deu para montar os controles do RGB",
+                    f"{type(e).__name__}: {e}. O OpenRGB está funcionando; clique em \"Procurar de novo\". "
+                    "Se continuar, apague ~/.config/otimizador-mint/rgb.json (a escolha salva)."), False, False, 0)
         rodape = Gtk.Box(spacing=8)
         b = Gtk.Button(label="Procurar de novo")
         b.connect("clicked", lambda *_: self._rgb_ler())
@@ -5233,10 +5241,10 @@ class Janela(Gtk.ApplicationWindow):
         cartao.pack_start(self.rgb_caixa_zonas, False, False, 0)
         # ---- brilho e velocidade
         sliders = Gtk.Grid(column_spacing=14, row_spacing=6, column_homogeneous=True)
-        self.rgb_brilho, cb = self._rgb_slider("BRILHO", "display-brightness-symbolic", cfg.get("brilho", 100))
+        self.rgb_brilho, cb = self._rgb_slider("BRILHO", "display-brightness-symbolic", cfg.get("brilho"), 100)
         sliders.attach(cb, 0, 0, 1, 1)
         self.rgb_velocidade, self.rgb_caixa_vel = self._rgb_slider("VELOCIDADE", "media-seek-forward-symbolic",
-                                                                   cfg.get("velocidade", 50))
+                                                                   cfg.get("velocidade"), 50)
         sliders.attach(self.rgb_caixa_vel, 1, 0, 1, 1)
         cartao.pack_start(sliders, False, False, 0)
         # ---- identificar e LEDs dos conectores
@@ -5274,18 +5282,21 @@ class Janela(Gtk.ApplicationWindow):
         # estado inicial
         self.rgb_modo_atual = "__off" if cfg.get("desligado") else \
             "__zonas" if cfg.get("zonas_cores") else (cfg.get("modo") or "Static")
-        self.rgb_cor_atual = cfg.get("cor", "0050FF")
+        self.rgb_cor_atual = (cfg.get("cor") or "0050FF").upper()
         self.rgb_mexendo = False
         return cartao
 
-    def _rgb_slider(self, titulo, icone, valor):
+    def _rgb_slider(self, titulo, icone, valor, padrao):
         caixa = classe(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4), "metrica")
         t = Gtk.Box(spacing=6)
         t.pack_start(Gtk.Image.new_from_icon_name(icone, Gtk.IconSize.MENU), False, False, 0)
         t.pack_start(rotulo(titulo, "cartao-titulo"), False, False, 0)
         caixa.pack_start(t, False, False, 0)
         s = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
-        s.set_value(float(valor))
+        try:                     # a escolha salva pode não ter este valor (efeito sem velocidade grava vazio)
+            s.set_value(float(valor if valor is not None else padrao))
+        except (TypeError, ValueError):
+            s.set_value(float(padrao))
         s.connect("format-value", lambda _s, x: f"{x:.0f} %")
         s.connect("value-changed", lambda *_: self._rgb_mudou())
         caixa.pack_start(s, False, False, 0)

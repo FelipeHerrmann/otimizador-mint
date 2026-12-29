@@ -1,5 +1,9 @@
 # Novidades do Control Center FH
 
+## 1.31
+- Corrigido: a parte do RGB sumia da página Ventoinhas e RGB depois de escolher um efeito sem velocidade (como Cor fixa) e abrir o app de novo. A escolha salva fica como estava
+- Se algum outro erro acontecer ao montar os controles do RGB, a página mostra uma mensagem em vez de a seção sumir
+
 ## 1.30
 - Precisão conferida contra as ferramentas de referência (relatório SMART lido direto do SSD pelo protocolo NVMe, sensors, nvidia-smi, dmidecode e free): modelo, série, firmware, desgaste, reserva, temperaturas e limites, ciclos, desligamentos inesperados, erros, processador, placa de vídeo, ventoinhas, sensores e pentes de memória batem
 - SSD e HD: o app pede ao disco um relatório novo antes de mostrar (o UDisks guardava o último por até uns 10 minutos, então horas ligado e total gravado vinham um pouco atrasados). HD parado não é acordado para isso
