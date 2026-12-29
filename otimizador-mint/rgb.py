@@ -212,7 +212,11 @@ def dispositivos():
         elif chave == "Zones":
             atual["zonas"] = _nomes(valor)
         elif chave == "LEDs":
-            atual["leds"] = len(_nomes(valor))
+            nomes = _nomes(valor)
+            atual["leds"] = len(nomes)
+            for n in nomes:          # "D_LED1, LED 7" -> zona D_LED1
+                z = n.split(", LED")[0] if ", LED" in n else n
+                atual.setdefault("leds_zona", {})[z] = atual.setdefault("leds_zona", {}).get(z, 0) + 1
         elif chave == "Location":
             atual["local"] = valor
     # o servidor do OpenRGB 1.1 às vezes lista o mesmo aparelho duas vezes: fica o primeiro
@@ -225,6 +229,17 @@ def dispositivos():
     return unicos
 
 
+RE_ARGB = re.compile(r"D_LED|ARGB|Addressable|ADD_?HEADER|JRAINBOW|5V", re.I)
+LEDS_PADRAO = 60
+
+
+def zonas_argb(d):
+    """{índice da zona: LEDs configurados} dos conectores endereçáveis (ARGB de 5 V), onde ficam as ventoinhas
+    e fitas de LED. Eles começam com 0 LED no OpenRGB e ficam apagados até receberem um tamanho."""
+    contagem = d.get("leds_zona", {})
+    return {i: contagem.get(z, 0) for i, z in enumerate(d["zonas"]) if RE_ARGB.search(z)}
+
+
 def nome_modo(m):
     return MODOS.get(m.lower(), m)
 
@@ -233,12 +248,19 @@ def modos_visiveis(d):
     return [m for m in d["modos"] if m.lower() not in OCULTOS]
 
 
-def aplicar(indices, modo, cor, brilho=None):
-    """indices: lista de aparelhos ou None (todos). cor: 'RRGGBB'. Devolve (ok, mensagem)."""
+def aplicar(indices, modo, cor, brilho=None, leds_argb=None):
+    """indices: lista de aparelhos ou None (todos). cor: 'RRGGBB'. leds_argb: LEDs em cada conector ARGB
+    (None = só dá tamanho aos que estão em 0). Devolve (ok, mensagem)."""
     args = []
-    for i in (indices if indices else [None]):
+    ds = {d["indice"]: d for d in (dispositivos() or [])}
+    alvos = indices if indices else (sorted(ds) or [None])
+    for i in alvos:
         if i is not None:
             args += ["--device", str(i)]
+            for z, n in zonas_argb(ds.get(i, {"zonas": []})).items():
+                quero = leds_argb or (n or LEDS_PADRAO)
+                if n != quero:
+                    args += ["--zone", str(z), "--size", str(int(quero))]
         if modo:
             args += ["--mode", modo]
         if cor and (modo or "").lower() not in SEM_COR:
@@ -300,7 +322,8 @@ def reaplicar():
         return None
     if c.get("desligado"):
         return desligar(c.get("dispositivos"))
-    return aplicar(c.get("dispositivos"), c.get("modo", "Static"), c.get("cor", "FFFFFF"), c.get("brilho"))
+    return aplicar(c.get("dispositivos"), c.get("modo", "Static"), c.get("cor", "FFFFFF"), c.get("brilho"),
+                   c.get("leds_argb"))
 
 
 if __name__ == "__main__":

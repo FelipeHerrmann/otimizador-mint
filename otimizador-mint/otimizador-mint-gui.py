@@ -5082,6 +5082,19 @@ class Janela(Gtk.ApplicationWindow):
             self.rgb_brilho.connect("format-value", lambda _s, x: f"{x:.0f} %")
             controles.pack_start(self.rgb_brilho, False, False, 0)
             self.rgb_caixa.pack_start(controles, False, False, 0)
+            argb = [n for d in ds for n in rgb.zonas_argb(d).values()]
+            self.rgb_leds = None
+            if argb:
+                linha = Gtk.Box(spacing=10)
+                linha.pack_start(rotulo("LEDs em cada conector de ventoinhas e fitas RGB (D_LED/ARGB)", "linha-sub"),
+                                 False, False, 0)
+                self.rgb_leds = Gtk.SpinButton.new_with_range(1, 1024, 1)
+                self.rgb_leds.set_value(float(cfg.get("leds_argb") or max(argb) or rgb.LEDS_PADRAO))
+                self.rgb_leds.set_tooltip_text("Some os LEDs de tudo o que está encadeado no conector (cada "
+                                               "ventoinha costuma ter de 8 a 18). Se o fim da fileira não acender, "
+                                               "aumente. Número maior que o real não faz mal.")
+                linha.pack_start(self.rgb_leds, False, False, 0)
+                self.rgb_caixa.pack_start(linha, False, False, 0)
             self._rgb_modos(cfg.get("modo"))
             botoes = Gtk.Box(spacing=8)
             b = classe(Gtk.Button(label="Aplicar no RGB"), "botao-principal")
@@ -5156,15 +5169,16 @@ class Janela(Gtk.ApplicationWindow):
         modo = self.rgb_modo.get_active_id() or "Static"
         brilho = round(self.rgb_brilho.get_value())
         todos = len(escolhidos) == len(self.rgb_ds)
+        leds = round(self.rgb_leds.get_value()) if getattr(self, "rgb_leds", None) else None
         cfg = {"dispositivos": None if todos else escolhidos, "modo": modo, "cor": cor, "brilho": brilho,
-               "desligado": desligar}
+               "desligado": desligar, "leds_argb": leds}
         if SIMULAR:
             self.rgb_msg.set_text("Simulação: o RGB não foi mudado")
             return
         self.rgb_msg.set_text("Aplicando…")
 
         def trabalho():
-            ok, msg = rgb.desligar(escolhidos) if desligar else rgb.aplicar(escolhidos, modo, cor, brilho)
+            ok, msg = rgb.desligar(escolhidos) if desligar else rgb.aplicar(escolhidos, modo, cor, brilho, leds)
             if ok:
                 rgb.salvar_config(cfg)
             GLib.idle_add(self.rgb_msg.set_text, ("Luzes desligadas" if desligar else "Aplicado")

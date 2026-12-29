@@ -1,5 +1,9 @@
 # Novidades do Otimizador Mint
 
+## 1.23
+- RGB: as ventoinhas e fitas ligadas nos conectores endereçáveis da placa-mãe (D_LED/ARGB de 5 V) acendem. O OpenRGB começa esses conectores com 0 LED, e eles ficavam apagados; agora o app dá um tamanho a eles ao aplicar a cor (60 LEDs, ou o que você escolher no campo novo da página)
+- Testado nas ventoinhas RGB ligadas no D_LED1 e no D_LED2 da Gigabyte B550M DS3H AC
+
 ## 1.22
 - O OpenRGB agora fica embutido no Otimizador: o app baixa a versão oficial (1.1, do Codeberg do projeto) para dentro da pasta dele e confere o arquivo pelo sha256. Não instala Flatpak, não aparece no menu e não abre janela
 - Enquanto a página Ventoinhas e RGB está aberta, o OpenRGB roda escondido como servidor e cada mudança de cor ou efeito leva uns 0,2 segundo; ele fecha junto com o app

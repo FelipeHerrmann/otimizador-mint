@@ -101,8 +101,10 @@ Página **Ferramentas → Ventoinhas e RGB**:
   `/etc/udev/rules.d/60-otimizador-openrgb.rules`: as regras oficiais só de USB e HID, sem SMBus, sem acesso ao Super I/O
   (`/dev/port`) e sem os `chmod` de notebooks ASUS. O OpenRGB não aparece no menu; com a página aberta ele roda
   escondido como servidor (porta 6742, só no próprio PC) e fecha junto com o app. A página lista o que tem RGB, e você
-  escolhe efeito, cor e brilho ou desliga as luzes. A escolha fica em `~/.config/otimizador-mint/rgb.json` e é aplicada
-  de novo em cada login.
+  escolhe efeito, cor e brilho ou desliga as luzes. Ventoinhas e fitas nos conectores endereçáveis (D_LED/ARGB de 5 V)
+  precisam saber quantos LEDs têm: o app usa 60 por conector ou o número do campo "LEDs em cada conector" (some os
+  LEDs de tudo o que está encadeado; número maior que o real não faz mal). A escolha fica em
+  `~/.config/otimizador-mint/rgb.json` e é aplicada de novo em cada login.
 - **RGB de memória e de placa de vídeo:** passa pelo SMBus. "Procurar RGB de memória e placa de vídeo" carrega o
   `i2c-dev` e libera o acesso (`61-otimizador-openrgb-smbus.rules`); a varredura do OpenRGB nesse barramento já fez,
   em casos raros, controladores de RGB pararem de responder, então só ligue se tem RGB nesses aparelhos.
