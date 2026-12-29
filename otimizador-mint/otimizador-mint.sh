@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.31"
+VERSAO="1.32"
 APP="Control Center FH"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -1544,7 +1544,7 @@ registrar_item() {   # registrar_item ITEM
         dnsusar) chave=dns; [ "$detalhe" = roteador ] && apagar=dns ;;
         memoria|zram|earlyoom) detalhe=$PERFIL ;;       # lembra com qual perfil foi aplicado
         eth) chave="eth:${detalhe%%:*}"; detalhe=${detalhe#*:} ;;
-        initramfsoff|bootlimpooff|manutencaooff|hwpboostoff|mglruoff|memfluidaoff|ksmoff|preemptoff|videogpuoff|nvmeapstoff|zramoff|zswapoff|guardiaooff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|animacoesoff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|harpyramoff|redeplusoff|cpufixooff|gamemodeoff|shadercacheoff|ntsyncoff|jogosgpuoff|ventoinhasoff|it87off|openrgboff|openrgbsmbusoff)
+        initramfsoff|bootlimpooff|manutencaooff|hwpboostoff|mglruoff|memfluidaoff|ksmoff|preemptoff|videogpuoff|nvmeapstoff|zramoff|zswapoff|guardiaooff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|animacoesoff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|harpyramoff|redeplusoff|cpufixooff|gamemodeoff|shadercacheoff|ntsyncoff|jogosgpuoff|ventoinhasoff|it87off|openrgboff|openrgbsmbusoff|rgbenergiaoff)
             apagar=${chave%off} ;;
     esac
     {
@@ -2001,6 +2001,96 @@ otim_it87off() {
     root rm -rf "$IT87_SRC"
 }
 
+RGB_SIS_DIR="/usr/local/lib/otimizador-mint-rgb"
+RGB_SIS_SERV="otimizador-mint-rgb"
+RGB_SIS_UNIT="/etc/systemd/system/$RGB_SIS_SERV.service"
+RGB_SONO="/usr/lib/systemd/system-sleep/otimizador-mint-rgb"
+
+otim_rgbenergia() {
+    titulo "RGB: apagar as luzes ao desligar e suspender, e acender ao ligar"
+    log "  A placa-mãe continua mandando energia para a controladora RGB com o PC desligado, então as luzes"
+    log "  ficavam acesas. Um serviço do sistema apaga ao desligar, reiniciar ou suspender e acende de novo"
+    log "  com a sua escolha logo no boot (antes do login) e ao voltar da suspensão."
+    local aqui; aqui=$(dirname "$(readlink -f "$0")")
+    [ -f "$aqui/rgb.py" ] || { falhou "não achei o rgb.py ao lado do script"; return 1; }
+    [ -x "$OPENRGB_DIR/OpenRGB.AppImage" ] || { falhou "ative o RGB primeiro (página Ventoinhas e RGB)"; return 1; }
+    if [ "$SIMULAR" -eq 1 ]; then
+        log "  [simulação] copiaria o OpenRGB e o rgb.py para $RGB_SIS_DIR (do root) e criaria $RGB_SIS_UNIT e $RGB_SONO"
+        return 0
+    fi
+    echo "$OPENRGB_SHA  $OPENRGB_DIR/OpenRGB.AppImage" | sha256sum -c --status \
+        || { falhou "o OpenRGB da pasta do app não confere com o oficial: ative o RGB de novo"; return 1; }
+    # o serviço roda como root: usa uma cópia do root (o usuário não pode trocar o que o root executa).
+    # Extraído, para não depender do FUSE durante o desligamento.
+    root install -d -m 755 -o root -g root "$RGB_SIS_DIR" "$RGB_SIS_DIR/config"
+    root install -m 644 -o root -g root "$aqui/rgb.py" "$RGB_SIS_DIR/rgb.py"
+    # só extrai de novo quando a versão muda (a marca guarda o sha256 do AppImage extraído)
+    if [ "$(cat "$RGB_SIS_DIR/versao" 2>/dev/null)" != "$OPENRGB_SHA" ] || [ ! -x "$RGB_SIS_DIR/squashfs-root/AppRun" ]; then
+        root rm -rf "$RGB_SIS_DIR/squashfs-root" "$RGB_SIS_DIR/OpenRGB.AppImage"
+        root install -m 755 -o root -g root "$OPENRGB_DIR/OpenRGB.AppImage" "$RGB_SIS_DIR/OpenRGB.AppImage"
+        root sh -c "cd '$RGB_SIS_DIR' && ./OpenRGB.AppImage --appimage-extract >/dev/null" \
+            || { falhou "extrair o OpenRGB"; return 1; }
+        root rm -f "$RGB_SIS_DIR/OpenRGB.AppImage"           # o serviço usa só a versão extraída
+        root chown -R root:root "$RGB_SIS_DIR/squashfs-root"
+        root chmod -R go-w "$RGB_SIS_DIR/squashfs-root"
+        grava_root "$RGB_SIS_DIR/versao" <<<"$OPENRGB_SHA"
+    fi
+    # o tamanho dos conectores ARGB que você configurou vale também para o serviço
+    [ -f "$OPENRGB_DIR/config/Configuration.json" ] && \
+        root install -m 644 -o root -g root "$OPENRGB_DIR/config/Configuration.json" "$RGB_SIS_DIR/config/Configuration.json"
+    grava_root "$RGB_SIS_UNIT" <<EOF
+# Gerado pelo $APP: apaga o RGB ao desligar/reiniciar e acende com a sua escolha ao ligar
+[Unit]
+Description=Control Center FH: luzes RGB apagam ao desligar e acendem ao ligar
+After=systemd-udevd.service systemd-udev-trigger.service local-fs.target
+Wants=systemd-udev-trigger.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=HOME=/root QT_QPA_PLATFORM=offscreen CCFH_RGB_PASTA=$RGB_SIS_DIR CCFH_RGB_ESCOLHA=$HOME/.config/otimizador-mint/rgb.json
+ExecStartPre=/bin/sleep 2
+ExecStart=/usr/bin/python3 -I $RGB_SIS_DIR/rgb.py --reaplicar
+ExecStop=/usr/bin/python3 -I $RGB_SIS_DIR/rgb.py --apagar
+TimeoutSec=60
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    grava_root "$RGB_SONO" <<EOF
+#!/bin/sh
+# Gerado pelo $APP: apaga o RGB ao suspender ou hibernar e acende ao voltar
+export HOME=/root QT_QPA_PLATFORM=offscreen CCFH_RGB_PASTA=$RGB_SIS_DIR CCFH_RGB_ESCOLHA=$HOME/.config/otimizador-mint/rgb.json
+case "\$1" in
+    pre)  timeout 30 /usr/bin/python3 -I $RGB_SIS_DIR/rgb.py --apagar ;;
+    post) sleep 2; timeout 30 /usr/bin/python3 -I $RGB_SIS_DIR/rgb.py --reaplicar ;;
+esac
+exit 0
+EOF
+    root chmod 755 "$RGB_SONO"
+    root systemctl daemon-reload
+    root systemctl enable "$RGB_SIS_SERV.service"
+    root systemctl start "$RGB_SIS_SERV.service"
+    if systemctl is-active -q "$RGB_SIS_SERV.service"; then
+        log "  Conferido: o serviço está ligado. As luzes apagam ao desligar e acendem no próximo boot."
+    else
+        falhou "o serviço do RGB não ficou ligado (veja: journalctl -u $RGB_SIS_SERV)"; return 1
+    fi
+}
+otim_rgbenergiaoff() {
+    [ -f "$RGB_SIS_UNIT" ] || [ -f "$RGB_SONO" ] || [ -d "$RGB_SIS_DIR" ] || return 0
+    titulo "RGB: as luzes voltam a ficar como estão ao desligar"
+    root systemctl disable --now "$RGB_SIS_SERV.service"       # parar apaga as luzes agora...
+    root rm -f "$RGB_SIS_UNIT" "$RGB_SONO"
+    root systemctl daemon-reload
+    root systemctl reset-failed "$RGB_SIS_SERV.service" 2>/dev/null
+    root rm -rf "$RGB_SIS_DIR"
+    # ...então acende de novo com a sua escolha (como usuário, que tem acesso ao USB enquanto está logado)
+    [ "$SIMULAR" -eq 0 ] && [ -f "$(dirname "$(readlink -f "$0")")/rgb.py" ] && \
+        python3 -I "$(dirname "$(readlink -f "$0")")/rgb.py" --reaplicar >/dev/null 2>&1
+    return 0
+}
+
 otim_openrgb() {
     titulo "RGB: OpenRGB $OPENRGB_VER embutido no Control Center FH (acesso só pelo USB)"
     log "  O OpenRGB é software livre (GPL-2.0, https://codeberg.org/OpenRGB/OpenRGB). O app baixa a versão oficial"
@@ -2039,6 +2129,7 @@ otim_openrgb() {
 otim_openrgboff() {
     [ -d "$OPENRGB_DIR" ] || [ -f "$OPENRGB_UDEV" ] || [ -f "$OPENRGB_SMBUS" ] || return 0
     titulo "OpenRGB: removido do Control Center FH (o RGB fica como está até o PC ficar sem energia)"
+    otim_rgbenergiaoff
     if [ "$SIMULAR" -eq 1 ]; then
         log "  [simulação] fecharia o OpenRGB escondido e apagaria $OPENRGB_DIR e a escolha de RGB salva"
     else
@@ -2947,6 +3038,7 @@ reverter() {
     ram_apps_off
     otim_harpyramoff
     otim_ventoinhasoff
+    otim_rgbenergiaoff
     rede_pacotes_off
     rede_eth_reverter
     root rm -f "$DISPATCHER"
@@ -3167,6 +3259,8 @@ executar() {
             it87manter) otim_it87manter ;;
             openrgb) otim_openrgb ;;
             openrgboff) otim_openrgboff ;;
+            rgbenergia) otim_rgbenergia ;;
+            rgbenergiaoff) otim_rgbenergiaoff ;;
             openrgbsmbus) otim_openrgbsmbus ;;
             openrgbsmbusoff) otim_openrgbsmbusoff ;;
             redeoff) otim_redeoff ;;

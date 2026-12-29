@@ -735,6 +735,8 @@ NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinst
               "it87manter": "Driver da placa-mãe carregando em todo boot",
               "openrgb": "Ativando o RGB (OpenRGB embutido, só USB)", "openrgboff": "Removendo o OpenRGB",
               "openrgbsmbus": "RGB: procurando também no SMBus", "openrgbsmbusoff": "RGB: só pelo USB",
+              "rgbenergia": "RGB: apagar ao desligar e acender ao ligar",
+              "rgbenergiaoff": "RGB: luzes como estão ao desligar",
               "redeplus": "Ajustes de pacotes TCP", "redeplusoff": "Pacotes TCP de volta ao padrão",
               "redeoff": "BBR desligado", "cpufixooff": "Processador: modo fixo desligado", "servicos": "Aplicando mudanças nos serviços",
               "psd": "Levando o perfil do navegador para a RAM", "psdoff": "Devolvendo o perfil para o disco",
@@ -1065,7 +1067,7 @@ def nova_lista():
 
 def _estado_rgb():
     import rgb
-    return bool(rgb.programa()), rgb.usb_liberado(), rgb.smbus_ligado()
+    return bool(rgb.programa()), rgb.usb_liberado(), rgb.smbus_ligado(), rgb.energia_ligada()
 
 
 def ventoinhas_mod():
@@ -5111,6 +5113,27 @@ class Janela(Gtk.ApplicationWindow):
                     "dialog-warning-symbolic", "Não deu para montar os controles do RGB",
                     f"{type(e).__name__}: {e}. O OpenRGB está funcionando; clique em \"Procurar de novo\". "
                     "Se continuar, apague ~/.config/otimizador-mint/rgb.json (a escolha salva)."), False, False, 0)
+        if ds:
+            linha = classe(Gtk.Box(spacing=12), "metrica")
+            img = classe(Gtk.Image.new_from_icon_name("system-shutdown-symbolic", Gtk.IconSize.LARGE_TOOLBAR),
+                         "icone-redondo")
+            img.set_valign(Gtk.Align.CENTER)
+            linha.pack_start(img, False, False, 0)
+            t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            t.pack_start(rotulo("Apagar as luzes ao desligar e suspender", "linha-titulo"), False, False, 0)
+            t.pack_start(rotulo("A placa-mãe continua alimentando o RGB com o PC desligado. Com isto ligado, as luzes "
+                                "apagam ao desligar, reiniciar ou suspender e acendem com a sua escolha logo no boot "
+                                "e ao voltar da suspensão.", "linha-sub", wrap=True, chars=70), False, False, 0)
+            linha.pack_start(t, True, True, 0)
+            sw = Gtk.Switch(active=rgb.energia_ligada())
+            sw.set_valign(Gtk.Align.CENTER)
+
+            def trocou(chave, _p):
+                if chave.get_active() != rgb.energia_ligada():
+                    self.iniciar(["rgbenergia" if chave.get_active() else "rgbenergiaoff"])
+            sw.connect("notify::active", trocou)
+            linha.pack_end(sw, False, False, 0)
+            self.rgb_caixa.pack_start(linha, False, False, 0)
         rodape = Gtk.Box(spacing=8)
         b = Gtk.Button(label="Procurar de novo")
         b.connect("clicked", lambda *_: self._rgb_ler())

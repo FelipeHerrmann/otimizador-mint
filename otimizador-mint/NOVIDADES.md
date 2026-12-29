@@ -1,5 +1,9 @@
 # Novidades do Control Center FH
 
+## 1.32
+- RGB: novo interruptor "Apagar as luzes ao desligar e suspender". A placa-mãe continua alimentando a controladora RGB com o PC desligado, então as luzes das ventoinhas ficavam acesas. Agora elas apagam ao desligar, reiniciar ou suspender e acendem com a sua escolha logo no boot (antes do login) e ao voltar da suspensão
+- Quem faz isso é um serviço do sistema com uma cópia própria do OpenRGB (extraída, 97 MB), conferida pelo sha256; remover o OpenRGB, desfazer tudo ou desinstalar tira o serviço junto
+
 ## 1.31
 - Corrigido: a parte do RGB sumia da página Ventoinhas e RGB depois de escolher um efeito sem velocidade (como Cor fixa) e abrir o app de novo. A escolha salva fica como estava
 - Se algum outro erro acontecer ao montar os controles do RGB, a página mostra uma mensagem em vez de a seção sumir

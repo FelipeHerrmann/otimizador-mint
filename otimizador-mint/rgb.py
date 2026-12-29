@@ -21,12 +21,13 @@ import sys
 import time
 
 CASA = os.path.expanduser("~")
-PASTA = os.path.join(CASA, ".local/share/otimizador-mint/openrgb")
+# o serviço do sistema (apagar ao desligar, acender ao ligar) usa uma cópia do root em outra pasta
+PASTA = os.environ.get("CCFH_RGB_PASTA") or os.path.join(CASA, ".local/share/otimizador-mint/openrgb")
 APPIMAGE = os.path.join(PASTA, "OpenRGB.AppImage")
 EXTRAIDO = os.path.join(PASTA, "squashfs-root/AppRun")
 CONFIG_OPENRGB = os.path.join(PASTA, "config")
 PID = os.path.join(PASTA, "servidor.pid")
-CONFIG = os.path.join(CASA, ".config/otimizador-mint/rgb.json")
+CONFIG = os.environ.get("CCFH_RGB_ESCOLHA") or os.path.join(CASA, ".config/otimizador-mint/rgb.json")
 PORTA = 6742
 SMBUS_REGRA = "/etc/udev/rules.d/61-otimizador-openrgb-smbus.rules"
 USB_REGRA = "/etc/udev/rules.d/60-otimizador-openrgb.rules"
@@ -404,6 +405,11 @@ def smbus_ligado():
     return os.path.exists(SMBUS_REGRA)
 
 
+def energia_ligada():
+    """O serviço que apaga as luzes ao desligar/suspender e acende ao ligar está instalado."""
+    return os.path.exists("/etc/systemd/system/otimizador-mint-rgb.service")
+
+
 def usb_liberado():
     return os.path.exists(USB_REGRA)
 
@@ -438,10 +444,22 @@ def reaplicar():
                    c.get("leds_argb"), c.get("velocidade"), zonas)
 
 
+def apagar_tudo():
+    """Para o desligar e o suspender: apaga as luzes de todos os aparelhos (a escolha salva não muda)."""
+    if not programa():
+        return None
+    return desligar(None)
+
+
 if __name__ == "__main__":
     if "--reaplicar" in sys.argv:
-        print(reaplicar())
-        sys.exit(0)
+        r = reaplicar()
+        print("acender:", r)
+        sys.exit(0 if r is None or r[0] else 1)
+    if "--apagar" in sys.argv:
+        r = apagar_tudo()
+        print("apagar:", r)
+        sys.exit(0 if r is None or r[0] else 1)
     print("OpenRGB:", programa(), "(embutido)" if embutido() else "")
     print("servidor:", servidor_ativo())
     for d in dispositivos() or []:
