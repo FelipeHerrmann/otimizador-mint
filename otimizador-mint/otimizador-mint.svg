@@ -1,52 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <!-- Control Center FH: painel escuro, anel de medidor com as cores do RGB e o monograma FH -->
-  <defs>
-    <linearGradient id="fundo" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#26324a"/>
-      <stop offset="1" stop-color="#0d1322"/>
-    </linearGradient>
-    <linearGradient id="anel" x1="0" y1="1" x2="1" y2="0">
-      <stop offset="0" stop-color="#5bd13c"/>
-      <stop offset="0.5" stop-color="#22c8f0"/>
-      <stop offset="1" stop-color="#a855f7"/>
-    </linearGradient>
-    <radialGradient id="brilho" cx="0.5" cy="0.42" r="0.55">
-      <stop offset="0" stop-color="#22c8f0" stop-opacity="0.22"/>
-      <stop offset="1" stop-color="#22c8f0" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-
-  <!-- base: quadrado arredondado no padrão Mint-Y -->
-  <rect x="18" y="18" width="220" height="220" rx="52" fill="url(#fundo)"/>
-  <rect x="18" y="18" width="220" height="220" rx="52" fill="url(#brilho)"/>
-  <rect x="18.75" y="18.75" width="218.5" height="218.5" rx="51.25" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1.5"/>
-
+  <!-- Control Center FH: grafite, um medidor fino com o azul de destaque e o monograma FH. Sem gradientes. -->
+  <rect x="18" y="18" width="220" height="220" rx="50" fill="#17181b"/>
+  <rect x="18.75" y="18.75" width="218.5" height="218.5" rx="49.25" fill="none" stroke="#ffffff" stroke-opacity="0.10"
+        stroke-width="1.5"/>
   <!-- trilho do medidor (270 graus, aberto embaixo) -->
-  <path d="M 75.3 180.7 A 74.5 74.5 0 1 1 180.7 180.7" fill="none" stroke="#ffffff" stroke-opacity="0.10"
-        stroke-width="15" stroke-linecap="round"/>
-  <!-- parte acesa do medidor, com as cores do RGB -->
-  <path d="M 75.3 180.7 A 74.5 74.5 0 1 1 196.6 97.6" fill="none" stroke="url(#anel)"
-        stroke-width="15" stroke-linecap="round"/>
-  <!-- ponta do medidor -->
-  <circle cx="196.6" cy="97.6" r="11" fill="#ffffff"/>
-  <circle cx="196.6" cy="97.6" r="5" fill="#a855f7"/>
-
-  <!-- monograma FH (formas geométricas, nítido em qualquer tamanho) -->
-  <g fill="#ffffff">
-    <!-- F -->
-    <rect x="78" y="96" width="15" height="66" rx="3"/>
-    <rect x="78" y="96" width="42" height="14" rx="3"/>
-    <rect x="78" y="122" width="34" height="13" rx="3"/>
-    <!-- H -->
-    <rect x="130" y="96" width="15" height="66" rx="3"/>
-    <rect x="163" y="96" width="15" height="66" rx="3"/>
-    <rect x="130" y="122" width="48" height="13" rx="3"/>
+  <path d="M 75.3 180.7 A 74.5 74.5 0 1 1 180.7 180.7" fill="none" stroke="#ffffff" stroke-opacity="0.09"
+        stroke-width="11" stroke-linecap="round"/>
+  <!-- parte acesa: dois terços -->
+  <path d="M 75.3 180.7 A 74.5 74.5 0 1 1 196.6 97.6" fill="none" stroke="#5b8def"
+        stroke-width="11" stroke-linecap="round"/>
+  <circle cx="196.6" cy="97.6" r="8.5" fill="#f4f4f6"/>
+  <!-- monograma FH -->
+  <g fill="#f4f4f6">
+    <rect x="80" y="98" width="13" height="62" rx="2.5"/>
+    <rect x="80" y="98" width="38" height="12.5" rx="2.5"/>
+    <rect x="80" y="122.5" width="31" height="11.5" rx="2.5"/>
+    <rect x="131" y="98" width="13" height="62" rx="2.5"/>
+    <rect x="162" y="98" width="13" height="62" rx="2.5"/>
+    <rect x="131" y="122.5" width="44" height="11.5" rx="2.5"/>
   </g>
-
-  <!-- três controles deslizantes embaixo: o "centro de controle" -->
-  <g stroke-linecap="round">
-    <line x1="104" y1="196" x2="152" y2="196" stroke="#ffffff" stroke-opacity="0.18" stroke-width="6"/>
-    <line x1="104" y1="196" x2="138" y2="196" stroke="url(#anel)" stroke-width="6"/>
-  </g>
-  <circle cx="138" cy="196" r="7" fill="#ffffff"/>
 </svg>

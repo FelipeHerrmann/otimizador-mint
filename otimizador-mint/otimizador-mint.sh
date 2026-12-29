@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.45"
+VERSAO="1.46"
 APP="Control Center FH"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0

@@ -1,5 +1,10 @@
 # Novidades do Control Center FH
 
+## 1.46
+- **Visual novo, mais sóbrio:** fundo grafite, cartões um tom acima com bordas finas, uma cor de destaque só (azul) e nenhum gradiente. Verde, âmbar e vermelho aparecem só para o estado das peças. Vale para o app, o monitor de jogo, a bandeja, o ícone e o site
+- **Ícone novo:** grafite, com o medidor fino em azul e o monograma FH
+- As barras de uso ficam em azul e só passam para âmbar acima de 75 %; etiquetas informativas não aparecem mais em vermelho
+
 ## 1.45
 - **Monitor de jogo**: tela cheia no segundo monitor, sempre escura, com o uso e a temperatura do processador e da placa de vídeo, a memória, a rede, o disco e cada ventoinha ao vivo, mais os gráficos dos últimos 2 minutos. A **curva de cada ventoinha** se edita ali mesmo e vale assim que você solta o ponto; os perfis prontos ficam a um clique
 - Abre pela página Jogos, pelo menu da bandeja ou pelo menu de aplicativos ("Monitor de jogo"). Opção para ele **abrir sozinho** quando um jogo começa. Esc fecha, F11 alterna tela cheia e janela, e "Outro monitor" troca de tela

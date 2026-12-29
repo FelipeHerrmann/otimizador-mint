@@ -129,8 +129,8 @@ def icone_png(temp, nivel):
     if not os.path.exists(arq):
         sf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 64, 64)
         cr = cairo.Context(sf)
-        cor = {"ok": (0.13, 0.78, 0.94), "quente": (0.98, 0.62, 0.2), "critico": (0.95, 0.3, 0.35)}[nivel]
-        cr.set_source_rgba(0.06, 0.09, 0.18, 0.95)
+        cor = {"ok": (0.357, 0.553, 0.937), "quente": (0.824, 0.6, 0.133), "critico": (0.973, 0.318, 0.286)}[nivel]
+        cr.set_source_rgba(0.086, 0.09, 0.102, 0.96)
         cr.arc(32, 32, 31, 0, 6.3)
         cr.fill()
         cr.set_source_rgb(*cor)

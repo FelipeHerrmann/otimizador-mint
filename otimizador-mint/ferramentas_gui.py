@@ -19,7 +19,7 @@ import ferramentas as fe   # noqa: E402
 
 g = None        # o módulo da janela principal
 
-CORES = [(0.13, 0.83, 0.93), (0.66, 0.33, 0.97), (0.98, 0.62, 0.2), (0.3, 0.85, 0.45), (0.95, 0.35, 0.45)]
+CORES = [(0.357, 0.553, 0.937), (0.78, 0.80, 0.84), (0.55, 0.58, 0.64), (0.247, 0.725, 0.314), (0.824, 0.6, 0.133)]
 CIANO = CORES[0]
 
 
@@ -627,9 +627,9 @@ class FerramentasMixin:
             for i, n in enumerate(nomes):
                 series.append((n, CORES[1 + i % 4], [(t, gp[n]) for t, _v, gp, _b in dados if n in gp]))
             l = fe.leitura()
-            lims = [(90.0, (0.95, 0.35, 0.45), "processador: 90 °C (freia perto daqui)")]
+            lims = [(90.0, (0.973, 0.318, 0.286), "processador: 90 °C (freia perto daqui)")]
             for n, _t, lim in l["gpus"][:1]:
-                lims.append((lim, (0.98, 0.62, 0.2), f"{n}: limite {lim:.0f} °C"))
+                lims.append((lim, (0.824, 0.6, 0.133), f"{n}: limite {lim:.0f} °C"))
             graf.definir(series, lims, horas)
             for w in legenda.get_children():
                 legenda.remove(w)

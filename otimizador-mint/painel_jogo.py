@@ -33,27 +33,27 @@ import saude_componentes as sc  # noqa: E402
 import ventoinhas as vt  # noqa: E402
 
 HIST = 120                       # segundos nos gráficos
-CIANO, ROXO, LARANJA, VERDE, VERMELHO = (0.13, 0.83, 0.93), (0.66, 0.33, 0.97), (0.98, 0.62, 0.2), \
-    (0.3, 0.85, 0.45), (0.95, 0.35, 0.45)
-FUNDO = (0.035, 0.05, 0.1)
+# o destaque (azul) e a segunda série dos gráficos (cinza claro)
+DESTAQUE, SEGUNDA, LARANJA, VERDE, VERMELHO = (0.357, 0.553, 0.937), (0.78, 0.80, 0.84), (0.824, 0.6, 0.133), (0.247, 0.725, 0.314), (0.973, 0.318, 0.286)
+FUNDO = (0.055, 0.059, 0.067)
 
 CSS = b"""
-window, .painel { background-color: #090d1a; color: #e6ecff; }
-.cartao { background-color: #111831; border: 1px solid #1d2850; border-radius: 18px; padding: 16px 18px; }
-.titulo { font-size: 11pt; font-weight: 700; color: #8fa3d9; letter-spacing: 1px; }
-.grande { font-size: 30pt; font-weight: 800; color: #ffffff; }
-.medio { font-size: 15pt; font-weight: 700; color: #ffffff; }
-.sub { font-size: 10.5pt; color: #94a3c8; }
-.cabecalho { font-size: 17pt; font-weight: 800; color: #ffffff; }
-.jogo { font-size: 13pt; font-weight: 700; color: #22d3ee; }
-.relogio { font-size: 17pt; font-weight: 700; color: #cbd5f5; }
-button { background-image: none; background-color: #17204a; color: #e6ecff; border: 1px solid #263372;
-         border-radius: 10px; padding: 6px 14px; font-weight: 600; text-shadow: none; box-shadow: none; }
-button:hover { background-color: #22307a; }
-button:checked, .ativo { background-image: linear-gradient(120deg, rgba(31,181,234,0.55), rgba(124,92,245,0.55));
-         border-color: #22d3ee; color: #ffffff; }
-.aviso { background-color: rgba(249,158,51,0.14); border: 1px solid rgba(249,158,51,0.5); border-radius: 12px;
-         padding: 10px 14px; color: #fcd9a8; }
+window, .painel { background-color: #0e0f11; color: #e6e6e9; }
+.cartao { background-color: #16171a; border: 1px solid #24262b; border-radius: 14px; padding: 16px 18px; }
+.titulo { font-size: 10pt; font-weight: 600; color: #8b8f98; letter-spacing: 1.4px; }
+.grande { font-size: 30pt; font-weight: 700; color: #f4f4f6; }
+.medio { font-size: 15pt; font-weight: 600; color: #f4f4f6; }
+.sub { font-size: 10.5pt; color: #8b8f98; }
+.cabecalho { font-size: 16pt; font-weight: 700; color: #f4f4f6; }
+.jogo { font-size: 12pt; font-weight: 600; color: #8fb0f5; }
+.relogio { font-size: 16pt; font-weight: 600; color: #c9ccd3; }
+button { background-image: none; background-color: #1c1d21; color: #e6e6e9; border: 1px solid #2b2d33;
+         border-radius: 8px; padding: 6px 14px; font-weight: 600; text-shadow: none; box-shadow: none; }
+button:hover { background-color: #24262b; }
+button:checked, .ativo { background-image: none; background-color: rgba(91,141,239,0.18);
+         border-color: rgba(91,141,239,0.6); color: #ffffff; }
+.aviso { background-color: rgba(210,153,34,0.10); border: 1px solid rgba(210,153,34,0.45); border-radius: 10px;
+         padding: 10px 14px; color: #e3b341; }
 """
 
 
@@ -63,8 +63,8 @@ def _v(x, casas=0):
 
 def cor_temp(t, lim=95):
     if t is None:
-        return CIANO
-    return VERMELHO if t >= lim - 5 else LARANJA if t >= lim - 20 else CIANO
+        return DESTAQUE
+    return VERMELHO if t >= lim - 5 else LARANJA if t >= lim - 20 else DESTAQUE
 
 
 # ================================================================ leituras
@@ -163,7 +163,7 @@ class Anel(Gtk.DrawingArea):
 
     def __init__(self, tamanho=150):
         super().__init__()
-        self.valor, self.cor, self.texto = 0.0, CIANO, ""
+        self.valor, self.cor, self.texto = 0.0, DESTAQUE, ""
         self.set_size_request(tamanho, tamanho)
         self.connect("draw", self._desenhar)
 
@@ -312,18 +312,18 @@ class Curva(Gtk.DrawingArea):
             cr.line_to(px, py)
         cr.line_to(xy[-1][0], y + h)
         cr.close_path()
-        cr.set_source_rgba(*CIANO, 0.14)
+        cr.set_source_rgba(*DESTAQUE, 0.14)
         cr.fill()
         cr.set_line_width(3)
         cr.move_to(*xy[0])
         for px, py in xy[1:]:
             cr.line_to(px, py)
-        cr.set_source_rgb(*CIANO)
+        cr.set_source_rgb(*DESTAQUE)
         cr.stroke()
         for t, p in pts:
             px, py = self._xy(t, p)
             cr.arc(px, py, 8, 0, 6.3)
-            cr.set_source_rgb(*ROXO)
+            cr.set_source_rgb(*SEGUNDA)
             cr.fill_preserve()
             cr.set_source_rgb(1, 1, 1)
             cr.set_line_width(2)
@@ -410,11 +410,11 @@ class Painel(Gtk.Window):
         raiz.pack_start(linha1, False, False, 0)
         linha2 = Gtk.Box(spacing=16, homogeneous=True)
         self.g_temp = Grafico(100, "°")
-        self.g_temp.series = [("Processador", CIANO, self.leitor.hist["cpu_t"]),
-                              ("Placa de vídeo", ROXO, self.leitor.hist["gpu_t"])]
+        self.g_temp.series = [("Processador", DESTAQUE, self.leitor.hist["cpu_t"]),
+                              ("Placa de vídeo", SEGUNDA, self.leitor.hist["gpu_t"])]
         self.g_uso = Grafico(100, "%")
-        self.g_uso.series = [("Processador", CIANO, self.leitor.hist["cpu_u"]),
-                             ("Placa de vídeo", ROXO, self.leitor.hist["gpu_u"])]
+        self.g_uso.series = [("Processador", DESTAQUE, self.leitor.hist["cpu_u"]),
+                             ("Placa de vídeo", SEGUNDA, self.leitor.hist["gpu_u"])]
         linha2.pack_start(self._cartao_grafico("TEMPERATURA", self.g_temp), True, True, 0)
         linha2.pack_start(self._cartao_grafico("USO", self.g_uso), True, True, 0)
         raiz.pack_start(linha2, False, False, 0)
@@ -617,7 +617,7 @@ class Painel(Gtk.Window):
             c["linhas"][0].set_text("sem placa de vídeo NVIDIA")
         # memória
         c = self.c_mem
-        c["anel"].definir(d["mem_pct"], LARANJA if d["mem_pct"] > 85 else ROXO, f"{d['mem_pct']:.0f}%")
+        c["anel"].definir(d["mem_pct"], LARANJA if d["mem_pct"] > 85 else SEGUNDA, f"{d['mem_pct']:.0f}%")
         c["grande"].set_text(f"{_v(d['mem'] / 2**30, 1)} GB")
         c["linhas"][0].set_text(f"de {_v(d['mem_total'] / 2**30, 1)} GB")
         c["linhas"][1].set_text("livre: " + f"{_v((d['mem_total'] - d['mem']) / 2**30, 1)} GB")
@@ -650,7 +650,7 @@ class Painel(Gtk.Window):
             cr.set_source_rgba(1, 1, 1, 0.07)
             cr.rectangle(x, 0, larg, a.height)
             cr.fill()
-            cr.set_source_rgb(*(LARANJA if v > 85 else CIANO))
+            cr.set_source_rgb(*(LARANJA if v > 85 else DESTAQUE))
             cr.rectangle(x, a.height * (1 - v / 100), larg, a.height * v / 100)
             cr.fill()
 
