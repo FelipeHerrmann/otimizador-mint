@@ -1,5 +1,10 @@
 # Novidades do Control Center FH
 
+## 1.38
+- Código revisado e limpo: funções e variáveis sem uso removidas, o pedido de senha num lugar só e linhas longas organizadas
+- Corrigido: o histórico de temperaturas pedia a senha de administrador sem precisar (em PCs onde o sudo pede senha); mudar o estilo do MangoHud já instalado também não pede mais
+- O site explica os cinco perfis de RAM na pergunta “Qual perfil escolher?”
+
 ## 1.37
 - Ferramentas novas na Saúde dos componentes:
   - **Histórico de temperaturas** do processador e da placa de vídeo (1 a 48 horas), com notificação quando esquenta demais (jogando, por exemplo)

@@ -105,7 +105,9 @@ def leitura():
 
 def _linha_csv(l):
     gp = ";".join(f"{n.replace(';', ' ').replace(',', ' ')}={v:.1f}" for n, v, _lim in l["gpus"])
-    return f"{l['t']},{'' if l['cpu'] is None else round(l['cpu'], 1)},{gp},{'' if l['bat_w'] is None else round(l['bat_w'], 2)}\n"
+    cpu = "" if l["cpu"] is None else round(l["cpu"], 1)
+    bat = "" if l["bat_w"] is None else round(l["bat_w"], 2)
+    return f"{l['t']},{cpu},{gp},{bat}\n"
 
 
 def historico(horas=6):
@@ -338,7 +340,8 @@ def bench_gpu(parar=lambda: False, avisar=lambda etapa: None):
     try:
         lst = subprocess.run(["vkmark", "--list-devices"], capture_output=True, text=True, timeout=20, env=env).stdout
         devs = [{"ven": m[0].lower(), "dev": m[1].lower(), "nome": m[2].strip(), "uuid": m[3]} for m in re.findall(
-            r"Vendor ID:\s*0x(\w+)\s*\n\s*Device ID:\s*0x(\w+)\s*\n\s*Device Name:\s*(.+)\n(?:.*\n)*?\s*Device UUID:\s*(\w+)",
+            r"Vendor ID:\s*0x(\w+)\s*\n\s*Device ID:\s*0x(\w+)\s*\n\s*Device Name:\s*(.+)\n"
+            r"(?:.*\n)*?\s*Device UUID:\s*(\w+)",
             lst)]
         devs = [d for d in devs if d["ven"] in ("10de", "1002", "8086")]          # sem o llvmpipe (processador)
         dedicadas = set()
@@ -405,16 +408,6 @@ def bench_salvar(res):
         json.dump(h[-50:], f, indent=1, ensure_ascii=False)
     os.replace(BENCH + ".tmp", BENCH)
     return h
-
-
-def bench_comparar(atual, anterior):
-    """{chave: % de diferença} entre dois resultados (positivo = mais rápido agora)."""
-    r = {}
-    for k in ("um", "todos", "ram", "gpu"):
-        a, b = atual.get(k), anterior.get(k)
-        if a and b:
-            r[k] = (a / b - 1) * 100
-    return r
 
 
 # ================================================================ controle de jogo (evdev, sem biblioteca)

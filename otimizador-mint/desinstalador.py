@@ -478,8 +478,8 @@ def achar_restos(sel, todos, pac, saindo):
         antigo = res.get(caminho)
         if antigo and (antigo["certo"] or not certo):
             return
-        res[caminho] = {"app": app["id"], "caminho": caminho, "tam": 0 if quem else tamanho(real), "do_pacote": bool(quem), "certo": certo, "root": sistema,
-                        "motivo": motivo}
+        res[caminho] = {"app": app["id"], "caminho": caminho, "tam": 0 if quem else tamanho(real),
+                        "do_pacote": bool(quem), "certo": certo, "root": sistema, "motivo": motivo}
 
     pastas = [(f"{CASA}/{b}", False) for b in BASES_CASA] + [(CASA, True)] + [(b, False) for b in BASES_SISTEMA]
     conteudo = []

@@ -119,9 +119,11 @@ RECURSOS = [
      "Detecta a placa de vídeo e ajusta para ela: GameMode, cache de shaders maior, ntsync para o Proton, MangoHud "
      "(FPS e frametime na tela) e, em notebook com duas placas, os jogos na dedicada."),
     ("broom", "Limpeza segura",
-     "APT, Flatpak, logs, temporários, lixeira e kernels antigos. Do cache, só sai o que não é usado há 30 dias ou mais."),
+     "APT, Flatpak, logs, temporários, lixeira e kernels antigos. Do cache, só sai o que não é usado há 30 dias ou "
+     "mais."),
     ("bolt", "Desempenho",
-     "zram ou zswap (memória comprimida), ajuste de memória virtual, earlyoom contra travamentos, preload e o agendador de disco certo para HD ou SSD."),
+     "zram ou zswap (memória comprimida), ajuste de memória virtual, earlyoom contra travamentos, preload e o "
+     "agendador de disco certo para HD ou SSD."),
     ("globe", "Navegador",
      "Perfil do Chrome/Firefox na RAM, menos gravações no disco e atalhos para economizar memória."),
     ("pulse", "Monitor ao vivo",
@@ -189,7 +191,8 @@ PERGUNTAS = [
      "Pode. Rode otimizador-mint-gui --simular: a janela mostra tudo o que faria, sem aplicar nada."),
     ("Por que pede senha?",
      "Limpar o APT, ajustar o kernel e controlar as ventoinhas exigem administrador. A senha é pedida uma vez "
-     "pela janela do próprio sistema, vale por 30 minutos e nunca é salva. Rode o programa como seu usuário, sem sudo."),
+     "pela janela do próprio sistema, vale por 30 minutos e nunca é salva. Rode o programa como seu usuário, sem "
+     "sudo."),
     ("Mexer nas ventoinhas é seguro?",
      "As travas não deixam a ventoinha abaixo do mínimo dela e põem tudo a 100 % se o processador chegar a 90 °C ou a "
      "placa de vídeo ficar perto do limite, em qualquer modo. Se a temperatura não puder ser lida ou o serviço parar, "
@@ -202,7 +205,8 @@ PERGUNTAS = [
      "O app começou como Otimizador Mint e cresceu: hoje cuida da saúde do PC, das ventoinhas, do RGB e dos jogos. "
      "Quem já tinha instalado não precisa fazer nada: tudo continua valendo."),
     ("Qual perfil escolher?",
-     "O app detecta a sua RAM e já marca o perfil recomendado: 4 GB para máquinas mais fracas e 8 GB ou mais para uso normal."),
+     "O app detecta a sua RAM e já marca o perfil recomendado: 2 e 4 GB para máquinas fracas, 8 GB para uso "
+     "normal e 16 ou 32 GB para quem tem RAM de sobra."),
 ]
 
 

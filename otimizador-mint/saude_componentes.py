@@ -38,10 +38,6 @@ def _existe(caminho):
     return os.path.exists(_r(caminho))
 
 
-def _isdir(caminho):
-    return os.path.isdir(_r(caminho))
-
-
 def _real(caminho):
     return os.path.realpath(_r(caminho))
 
@@ -293,7 +289,7 @@ def metricas_cpu():
         m.append(_metrica("Clock", "—", "o sistema não informa"))
     n, th = _topologia()
     l3 = _ler("/sys/devices/system/cpu/cpu0/cache/index3/size")
-    m.append(_metrica("Núcleos", f"{n} / {th}", f"núcleos / threads" + (f" · cache L3 {l3.replace('K', ' KB')}"
+    m.append(_metrica("Núcleos", f"{n} / {th}", "núcleos / threads" + (f" · cache L3 {l3.replace('K', ' KB')}"
                                                                            .replace("16384 KB", "16 MB")
                                                                            .replace("32768 KB", "32 MB")
                                                                            .replace("8192 KB", "8 MB")
@@ -469,7 +465,6 @@ def _nome_lspci(pci):
     texto, fab = _texto_pci(pci)
     p = ["", "", texto, fab] if texto else []
     if len(p) >= 3:
-        nome = re.sub(r"\s*\[(Radeon[^\]]*)\]", r" \1", p[2]).strip()
         m = re.search(r"\[([^\]]+)\]", p[2])
         return (m.group(1) if m and not p[2].startswith("Device") else p[2]).split(" / ")[0], p[3] if len(p) > 3 else ""
     return "", ""
@@ -619,7 +614,7 @@ def ler_gpus():
     nv = _nvidia()
     comps = []
     lista = placas()
-    for i, p in enumerate(lista):
+    for p in lista:
         c = {"id": f"gpu:{p['pci']}", "tipo": "gpu", "icone": "video-display-symbolic", "erros": [], "faixas": [],
              "placa": p}
         d = nv.get(p["pci"].lower()[-12:]) if p["fab"] == "NVIDIA" and p["drv"] == "nvidia" else None
@@ -806,8 +801,8 @@ def metricas_ram():
     mi = meminfo()
     tot, disp = mi.get("MemTotal", 0), mi.get("MemAvailable", 0)
     usada = tot - disp
-    m = [_metrica("Em uso", gb(usada), f"de {_virgula(tot / 1024 ** 3)} GB · {gb(disp)} livres", usada / tot if tot else None,
-                  ATENCAO if tot and disp / tot < 0.1 else OK)]
+    m = [_metrica("Em uso", gb(usada), f"de {_virgula(tot / 1024 ** 3)} GB · {gb(disp)} livres",
+                  usada / tot if tot else None, ATENCAO if tot and disp / tot < 0.1 else OK)]
     st, sf = mi.get("SwapTotal", 0), mi.get("SwapFree", 0)
     if st:
         m.append(_metrica("Swap (zram/disco)", gb(st - sf), f"de {gb(st)}", (st - sf) / st, OK))
@@ -821,7 +816,7 @@ def metricas_ram():
 
 
 def ler_ram():
-    mods, slots, maxcap, ecc = modulos_ram()
+    mods, slots, maxcap, _ecc = modulos_ram()
     mi = meminfo()
     c = {"id": "ram", "tipo": "ram", "icone": "media-flash-symbolic", "erros": [], "faixas": []}
     tipos = sorted({m["tipo"] for m in mods if m["tipo"] and m["tipo"] != "Unknown"})
@@ -1065,7 +1060,8 @@ def ler_placa():
     except ValueError:
         anos = None
     if anos is not None:
-        itens.append(_item("bios", "Idade do BIOS", f"{dmi('bios_version')} de {data_bios(data)[3:]}", INFO if anos >= 3 else OK,
+        itens.append(_item("bios", "Idade do BIOS", f"{dmi('bios_version')} de {data_bios(data)[3:]}",
+                           INFO if anos >= 3 else OK,
                            (f"O BIOS tem {_virgula(anos)} anos. " if anos >= 1 else "O BIOS é recente. ")
                            + "Atualizações do fabricante corrigem falhas de segurança, compatibilidade com memórias "
                              "e processadores e às vezes estabilidade. "
@@ -1232,7 +1228,7 @@ def _nome_do_aparelho(dev):
         return _nome_usb(base) if base else "Aparelho USB", "USB"
     m = re.search(r"([0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9])$", real)
     if m:
-        nome, fab = _texto_pci(m.group(1))
+        nome, _fab = _texto_pci(m.group(1))
         nome = re.sub(r"^.*\[([^\]]+)\].*$", r"\1", nome) if "[" in nome else nome
         f = _tabela_ids(PCI_IDS, _ler(real + "/vendor").replace("0x", ""))[0]
         f = re.sub(r",? ?(Inc|Corporation|Corp|Co\., Ltd|Ltd|Semiconductor Co\., Ltd|Technology Co\., Ltd)\.?$", "", f)
@@ -1542,7 +1538,7 @@ def ler_audio():
         itens.append(_item(f"mic:{e['Name']}", "Microfone: " + _nome_som(e), ("MUDO · " if e["Mute"] == "yes" else "") +
                            (f"volume {e['volume']} %" if e["volume"] is not None else ""), OK,
                            "Entrada de som: microfone do fone, da webcam ou da placa-mãe."))
-    for nome, pct, nivel_txt, estado in baterias_sem_fio():
+    for nome, pct, nivel_txt, _estado in baterias_sem_fio():
         if re.search(r"head|fone|buds|airpod|ear|audio|speaker", nome, re.I):
             itens.append(_item(f"bat:{nome}", f"Bateria: {nome}", f"{pct} %" if pct is not None else nivel_txt,
                                ATENCAO if pct is not None and pct <= 15 else OK, "Bateria do fone sem fio."))
@@ -1638,7 +1634,7 @@ def ler_entrada():
         titulo = d["nome"] if d["nome"].lower().startswith(papeis.lower()) else f"{papeis}: {d['nome']}"
         itens.append(_item(f"in:{d['nome']}", titulo, valor,
                            ATENCAO if bat and bat[1] is not None and bat[1] <= 15 else OK, expl))
-    for n, pct, nivel_txt, estado in baterias:
+    for n, pct, nivel_txt, _estado in baterias:
         if not any(_mesmo_aparelho(n, d["nome"]) for d in disp) and \
                 not re.search(r"head|fone|buds|airpod|ear|audio|speaker", n, re.I):
             itens.append(_item(f"bat:{n}", f"Bateria: {n}", f"{pct} %" if pct is not None else nivel_txt,

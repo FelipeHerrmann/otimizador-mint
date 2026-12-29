@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.37"
+VERSAO="1.38"
 APP="Control Center FH"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -1632,7 +1632,7 @@ registrar_item() {   # registrar_item ITEM
         dnsusar) chave=dns; [ "$detalhe" = roteador ] && apagar=dns ;;
         memoria|zram|earlyoom) detalhe=$PERFIL ;;       # lembra com qual perfil foi aplicado
         eth) chave="eth:${detalhe%%:*}"; detalhe=${detalhe#*:} ;;
-        initramfsoff|bootlimpooff|manutencaooff|hwpboostoff|mglruoff|memfluidaoff|ksmoff|preemptoff|videogpuoff|nvmeapstoff|zramoff|zswapoff|guardiaooff|earlyoomoff|preloadoff|tlpoff|memoriaoff|discooff|compositoroff|animacoesoff|gruboff|aptrapidooff|redeoff|psdoff|firefoxoff|wifioff|dnsoff|cpuoff|cpubatoff|lazytimeoff|desfragautooff|trimautooff|tmpramoff|cacheramoff|appsramoff|harpyramoff|redeplusoff|cpufixooff|gamemodeoff|shadercacheoff|ntsyncoff|jogosgpuoff|ventoinhasoff|it87off|openrgboff|openrgbsmbusoff|rgbenergiaoff|mangohudoff|temphistoff|ddcnvidiaoff)
+        *off)       # todo item terminado em off desfaz o item de mesmo nome sem o off
             apagar=${chave%off} ;;
     esac
     {
@@ -2472,7 +2472,7 @@ otim_gruboff() {
         root cp -a "$BACKUP_DIR/grub.orig" /etc/default/grub
         root update-grub
     else
-        titulo "GRUB: o otimizador não mudou o tempo do menu (nada a desfazer)"
+        titulo "GRUB: o app não mudou o tempo do menu (nada a desfazer)"
     fi
 }
 otim_aptrapidooff() {
@@ -2948,8 +2948,7 @@ DDC_I2C="/etc/modules-load.d/otimizador-i2c-dev.conf"
 otim_mangohud() {    # otim_mangohud [minimo|completo]
     local modo="${1:-completo}"
     titulo "MangoHud: FPS e frametime na tela dos jogos ($modo)"
-    apt_update
-    instalar mangohud
+    command -v mangohud >/dev/null || { apt_update; instalar mangohud; }
     local corpo
     if [ "$modo" = minimo ]; then
         corpo="fps
@@ -3228,7 +3227,7 @@ Lixeira:        $(tamanho "$HOME/.local/share/Trash")
 }
 
 reverter() {
-    [ "$SEM_MENU" -eq 1 ] || [ "$CONFIRMADO" -eq 1 ] || whiptail --title "Reverter" --yesno "Isso desfaz os ajustes do otimizador:\n\n- remove as configs de memória, journal e disco\n- restaura o GRUB original (se foi alterado)\n- religa o compositor\n- desliga zram, earlyoom, preload e TLP\n\nOs arquivos apagados na limpeza NÃO voltam.\n\nContinuar?" 18 70 || return
+    [ "$SEM_MENU" -eq 1 ] || [ "$CONFIRMADO" -eq 1 ] || whiptail --title "Reverter" --yesno "Isso desfaz os ajustes do $APP:\n\n- remove as configs de memória, journal e disco\n- restaura o GRUB original (se foi alterado)\n- religa o compositor\n- desliga zram, earlyoom, preload e TLP\n\nOs arquivos apagados na limpeza NÃO voltam.\n\nContinuar?" 18 70 || return
     titulo "Revertendo ajustes"
     root rm -f "$SYSCTL_FILE" "$SYSCTL_ANTIGO" "$UDEV_FILE" "$MODULO_FILE" "$REDE_FILE" "$REDE_MOD" "$APT_FILE" /etc/systemd/journald.conf.d/99-otimizador-mint.conf
     restaurar_sysctl_de_fora
@@ -3388,7 +3387,17 @@ executar() {
     antes=$(espaco_livre_mb)
     log "$APP $VERSAO - $(date) - perfil $PERFIL - simulação=$SIMULAR"
     local precisa_root=0 i
-    for i in $escolhas; do case "$i" in cache|lixeira|navegadores|compositor|compositoroff|animacoes|animacoesoff|psdoff|firefox|firefoxoff|videogpuoff|harpyram|harpyramoff|jogosgpu|jogosgpuoff) ;; videogpu) vainfo >/dev/null 2>&1 || precisa_root=1 ;; lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;; psd|psd=*) precisa_root=1 ;; appsram) command -v vmtouch >/dev/null || precisa_root=1 ;; appsramoff) ;; *) precisa_root=1 ;; esac; done
+    for i in $escolhas; do      # só pede a senha se algum item precisar de administrador
+        case "$i" in
+            cache|lixeira|navegadores|compositor|compositoroff|animacoes|animacoesoff|psdoff|firefox|firefoxoff) ;;
+            videogpuoff|harpyram|harpyramoff|jogosgpu|jogosgpuoff|temphist|temphistoff|mangohudoff|appsramoff) ;;
+            videogpu) vainfo >/dev/null 2>&1 || precisa_root=1 ;;
+            lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;;
+            appsram) command -v vmtouch >/dev/null || precisa_root=1 ;;
+            mangohud|mangohud=*) command -v mangohud >/dev/null || precisa_root=1 ;;
+            *) precisa_root=1 ;;
+        esac
+    done
     if [ "$SIMULAR" -eq 0 ] && [ "$precisa_root" -eq 1 ] && [ -z "${SUDO_VIVO:-}" ] && [ "$GUARDIAO" -eq 0 ]; then
         SUDO_VIVO=1
         pedir_senha || { echo "@@ERRO Senha não informada ou sem permissão de administrador."; exit 1; }

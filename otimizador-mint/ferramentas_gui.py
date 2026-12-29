@@ -40,12 +40,9 @@ def _rodar_script(itens, pronto, root=True, perfil="8gb"):
         if g.SIMULAR:
             GLib.idle_add(pronto, True, "Simulação: nada foi mudado")
             return
-        if root and subprocess.run(["sudo", "-n", "true"], stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL).returncode != 0:
-            if subprocess.run([g.SCRIPT, "--autorizar"], stdin=subprocess.DEVNULL,
-                              capture_output=True).returncode != 0:
-                GLib.idle_add(pronto, False, "senha não informada")
-                return
+        if root and not g.liberar_sudo():
+            GLib.idle_add(pronto, False, "senha não informada")
+            return
         r = subprocess.run([g.SCRIPT, "--perfil", perfil, "--executar", " ".join(itens)],
                            stdin=subprocess.DEVNULL, capture_output=True, text=True)
         texto = g.ANSI.sub("", r.stdout + r.stderr)

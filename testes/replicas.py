@@ -27,7 +27,9 @@ class Replica:
         os.makedirs(os.path.dirname(p), exist_ok=True)
         modo = "wb" if isinstance(conteudo, bytes) else "w"
         with open(p, modo) as f:
-            f.write(conteudo if isinstance(conteudo, bytes) else str(conteudo) + ("" if str(conteudo).endswith("\n") else "\n"))
+            if not isinstance(conteudo, bytes):
+                conteudo = str(conteudo) + ("" if str(conteudo).endswith("\n") else "\n")
+            f.write(conteudo)
 
     def pasta(self, caminho):
         os.makedirs(self.raiz + caminho, exist_ok=True)
@@ -157,8 +159,8 @@ def thinkpad(r):
     r.arqs("/sys/class/drm/card0", gt_cur_freq_mhz=350, gt_max_freq_mhz=1100)
     r.tela("card0", "eDP-1", "LGD", "LP140WF9-SPE2", 1920, 1080, 31, 17)
     r.bateria("BAT0", manufacturer="SMP", model_name="5B10W13930", technology="Li-poly", energy_full=39200000,
-              energy_full_design=50500000, energy_now=29790000, capacity=76, status="Discharging", cycle_count=412, power_now=7800000,
-              charge_control_end_threshold=80)
+              energy_full_design=50500000, energy_now=29790000, capacity=76, status="Discharging", cycle_count=412,
+              power_now=7800000, charge_control_end_threshold=80)
     r.arqs("/sys/class/power_supply/AC", type="Mains", online=0)
     bloco = disco_nvme(r, "nvme0", "nvme0n1", "/sys/devices/pci0000:00/0000:00:1d.0/0000:04:00.0",
                        "SAMSUNG MZVLB512HBJQ-000L7", "S4ENNF0N123456", "5M2QEXF7", 1000215216, 41850, 84850, 81850)
@@ -171,7 +173,7 @@ def thinkpad(r):
     r.rede("enp0s31f6", eth, estado="down", velocidade=-1)
     bt = r.usb("1-10", "8087", "0026", "AX201 Bluetooth")
     r.link("/sys/class/bluetooth/hci0/device", bt + "/1-10:1.0")
-    cam = r.usb("1-8", "04f2", "b6cb", "Integrated Camera", "Chicony Electronics Co.,Ltd.", "480")
+    r.usb("1-8", "04f2", "b6cb", "Integrated Camera", "Chicony Electronics Co.,Ltd.", "480")
     r.arq("/sys/class/video4linux/video0/name", "Integrated Camera: Integrated C")
     r.arq("/sys/class/video4linux/video1/name", "Integrated Camera: Integrated C")
     r.arq("/proc/bus/input/devices",

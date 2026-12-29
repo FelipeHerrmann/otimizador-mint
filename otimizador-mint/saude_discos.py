@@ -308,7 +308,8 @@ def _ler_nvme(d, props, caminho):
                            "o SSD está trocando as células ruins sem perder nada."))
     nomes_aviso = {"spare": "a reserva de blocos passou do mínimo", "temperature": "a temperatura está fora do limite",
                    "degraded": "a confiabilidade caiu por erros internos", "readonly": "o SSD entrou em modo só leitura",
-                   "volatile_mem": "falhou o backup da memória interna", "pmr_readonly": "a memória persistente ficou só leitura"}
+                   "volatile_mem": "falhou o backup da memória interna",
+                   "pmr_readonly": "a memória persistente ficou só leitura"}
     if d["avisos"]:
         itens.append(_item("aviso", "Aviso crítico do próprio SSD",
                            "; ".join(nomes_aviso.get(x, x) for x in d["avisos"]), CRITICO,
@@ -877,7 +878,7 @@ def comando_teste(caminho, iface, tipo):
 # ================================================================ teste de velocidade
 def pasta_de_teste(d):
     """Uma pasta gravável que fica de verdade neste disco, com 2 GB livres (a casa, se estiver nele).
-    Confere o dispositivo de cada pasta: ~/.cache e /tmp podem estar na RAM (tmpfs) com o otimizador."""
+    Confere o dispositivo de cada pasta: ~/.cache e /tmp podem estar na RAM (tmpfs) por causa do app."""
     for p in d.get("particoes", []):
         if not p["ponto"] or p["so_leitura"] or p["fs"] in ("vfat", "iso9660", "squashfs", "swap") \
                 or (p["livre"] or 0) < 2e9:

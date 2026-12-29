@@ -40,6 +40,13 @@ ferramentas_gui.g = _EsteModulo()
 
 
 # ================================================================ utilidades
+def liberar_sudo():
+    """True se o sudo já vale sem senha ou depois de pedir a senha pela janelinha (fica valendo 30 minutos)."""
+    if subprocess.run(["sudo", "-n", "true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+        return True
+    return subprocess.run([SCRIPT, "--autorizar"], stdin=subprocess.DEVNULL, capture_output=True).returncode == 0
+
+
 def sh(*args):
     try:
         return subprocess.run(args, capture_output=True, text=True, timeout=60).stdout
@@ -437,7 +444,6 @@ def historico():
         primeira = texto.split("\n", 1)[0]
         if "simulação=0" not in primeira:
             continue
-        passos = len(re.findall(r"^@@PROGRESSO|==> ", texto, re.M))
         falhas = texto.count("[falhou]")
         lib = re.search(r"Espaço liberado no disco: (-?\d+) MB", texto)
         quando = os.path.basename(arq)[11:24]      # AAAAMMDD-HHMM
@@ -728,9 +734,9 @@ ITENS = [
      "e o esmaecer das notificações. O tema, os ícones e o compositor ficam como estão. Não pede senha",
      lambda p, s: False, lambda s: s["xfce"] and bool(shutil.which("xfconf-query"))),
     ("compositor", "desempenho", "video-display-symbolic", "Desligar o compositor",
-     "Desliga quem desenha a tela com a GPU (e junto as sombras e transparências). Só vale em PCs bem fracos: em GPUs dos últimos 10 anos, deixar "
-     "ligado é melhor (a GPU desenha a tela, mais suave e sem “rasgos”)", lambda p, s: pouca_ram(p) and not s["vm"],
-     lambda s: s["xfce"]),
+     "Desliga quem desenha a tela com a GPU (e junto as sombras e transparências). Só vale em PCs bem fracos: em GPUs "
+     "dos últimos 10 anos, deixar ligado é melhor (a GPU desenha a tela, mais suave e sem “rasgos”)",
+     lambda p, s: pouca_ram(p) and not s["vm"], lambda s: s["xfce"]),
     ("grub", "desempenho", "system-reboot-symbolic", "Boot mais rápido",
      "O menu de inicialização espera no máximo 2 segundos", lambda p, s: True, SEMPRE),
     ("rede", "desempenho", "network-wireless-symbolic", "Internet mais estável (BBR)",
@@ -761,7 +767,8 @@ ITENS = [
      lambda s: "PREEMPT_DYNAMIC=y" in ler_arq(f"/boot/config-{os.uname().release}")),
     ("mglru", "desempenho", "dialog-warning-symbolic", "Proteger o que você está usando (MGLRU)",
      "O que você usou no último segundo nunca sai da memória: com a RAM apertada, o PC não fica travando ao "
-     "trocar o que está na sua frente. Quem fecha o app pesado quando a RAM acaba é o Anti-travamento (earlyoom)", lambda p, s: True, lambda s: os.path.exists("/sys/kernel/mm/lru_gen/min_ttl_ms")),
+     "trocar o que está na sua frente. Quem fecha o app pesado quando a RAM acaba é o Anti-travamento (earlyoom)",
+     lambda p, s: True, lambda s: os.path.exists("/sys/kernel/mm/lru_gen/min_ttl_ms")),
     ("memfluida", "desempenho", "media-flash-symbolic", "Memória sem travadinhas",
      "O kernel libera memória com antecedência, em segundo plano, e para de reorganizá-la à toa",
      lambda p, s: True, SEMPRE),
@@ -835,7 +842,8 @@ NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinst
               "rgbenergia": "RGB: apagar ao desligar e acender ao ligar",
               "rgbenergiaoff": "RGB: luzes como estão ao desligar",
               "redeplus": "Ajustes de pacotes TCP", "redeplusoff": "Pacotes TCP de volta ao padrão",
-              "redeoff": "BBR desligado", "cpufixooff": "Processador: modo fixo desligado", "servicos": "Aplicando mudanças nos serviços",
+              "redeoff": "BBR desligado", "cpufixooff": "Processador: modo fixo desligado",
+              "servicos": "Aplicando mudanças nos serviços",
               "psd": "Levando o perfil dos navegadores para a RAM", "psdoff": "Devolvendo o perfil para o disco",
               "firefox": "Firefox: menos gravações no disco", "firefoxoff": "Firefox: voltando ao padrão",
               "wifioff": "Wi-Fi: economia de energia de volta", "dnsoff": "DNS de volta ao do roteador",
@@ -847,7 +855,7 @@ REINICIO = {"grub": "vale no próximo boot", "preempt": "vale no próximo boot",
             "nvmeapst": "vale no próximo boot", "shadercache": "vale no próximo login"}
 SEM_SENHA = {"cache", "lixeira", "navegadores", "compositor", "psdoff", "firefox", "firefoxoff", "appsramoff",
              "harpyram", "harpyramoff", "videogpu", "videogpuoff", "compositoroff", "animacoes", "animacoesoff",
-             "jogosgpu", "jogosgpuoff", "temphist", "temphistoff"}
+             "jogosgpu", "jogosgpuoff", "temphist", "temphistoff", "mangohudoff"}
 
 
 def cache_na_ram():
@@ -992,7 +1000,8 @@ CACHE_PROTEGIDO = {"mesa_shader_cache", "mesa_shader_cache_db", "nvidia", "radv_
 
 FERRAMENTAS = [
     ("mintdrivers", "jockey", "Gerenciador de drivers", "Drivers de vídeo, Wi-Fi e microcódigo do processador"),
-    ("mintsources", "software-properties", "Fontes de software", "Escolha o espelho mais rápido para baixar atualizações"),
+    ("mintsources", "software-properties", "Fontes de software",
+     "Escolha o espelho mais rápido para baixar atualizações"),
     ("timeshift-launcher", "timeshift", "Timeshift", "Pontos de restauração do sistema"),
     ("mintupdate", "mintupdate", "Gerenciador de atualizações", "Atualizações do sistema e dos apps"),
     ("xfce4-taskmanager", "org.xfce.taskmanager", "Gerenciador de tarefas", "Veja o que está gastando CPU e RAM"),
@@ -1025,7 +1034,8 @@ checkbutton check:checked, check:checked { background-image: none; background-co
 radiobutton radio:checked, radio:checked { background-image: none; background-color: #1fb5ea; border-color: #1fb5ea;
     color: white; -gtk-icon-source: -gtk-icontheme("radio-checked-symbolic"); }
 spinbutton:focus, entry:focus { border-color: #22c8f0; }
-button.toggle:checked, .efeito:checked { background-image: linear-gradient(120deg, alpha(#1fb5ea, 0.35), alpha(#7c5cf5, 0.30));
+button.toggle:checked, .efeito:checked {
+    background-image: linear-gradient(120deg, alpha(#1fb5ea, 0.35), alpha(#7c5cf5, 0.30));
     border-color: alpha(#22c8f0, 0.6); }
 .linked button:checked { background-image: linear-gradient(120deg, alpha(#1fb5ea, 0.35), alpha(#7c5cf5, 0.30)); }
 .cartao { background-color: alpha(@theme_fg_color, 0.05); border: 1px solid alpha(@theme_fg_color, 0.08);
@@ -1085,7 +1095,8 @@ stackswitcher button { padding: 4px 14px; }
 .barra-lateral { background: transparent; padding: 6px 0 12px 0; }
 .barra-lateral row { padding: 8px 12px; margin: 1px 10px; border-radius: 10px; }
 .barra-lateral row:hover { background-color: alpha(@theme_fg_color, 0.06); }
-.barra-lateral row:selected { background-color: transparent; background-image: linear-gradient(90deg, alpha(#22c8f0, 0.24), alpha(#7c5cf5, 0.16)); color: @theme_fg_color; }
+.barra-lateral row:selected { background-color: transparent; color: @theme_fg_color;
+    background-image: linear-gradient(90deg, alpha(#22c8f0, 0.24), alpha(#7c5cf5, 0.16)); }
 .barra-lateral row:selected image { color: #5fd6f5; }
 .grupo-menu { font-size: 8pt; font-weight: bold; opacity: 0.5; letter-spacing: 1px; margin: 12px 0 2px 2px; }
 .badge { background-color: #e0a92e; color: #1d1d1d; border-radius: 9px; padding: 0 7px;
@@ -1100,7 +1111,8 @@ stackswitcher button { padding: 4px 14px; }
 .faixa-atualizacao { background-image: linear-gradient(90deg, alpha(#22c8f0, 0.28), alpha(#7c5cf5, 0.12));
                      border-bottom: 1px solid alpha(#22c8f0, 0.45); padding: 8px 22px; }
 .faixa-atualizacao image { color: #6fd8f5; }
-.cor-paleta { min-width: 30px; min-height: 30px; padding: 0; border-radius: 999px; border: 2px solid alpha(@theme_fg_color, 0.15); box-shadow: none; }
+.cor-paleta { min-width: 30px; min-height: 30px; padding: 0; border-radius: 999px;
+    border: 2px solid alpha(@theme_fg_color, 0.15); box-shadow: none; }
 .cor-paleta:hover { border-color: alpha(@theme_fg_color, 0.6); }
 .cor-escolhida { border: 3px solid @theme_fg_color; }
 .efeito { padding: 10px 6px; border-radius: 10px; }
@@ -1425,7 +1437,7 @@ def estado_timer(unidade):
         partes = v.split()
         # "Mon 2026-12-14 01:27:48 -03" -> "14/12 às 01:27"
         try:
-            a, mes, dia = partes[1].split("-")
+            _ano, mes, dia = partes[1].split("-")
             return f"{dia}/{mes} às {partes[2][:5]}"
         except (IndexError, ValueError):
             return v
@@ -1569,7 +1581,7 @@ def estado_ajustes(perfil, sis):
     else:
         e["memoria"] = (conf and sw == esperado_sw, conf, f"swappiness {sw}, vfs_cache_pressure {pr}")
     z = ler_zram()
-    ativo, ligado = servico("zramswap")
+    _ativo, ligado = servico("zramswap")
     pct = re.search(r"^PERCENT=(\d+)", ler_arq("/etc/default/zramswap"), re.M)
     esperado_pct = {"2gb": "150", "4gb": "100", "8gb": "50", "16gb": "25", "32gb": "12"}[perfil]
     if ligado and pct and pct.group(1) != esperado_pct:
@@ -1803,8 +1815,9 @@ ARQ_DO_AJUSTE = {
     "memoria": [SYSCTL_FILE], "rede": [REDE_FILE], "redeplus": [PACOTES_FILE], "aptrapido": [APT_FILE],
     "cpu": [CPU_TLP, CPU_SERV], "cpubat": [CPU_BAT], "cpufixo": [CPU_FIXO_TLP, CPU_FIXO_SERV],
     "zram": ["/etc/default/zramswap"], "zswap": [ZSWAP_GRUB],
-    "animacoes": [os.path.join(CASA, ".local/share/otimizador-mint/animacoes-antes.txt")], "earlyoom": ["/etc/default/earlyoom"],
-    "disco": [UDEV_FILE], "tmpram": [TMP_UNIT], "appsram": [APPS_RAM_AUTO], "harpyram": [HARPY_UNIT], "wifi": [WIFI_NM, WIFI_NM_ANTIGO],
+    "animacoes": [os.path.join(CASA, ".local/share/otimizador-mint/animacoes-antes.txt")],
+    "earlyoom": ["/etc/default/earlyoom"], "disco": [UDEV_FILE], "tmpram": [TMP_UNIT], "appsram": [APPS_RAM_AUTO],
+    "harpyram": [HARPY_UNIT], "wifi": [WIFI_NM, WIFI_NM_ANTIGO],
     "lazytime": [os.path.join(BACKUPS, "lazytime-pontos")], "dns": [os.path.join(BACKUPS, "dns-conexoes")],
     "desfragauto": [DESFRAG_TIMER], "gamemode": ["/etc/gamemode.ini"],
     "shadercache": ["/etc/profile.d/otimizador-jogos.sh"], "ntsync": ["/etc/modules-load.d/otimizador-ntsync.conf"],
@@ -1823,7 +1836,8 @@ def data_ativacao(chave, ativados):
 
 
 VERDE, AMARELO, CINZA = "#6fdc8c", "#f0c060", "#9a9a9a"
-SO_NO_BOOT = {"grub", "tmpram", "cacheram", "nvmeapst", "preempt", "shadercache"}     # só passam a valer depois de reiniciar
+# só passam a valer depois de reiniciar
+SO_NO_BOOT = {"grub", "tmpram", "cacheram", "nvmeapst", "preempt", "shadercache"}
 
 
 def espera_boot(chave, estado):
@@ -2167,7 +2181,7 @@ def conferir_item(item, est, cpu):
     """Confere no sistema se o item aplicado ficou valendo: ("ok"|"reinicio"|"falha", texto) ou None."""
     base, _, arg = item.partition("=")
     if base == "cpumodo":
-        g, e, t = cpu_esperado(arg, cpu["govs"], cpu["hwp"])
+        g, e, _t = cpu_esperado(arg, cpu["govs"], cpu["hwp"])
         ok = cpu["gov"] == g and (not cpu["epp"] or cpu["epp"] == e)
         return ("ok" if ok else "falha",
                 f"governor {cpu['gov']}" + (f", preferência {cpu['epp']}" if cpu["epp"] else "")
@@ -2510,7 +2524,8 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
         construtores = {
             "inicio": self._pagina_inicio, "limpeza": self._pagina_limpeza, "memoria": self._pagina_memoria,
             "processador": self._pagina_processador, "disco": self._pagina_disco, "rede": self._pagina_rede,
-            "navegador": self._pagina_navegador, "jogos": self._pagina_jogos, "inicializacao": self._pagina_inicializacao_completa,
+            "navegador": self._pagina_navegador, "jogos": self._pagina_jogos,
+            "inicializacao": self._pagina_inicializacao_completa,
             "monitor": self._pagina_monitor, "espaco": self._pagina_espaco, "sistema": self._pagina_sistema,
             "programas": self._pagina_programas, "saude": self._pagina_saude,
             "ventoinhas": self._pagina_ventoinhas,
@@ -2623,11 +2638,6 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
         d.set_logo_icon_name("otimizador-mint")
         d.run()
         d.destroy()
-
-    @staticmethod
-    def _versao():
-        m = re.search(r'^VERSAO="([^"]+)"', ler_arq(SCRIPT), re.M)
-        return m.group(1) if m else ""
 
     def _montar_menu(self):
         self.menu = classe(Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE), "barra-lateral")
@@ -3185,8 +3195,8 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
         conteudo.pack_start(self.apps_status, False, False, 0)
         self.ram_teto = rotulo("", "intro", wrap=True)
         conteudo.pack_start(self.ram_teto, False, False, 0)
-        conteudo.pack_start(rotulo("O perfil dos navegadores na RAM e o programa do Harpy na RAM ficam na página Navegador.", "intro"),
-                            False, False, 0)
+        conteudo.pack_start(rotulo("O perfil dos navegadores na RAM e o programa do Harpy na RAM ficam na página "
+                                   "Navegador.", "intro"), False, False, 0)
         self.apps_checks = {}
         return pagina_rolavel(conteudo)
 
@@ -3224,7 +3234,7 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
                      "economia": "power-profile-power-saver-symbolic"}[modo]
             if not Gtk.IconTheme.get_default().has_icon(icone):
                 icone = "preferences-system-symbolic"
-            row, d = linha_lista(icone, nome, texto, r)
+            row, _d = linha_lista(icone, nome, texto, r)
             row.set_activatable(True)
             modos.add(row)
         modos.connect("row-activated", lambda _l, row: [r.set_active(True) for r in self.cpu_radios.values()
@@ -3242,8 +3252,8 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
         self._secao_ajustes(conteudo, "Energia", ["tlp", "cpubat"])      # o "cpu" é o modo Automático acima
         self._secao_ajustes(conteudo, "Ajustes finos do processador", ["hwpboost", "preempt"])
         lista = self._secao_ajustes(conteudo, "Vídeo e aparência", ["videogpu", "animacoes", "compositor"],
-                                    "A placa de vídeo tem um circuito só para vídeo: decodificar por ele gasta uma fração "
-                                    "do processador. Ela não acelera o resto do computador.")
+                                    "A placa de vídeo tem um circuito só para vídeo: decodificar por ele gasta uma "
+                                    "fração do processador. Ela não acelera o resto do computador.")
         if lista is not None:
             b = classe(Gtk.Button(label="Abrir a extensão"), "flat")
             b.connect("clicked", lambda *_: abrir(
@@ -3551,8 +3561,8 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
             self._linha_passo(iid)
         self.p_passos.show_all()
         self.p_texto.get_buffer().set_text("")
-        self.p_titulo.set_text({"executar": "Otimizando…", "reverter": "Desfazendo…",
-                                "desinstalar": "Desinstalando…", "servicos": "Aplicando…", "apps": "Desinstalando…"}[modo])
+        self.p_titulo.set_text({"executar": "Otimizando…", "reverter": "Desfazendo…", "desinstalar": "Desinstalando…",
+                                "servicos": "Aplicando…", "apps": "Desinstalando…"}[modo])
         sem_senha = (modo == "executar" and all(i in SEM_SENHA for i in itens)) or (modo == "desinstalar" and manter)
         self.manter_ajustes = manter
         self.p_atual.set_text("Simulando…" if SIMULAR else
@@ -3791,7 +3801,7 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
 
     @staticmethod
     def _explicar_unidade(u):
-        for chave, nome, _e, _un, conta in SERVICOS:
+        for _chave, nome, _e, _un, conta in SERVICOS:
             if u in conta:
                 return f"{nome}: pode ser desligado na aba Serviços"
         dicas = {"dev-": "Disco sendo reconhecido (HD é mais lento que SSD)",
@@ -4101,9 +4111,6 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
         c.pack_start(rotulo(sd.NOME_NIVEL[nivel], "linha-sub"), False, False, 0)
         return c
 
-    def _pilula_disco(self, d, sd):
-        return self._pilula("drive-harddisk-symbolic", d["modelo"], d["nivel"], sd)
-
     def _sc_grade(self, grade, metricas):
         for w in grade.get_children():
             grade.remove(w)
@@ -4370,11 +4377,7 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
         GLib.timeout_add(150, pulsar)
 
         def trabalho():
-            liberado = subprocess.run(["sudo", "-n", "true"], stdout=subprocess.DEVNULL,
-                                      stderr=subprocess.DEVNULL).returncode == 0
-            if not liberado:
-                liberado = subprocess.run([SCRIPT, "--autorizar"], stdin=subprocess.DEVNULL,
-                                          capture_output=True).returncode == 0
+            liberado = liberar_sudo()
             r = None
             if liberado:
                 r = subprocess.run(["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install",
@@ -4511,7 +4514,8 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
             base = ("supondo 8 h ligado por dia; fica mais preciso depois de alguns dias de uso"
                     if est.get("suposto") else f"medido nos últimos {est['dias']:.0f} dias")
             texto = (f"No seu ritmo ({ritmo}, {base}), a vida útil deve durar {dur}. "
-                     f"Ainda cabem uns {sd.humano(est['tb_restante'] * 1e12)} de gravação antes do desgaste chegar a 100%.")
+                     f"Ainda cabem uns {sd.humano(est['tb_restante'] * 1e12)} de gravação antes do desgaste "
+                     "chegar a 100%.")
             c.pack_start(self._faixa("alarm-symbolic", "Quanto ainda deve durar", texto), False, False, 0)
         elif d["tipo"] != "HD" and d["vida"] is not None and (d["usado"] or 0) < 1:
             c.pack_start(self._faixa("alarm-symbolic", "Quanto ainda deve durar",
@@ -4699,11 +4703,7 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
             w[b].set_sensitive(False)
 
         def trabalho():
-            liberado = subprocess.run(["sudo", "-n", "true"], stdout=subprocess.DEVNULL,
-                                      stderr=subprocess.DEVNULL).returncode == 0
-            if not liberado:
-                liberado = subprocess.run([SCRIPT, "--autorizar"], stdin=subprocess.DEVNULL,
-                                          capture_output=True).returncode == 0
+            liberado = liberar_sudo()
             r = None
             if liberado:
                 r = subprocess.run(["sudo", "-n"] + saude_discos.comando_teste(d["caminho"], d["iface_teste"], tipo),
@@ -4921,8 +4921,8 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
             try:
                 dados = {"lista": vt.ventoinhas(), "fontes": vt.fontes(), "placa": vt.placa_sem_driver(),
                          "it87": vt.it87_instalado(), "it87_fixo": vt.it87_fixo(),
-                         "it87_carregado": vt.it87_carregado(), "rgb": _estado_rgb(), "servico": os.path.exists("/etc/systemd/system/"
-                                                                                  "otimizador-mint-ventoinhas.service"),
+                         "it87_carregado": vt.it87_carregado(), "rgb": _estado_rgb(),
+                         "servico": os.path.exists("/etc/systemd/system/otimizador-mint-ventoinhas.service"),
                          "cfg": vt.ler_config(), "erro": ""}
             except Exception as e:     # noqa: BLE001 - mostra na página
                 dados = {"lista": [], "fontes": [], "placa": "", "it87": False, "servico": False,
@@ -4932,7 +4932,6 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
         self._rgb_ler()
 
     def _vt_montar(self, dados):
-        vt = ventoinhas_mod()
         self.vt_lendo = False
         self.vt_lido = time.time()
         self.vt_dados = dados
@@ -5171,11 +5170,7 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
         servico = self.vt_dados.get("servico")
 
         def trabalho():
-            liberado = subprocess.run(["sudo", "-n", "true"], stdout=subprocess.DEVNULL,
-                                      stderr=subprocess.DEVNULL).returncode == 0
-            if not liberado:
-                liberado = subprocess.run([SCRIPT, "--autorizar"], stdin=subprocess.DEVNULL,
-                                          capture_output=True).returncode == 0
+            liberado = liberar_sudo()
             erro = "senha não informada" if not liberado else ""
             if liberado:
                 tmp = os.path.join(CASA, ".cache/otimizador-mint-ventoinhas.json")
@@ -5226,7 +5221,7 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
             try:
                 agora = {v["id"]: v for v in vt.ventoinhas()}
                 temps = {}
-                for i, w in ws.items():
+                for w in ws.values():
                     f = w["fonte"].get_active_id() or w["v"]["fonte_padrao"]
                     if f not in temps:
                         temps[f] = vt.temperatura(f)[0]
@@ -5305,8 +5300,8 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
             caixa = self._faixa(
                 "preferences-color-symbolic", "Ativar o controle do RGB",
                 "O app usa por baixo o OpenRGB, o programa livre que conversa com o RGB da placa-mãe, de coolers, "
-                "fitas de LED, teclados e mouses de quase todas as marcas. Ele fica embutido no Control Center FH: o app "
-                f"baixa a versão oficial ({rgb.VERSAO}, 37 MB) para dentro da pasta dele, confere o arquivo e libera "
+                "fitas de LED, teclados e mouses de quase todas as marcas. Ele fica embutido no Control Center FH: "
+                f"o app baixa a versão oficial ({rgb.VERSAO}, 37 MB) para dentro da pasta dele, confere o arquivo e libera "
                 "o acesso só pelo USB (pede a senha de administrador uma vez). Não aparece no menu nem abre janela.")
             b = Gtk.Button(label="Ativar o RGB")
             b.set_valign(Gtk.Align.CENTER)
@@ -5375,9 +5370,10 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
                 "só se a sua memória ou a placa de vídeo tem luzes RGB.") and self.iniciar(["openrgbsmbus"]))
         rodape.pack_start(b, False, False, 0)
         b = Gtk.Button(label="Remover o OpenRGB")
-        b.connect("clicked", lambda *_: self._confirmar("Remover o OpenRGB do Control Center FH?", "O RGB fica como está até "
-                                                        "o PC ficar sem energia; depois volta ao padrão da placa.")
-                  and (rgb.parar_servidor(), self.iniciar(["openrgboff"])))
+        b.connect("clicked", lambda *_: self._confirmar(
+            "Remover o OpenRGB do Control Center FH?",
+            "O RGB fica como está até o PC ficar sem energia; depois volta ao padrão da placa.")
+            and (rgb.parar_servidor(), self.iniciar(["openrgboff"])))
         rodape.pack_end(b, False, False, 0)
         self.rgb_caixa.pack_start(rodape, False, False, 0)
         self.rgb_caixa.pack_start(rotulo(
@@ -5745,7 +5741,7 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
         import rgb
         for w in self.rgb_legenda_caixa.get_children():
             self.rgb_legenda_caixa.remove(w)
-        for d, zonas in resultado:
+        for _d, zonas in resultado:
             for z, cor in zonas:
                 c = classe(Gtk.Box(spacing=10), "metrica")
                 c.pack_start(self._rgb_bolinha(cor, rgb.NOME_COR.get(cor, cor), lambda: None), False, False, 0)
@@ -6042,7 +6038,8 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
         if not tocador:
             estado.set_text("Não achei um programa para tocar som (paplay, pw-play ou aplay).")
             return
-        estado.set_text({"esq": "Tocando na esquerda…", "dir": "Tocando na direita…", "ambos": "Tocando nos dois…"}[canal])
+        estado.set_text({"esq": "Tocando na esquerda…", "dir": "Tocando na direita…",
+                         "ambos": "Tocando nos dois…"}[canal])
         subprocess.Popen([tocador, arq], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         GLib.timeout_add(1300, lambda: (estado.set_text(""), False)[1])
 
@@ -6229,7 +6226,8 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
         certos = [r for r in p["restos"] if r["certo"]]
         duvida = [r for r in p["restos"] if not r["certo"]]
         varios = len(nomes) > 1
-        det = lambda r: r["motivo"] + (f" · {nomes.get(r['app'], r['app'].split(':', 1)[-1])}" if varios else "")  # noqa: E731
+        def det(r):
+            return r["motivo"] + (f" · {nomes.get(r['app'], r['app'].split(':', 1)[-1])}" if varios else "")
         self.ap_m_certos = grupo("Configurações, dados e cache", "Inclui senhas, favoritos e histórico guardados pelo "
                                  "programa. Desmarque o que quiser manter.",
                                  [(curto(r["caminho"]), det(r), r["tam"], True) for r in certos])
@@ -6252,8 +6250,9 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
         if shutil.which("timeshift"):
             self.ap_revisao.pack_start(self.ap_ponto, False, False, 0)
         self.ap_revisao.pack_start(rotulo(
-            "Documentos, Imagens e outras pastas pessoais nunca são tocadas. O registro de instalações do próprio Linux "
-            "(/var/log/apt e /var/log/dpkg.log) também fica: é compartilhado por todo o sistema.", "intro", wrap=True),
+            "Documentos, Imagens e outras pastas pessoais nunca são tocadas. O registro de instalações do próprio "
+            "Linux (/var/log/apt e /var/log/dpkg.log) também fica: é compartilhado por todo o sistema.", "intro",
+            wrap=True),
             False, False, 0)
         self.ap_revisao.show_all()
         self._somar_programas()
@@ -6666,7 +6665,8 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
                 lista.remove(row)
         cpu = cpu_estado()
         self.jg_hw.add(linha_lista("utilities-system-monitor-symbolic",
-                                   f"{cpu['modelo'] or 'Processador'} · {cpu['nucleos']} núcleos, {cpu.get('threads', cpu['nucleos'])} threads",
+                                   f"{cpu['modelo'] or 'Processador'} · {cpu['nucleos']} núcleos, "
+                                   f"{cpu.get('threads', cpu['nucleos'])} threads",
                                    f"{gb(sis['mem_total'])} GB de RAM · disco do sistema: {sis.get('tipo_disco', '?')}"
                                    + (" · notebook" if sis["bateria"] else " · PC de mesa"))[0])
         placas = sis.get("placas", [])
@@ -7288,7 +7288,8 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
                     if p.get("freq"):
                         banda = "5 GHz" if int(p["freq"]) > 4900 else "2,4 GHz"
                         banda = ("6 GHz" if int(p["freq"]) > 5900 else banda) + " · "
-                    sub = (f"{banda}sinal {p['sinal']} dBm ({sinal_texto(p['sinal'])}) · {p['taxa'].replace('.', ',')} Mb/s · "
+                    sub = (f"{banda}sinal {p['sinal']} dBm ({sinal_texto(p['sinal'])}) · "
+                           f"{p['taxa'].replace('.', ',')} Mb/s · "
                            f"economia de energia {'desligada' if p.get('economia') == 'off' else 'ligada'}\n{ip}")
                 titulo = f"Wi-Fi {p['nome']}" + (f" · {p['conexao']}" if p["conexao"] and p["estado"] == "up" else "")
                 self.rede_placas.add(linha_lista("network-wireless-symbolic", titulo, sub)[0])

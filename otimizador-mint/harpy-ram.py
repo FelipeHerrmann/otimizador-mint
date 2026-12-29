@@ -114,7 +114,8 @@ def segurar():
                 return 1
             atual = nova
             total = sum(t for _e, t in mapas) / 2**20
-            texto = f"{len(mapas)} arquivos travados na RAM ({total:.0f} MB)" if mapas else "Harpy não encontrado: esperando"
+            texto = (f"{len(mapas)} arquivos travados na RAM ({total:.0f} MB)" if mapas
+                     else "Harpy não encontrado: esperando")
             print(texto, flush=True)
             avisar_systemd(f"STATUS={texto}\n" + ("" if pronto else "READY=1\n"))
             pronto = True
