@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Control Center FH: ferramentas extras da Saúde dos componentes.
+"""Control Center: ferramentas extras da Saúde dos componentes.
 
 Histórico de temperaturas (com alerta), brilho do monitor pelo DDC/CI, benchmark rápido, controle de jogo,
 autonomia da bateria e câmeras. Só a parte que lê e mede; as janelas ficam em ferramentas_gui.py.
@@ -208,7 +208,7 @@ def avisos(l):
 
 def _notificar(titulo, texto):
     if shutil.which("notify-send"):
-        subprocess.run(["notify-send", "-u", "critical", "-i", "dialog-warning", "-a", "Control Center FH",
+        subprocess.run(["notify-send", "-u", "critical", "-i", "dialog-warning", "-a", "Control Center",
                         titulo, texto], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

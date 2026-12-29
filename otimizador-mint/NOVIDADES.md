@@ -1,5 +1,10 @@
 # Novidades do Control Center FH
 
+## 1.47
+- O app agora se chama **Control Center**
+- **Cor de destaque escolhível** (Manutenção > Aparência): azul, verde-água, verde, âmbar, cobre, rosa, lavanda, grafite ou qualquer outra. Muda na hora a janela, as curvas e os gráficos, o monitor de jogo, o ícone da bandeja e o próprio ícone do app
+- **Ícone novo:** três controles deslizantes sobre o grafite, com a cor de destaque, legível do tamanho grande até o painel
+
 ## 1.46
 - **Visual novo, mais sóbrio:** fundo grafite, cartões um tom acima com bordas finas, uma cor de destaque só (azul) e nenhum gradiente. Verde, âmbar e vermelho aparecem só para o estado das peças. Vale para o app, o monitor de jogo, a bandeja, o ícone e o site
 - **Ícone novo:** grafite, com o medidor fino em azul e o monograma FH

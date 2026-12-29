@@ -1,4 +1,4 @@
-"""Control Center FH: páginas Placa de vídeo, Processos, Firewall e conexões, Atualizações e Relatório do PC.
+"""Control Center: páginas Placa de vídeo, Processos, Firewall e conexões, Atualizações e Relatório do PC.
 
 A janela principal herda ControleMixin; `g` é o módulo da janela (rotulo, classe, SCRIPT...), preenchido por ela.
 """
@@ -510,7 +510,7 @@ class ControleMixin:
         topo.pack_end(self.sf_total, False, False, 0)
         conteudo.pack_start(topo, False, False, 0)
         conteudo.pack_start(g.rotulo(
-            "O que o Control Center FH deixa rodando com o app fechado. Desligar um serviço não desfaz os ajustes "
+            "O que o Control Center deixa rodando com o app fechado. Desligar um serviço não desfaz os ajustes "
             "(memória, disco, rede continuam valendo): só para aquele trabalho de fundo. Num PC modesto, desligue "
             "o que você não usa.", "intro", wrap=True, chars=90), False, False, 0)
         lista = g.nova_lista()

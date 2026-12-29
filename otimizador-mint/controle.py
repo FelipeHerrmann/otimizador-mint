@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Control Center FH: placa de vídeo (energia e clock), processos e regras, firewall e conexões, atualizações,
+"""Control Center: placa de vídeo (energia e clock), processos e regras, firewall e conexões, atualizações,
 relatório do PC e o modo jogo. Só a parte que lê e mede; as páginas ficam em controle_gui.py.
 
     python3 controle.py --gpu-aplicar      (root) aplica /etc/otimizador-mint/gpu.json (o serviço do boot roda isto)
@@ -208,7 +208,7 @@ EXPLICACOES = {
     "Discord": "O Discord. Chamada de vídeo e compartilhar a tela pesam bastante.",
     "code": "O VS Code (editor de código). Extensões e projetos grandes somam aqui.",
     "java": "Um programa em Java (Minecraft, por exemplo).",
-    "python3": "Um programa em Python (pode ser o próprio Control Center FH).",
+    "python3": "Um programa em Python (pode ser o próprio Control Center).",
     "earlyoom": "Anti-travamento: fecha o programa mais pesado se a memória acabar.",
     "preload": "Pré-carrega na memória os programas que você mais usa.",
     "tracker-miner-fs-3": "Indexa os arquivos para a busca. Pesa logo depois de copiar muitos arquivos.",
@@ -223,7 +223,7 @@ EXPLICACOES = {
     "spotify": "O Spotify.",
     "thunar": "O gerenciador de arquivos.",
     "nautilus": "O gerenciador de arquivos.",
-    "OpenRGB.AppImage": "O OpenRGB do Control Center FH, que controla as luzes RGB.",
+    "OpenRGB.AppImage": "O OpenRGB do Control Center, que controla as luzes RGB.",
 }
 
 
@@ -771,7 +771,7 @@ table {{ border-collapse: collapse; width: 100%; margin-top: 8px; }} td, th {{ p
 </style></head><body>
 <h1>Relatório do PC</h1>
 <div class="sub">{_esc(computador)} · {_esc(so.group(1) if so else 'Linux')} · kernel {_esc(os.uname().release)}<br>
-Gerado em {time.strftime('%d/%m/%Y às %H:%M')} pelo Control Center FH</div>""")
+Gerado em {time.strftime('%d/%m/%Y às %H:%M')} pelo Control Center</div>""")
     partes.append("<h2>Resumo</h2><table><tr><th>Componente</th><th>Estado</th><th></th></tr>")
     for c in comps:
         partes.append(f"<tr><td>{_esc(limpo(c['titulo']))}</td><td style='color:{cor.get(c['nivel'], '#333')};"
@@ -830,8 +830,8 @@ Gerado em {time.strftime('%d/%m/%Y às %H:%M')} pelo Control Center FH</div>""")
         partes.append("</table>")
     ativos = sorted(_ativados())
     if ativos:
-        partes.append(f"<h2>Ajustes do Control Center FH ligados</h2><p>{_esc(', '.join(ativos))}</p>")
-    partes.append("<div class='rodape'>Control Center FH · By Felipe Herrmann · "
+        partes.append(f"<h2>Ajustes do Control Center ligados</h2><p>{_esc(', '.join(ativos))}</p>")
+    partes.append("<div class='rodape'>Control Center · By Felipe Herrmann · "
                   + ("números de série escondidos" if esconder_serie else "com números de série") + "</div></body></html>")
     os.makedirs(os.path.dirname(arquivo) or ".", exist_ok=True)
     with open(arquivo, "w") as f:

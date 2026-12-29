@@ -1,11 +1,11 @@
-# Control Center FH
+# Control Center
 
 Limpa lixo/cache e otimiza o Linux Mint 22.x XFCE, com perfis para **2 GB**, **4 GB**, **8 GB**, **16 GB** e **32 GB** de RAM,
 e ajustes próprios para **HD**, **SSD SATA** e **SSD NVMe**.
 
 ## Como usar
 ```
-bash instalar.sh                         # coloca "Control Center FH" no menu
+bash instalar.sh                         # coloca "Control Center" no menu
 ./otimizador-mint-gui.py                 # janela gráfica
 ./otimizador-mint-gui.py --simular       # janela gráfica sem mudar nada
 ./otimizador-mint.sh --perfil 8gb        # versão de terminal (ou 4gb)
@@ -90,6 +90,11 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
 - **Autonomia da bateria** (notebook): consumo agora e a média de 2 minutos, com quanto dura na carga atual e cheia.
 - **MangoHud** (página Jogos): FPS, frametime, uso e temperatura por cima do jogo. Shift direito + F12 mostra e esconde;
   Shift esquerdo + F2 grava o frametime em `~/MangoHud`. Na Steam: `mangohud gamemoderun %command%`.
+
+### Aparência (versão 1.47)
+- **Cor de destaque** em Manutenção > Aparência (oito prontas ou qualquer outra). Fica em `~/.config/otimizador-mint.json`
+  (`destaque`) e é lida pelo `tema.py`: a janela recarrega o CSS na hora, o monitor de jogo e a bandeja usam ao abrir
+  (a bandeja reabre sozinha), e o ícone instalado em `~/.local/share/icons` é redesenhado com a cor.
 
 ### Controle (versão 1.41)
 - **Ícone na bandeja** (Manutenção > Controle rápido): temperatura do processador no ícone; no menu, a da placa de vídeo,
@@ -201,7 +206,7 @@ Página **Ferramentas → Ventoinhas e RGB**:
 Menu → "Desfazer otimizações". Backups ficam em `/var/backups/otimizador-mint`, logs em `~/.local/share/otimizador-mint`.
 
 ## Desinstalar
-Aba **Sistema → Desinstalar** (ou menu do terminal → "Desinstalar o Control Center FH").
+Aba **Sistema → Desinstalar** (ou menu do terminal → "Desinstalar o Control Center").
 Você escolhe entre desfazer as otimizações (padrão) ou mantê-las. Também pelo terminal:
 ```
 otimizador-mint --desinstalar [--purgar] [--manter-ajustes]

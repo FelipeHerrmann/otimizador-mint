@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =====================================================================
-#  Control Center FH - limpeza e otimização para Linux Mint 22.x XFCE
+#  Control Center - limpeza e otimização para Linux Mint 22.x XFCE
 #  Perfis: 2gb (bem fracas), 4gb (fracas), 8gb (uso normal), 16gb e 32gb (32 GB ou mais). Detecta sozinho.
 #
 #  Uso:
@@ -16,8 +16,8 @@
 # =====================================================================
 set -u
 
-VERSAO="1.46"
-APP="Control Center FH"
+VERSAO="1.47"
+APP="Control Center"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
 PERFIL=""
@@ -151,7 +151,7 @@ if [ "$GUARDIAO" -eq 1 ]; then
     SUDO=()          # o guardião já roda como root
 elif [ "$SEM_MENU" -eq 1 ] && ! [ -t 0 ]; then
     ASKPASS="$LOG_DIR/askpass.sh"
-    printf '#!/bin/sh\nexec zenity --password --title="Control Center FH - senha de administrador"\n' >"$ASKPASS"
+    printf '#!/bin/sh\nexec zenity --password --title="Control Center - senha de administrador"\n' >"$ASKPASS"
     chmod 700 "$ASKPASS"
     export SUDO_ASKPASS="$ASKPASS"
     SUDO=(sudo -A)
@@ -172,9 +172,9 @@ pedir_senha() {
         if [ "${SUDO[*]}" = "sudo" ]; then
             read -rsp "Digite sua senha (necessária para mexer no sistema): " pw </dev/tty || return 1; echo >/dev/tty
         else
-            local msg="Digite a sua senha para o Control Center FH mexer no sistema.\nEla fica valendo por $SUDO_MINUTOS minutos."
+            local msg="Digite a sua senha para o Control Center mexer no sistema.\nEla fica valendo por $SUDO_MINUTOS minutos."
             [ "$tentativa" -gt 1 ] && msg="Senha incorreta. Tente de novo."
-            pw=$(zenity --password --title="Control Center FH - senha de administrador" --text="$msg" 2>/dev/null) || return 1
+            pw=$(zenity --password --title="Control Center - senha de administrador" --text="$msg" 2>/dev/null) || return 1
         fi
         if printf '%s\n' "$pw" | sudo -S -p '' -v 2>/dev/null; then
             sudo_lembrar "$pw"; pw=""
@@ -188,7 +188,7 @@ pedir_senha() {
 sudo_lembrar() {
     [ -f "$SUDO_REGRA" ] && return 0
     local tmp; tmp=$(mktemp)
-    printf '# Control Center FH: lembra a senha de administrador por %s minutos, para a janela\n# não pedir a senha de novo a cada ajuste. Sai junto com a desinstalação do app.\nDefaults:%s timestamp_type=global, timestamp_timeout=%s\n' \
+    printf '# Control Center: lembra a senha de administrador por %s minutos, para a janela\n# não pedir a senha de novo a cada ajuste. Sai junto com a desinstalação do app.\nDefaults:%s timestamp_type=global, timestamp_timeout=%s\n' \
         "$SUDO_MINUTOS" "$USER" "$SUDO_MINUTOS" >"$tmp"
     if visudo -cqf "$tmp" >/dev/null 2>&1 && sudo -n install -m 440 -o root -g root "$tmp" "$SUDO_REGRA" 2>/dev/null; then
         # a autorização de antes era só deste processo: refaz já no modo novo (sem perguntar de novo)
@@ -521,7 +521,7 @@ otim_timeshift() {
         aviso "Timeshift ainda não foi configurado. Abra o Timeshift pelo menu uma vez, escolha o disco e rode de novo. Pulando."
         return 0
     fi
-    root timeshift --create --comments "Antes do Control Center FH" --scripted
+    root timeshift --create --comments "Antes do Control Center" --scripted
 }
 
 # serviços que podem ser desligados com segurança (chave -> unidades do systemd)
@@ -809,7 +809,7 @@ guardiao_instalar() {
         grava_root "$GUARDIAO_UNIT.service" <<EOF
 # Gerado pelo $APP: reaplica os ajustes que pararam de valer
 [Unit]
-Description=Control Center FH: mantém os ajustes aplicados
+Description=Control Center: mantém os ajustes aplicados
 After=network-online.target NetworkManager.service
 
 [Service]
@@ -822,7 +822,7 @@ EOF
         grava_root "$GUARDIAO_UNIT.timer" <<EOF
 # Gerado pelo $APP
 [Unit]
-Description=Control Center FH: confere os ajustes no boot e a cada 20 minutos
+Description=Control Center: confere os ajustes no boot e a cada 20 minutos
 
 [Timer]
 OnBootSec=90s
@@ -889,7 +889,7 @@ vm.dirty_bytes=1073741824" ;;
         log "  $outro também mexia na memória: guardado em $BACKUP_DIR e desativado (volta ao desligar)"
         root mkdir -p "$BACKUP_DIR/sysctl-de-fora"
         [ -f "$chave" ] || root cp -a "$outro" "$chave"
-        root sed -i -E 's/^( *vm\.(swappiness|vfs_cache_pressure|page-cluster|dirty_ratio|dirty_background_ratio).*)/# desativado pelo Control Center FH: \1/' "$outro"
+        root sed -i -E 's/^( *vm\.(swappiness|vfs_cache_pressure|page-cluster|dirty_ratio|dirty_background_ratio).*)/# desativado pelo Control Center: \1/' "$outro"
     done
     grava_root "$SYSCTL_FILE" <<EOF
 # Gerado pelo $APP - perfil $PERFIL
@@ -966,7 +966,7 @@ otim_disco() {
     esac
     # uma regra para cada tipo: vale também para discos extras e pendrives/HDs externos
     grava_root "$UDEV_FILE" <<'EOF'
-# Gerado pelo Control Center FH
+# Gerado pelo Control Center
 # HD: BFQ dá prioridade ao que você está usando e respeita tarefas de "prioridade mínima"
 ACTION=="add|change", KERNEL=="sd[a-z]*", ATTR{queue/rotational}=="1", ATTR{queue/scheduler}="bfq"
 # SSD SATA: mq-deadline, fila simples e rápida
@@ -1124,9 +1124,9 @@ disco_desfrag_auto() {   # disco_desfrag_auto weekly|monthly
     titulo "Ligando a desfragmentação automática ($texto)"
     grava_root "$DESFRAG_BIN" <<EOF
 #!/bin/bash
-# Gerado pelo Control Center FH: desfragmentação automática dos HDs internos.
+# Gerado pelo Control Center: desfragmentação automática dos HDs internos.
 # Mede a fragmentação e só desfragmenta o que passou do limite. Funciona sozinho,
-# mesmo sem o Control Center FH instalado.
+# mesmo sem o Control Center instalado.
 LIMITE=30
 ESTADO=$DESFRAG_ESTADO/desfrag-auto.txt
 mkdir -p $DESFRAG_ESTADO
@@ -1156,7 +1156,7 @@ EOF
     root chmod 755 "$DESFRAG_BIN"
     grava_root "$DESFRAG_UNIT.service" <<EOF
 [Unit]
-Description=Control Center FH - desfragmentação automática do HD
+Description=Control Center - desfragmentação automática do HD
 # só na tomada: num notebook na bateria fica para a próxima vez
 ConditionACPower=true
 
@@ -1169,7 +1169,7 @@ CPUSchedulingPolicy=idle
 EOF
     grava_root "$DESFRAG_UNIT.timer" <<EOF
 [Unit]
-Description=Desfragmentação automática do HD ($texto) - Control Center FH
+Description=Desfragmentação automática do HD ($texto) - Control Center
 
 [Timer]
 OnCalendar=$quando
@@ -1399,7 +1399,7 @@ EOF
     grava_root "$WIFI_GUARDA" <<EOF
 # Gerado pelo $APP: mantém a economia de energia do Wi-Fi desligada
 [Unit]
-Description=Control Center FH: Wi-Fi sem economia de energia
+Description=Control Center: Wi-Fi sem economia de energia
 After=NetworkManager.service
 
 [Service]
@@ -1544,7 +1544,7 @@ EOF
         titulo "Processador: modo automático (acelera na hora e descansa parado)"
         grava_root "$CPU_SERV" <<'EOF'
 [Unit]
-Description=Control Center FH - processador no modo automático (acelera na hora, descansa parado)
+Description=Control Center - processador no modo automático (acelera na hora, descansa parado)
 # depois do power-profiles-daemon: senão ele volta a preferência para "equilibrado" no boot
 After=power-profiles-daemon.service tlp.service
 
@@ -1748,7 +1748,7 @@ EOF
     else
         grava_root "$CPU_FIXO_SERV" <<EOF
 [Unit]
-Description=Control Center FH - processador no modo $1
+Description=Control Center - processador no modo $1
 After=multi-user.target power-profiles-daemon.service
 
 [Service]
@@ -1828,7 +1828,7 @@ ram_cache() {
     grava_root "$CACHE_UNIT" <<EOF
 # Gerado pelo $APP: ~/.cache na RAM (é apagado a cada boot; os programas recriam)
 [Unit]
-Description=Control Center FH - cache do usuário na RAM
+Description=Control Center - cache do usuário na RAM
 
 [Mount]
 What=tmpfs
@@ -1890,7 +1890,7 @@ ram_apps() {
     cat >"$APPS_RAM_AUTO" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Control Center FH: apps na RAM
+Name=Control Center: apps na RAM
 Comment=Carrega os apps escolhidos na memória, 45 s depois do login, com prioridade mínima
 Exec=$LOG_DIR/apps-ram.sh
 X-GNOME-Autostart-enabled=true
@@ -1942,7 +1942,7 @@ otim_harpyram() {
     cat >"$HARPY_UNIT" <<EOF
 # Gerado pelo $APP: mantém os arquivos do Harpy travados na RAM
 [Unit]
-Description=Control Center FH: Harpy travado na RAM
+Description=Control Center: Harpy travado na RAM
 
 [Service]
 Type=notify
@@ -2013,7 +2013,7 @@ otim_ventoinhas() {
 # Gerado pelo $APP: aplica a curva de cada ventoinha a cada 2 segundos.
 # Ao parar (ou se cair), as ventoinhas voltam para o controle automático do BIOS e do driver.
 [Unit]
-Description=Control Center FH: controle das ventoinhas
+Description=Control Center: controle das ventoinhas
 After=systemd-modules-load.service nvidia-persistenced.service
 
 [Service]
@@ -2152,7 +2152,7 @@ otim_rgbenergia() {
     grava_root "$RGB_SIS_UNIT" <<EOF
 # Gerado pelo $APP: apaga o RGB ao desligar/reiniciar e acende com a sua escolha ao ligar
 [Unit]
-Description=Control Center FH: luzes RGB apagam ao desligar e acendem ao ligar
+Description=Control Center: luzes RGB apagam ao desligar e acendem ao ligar
 After=systemd-udevd.service systemd-udev-trigger.service local-fs.target
 Wants=systemd-udev-trigger.service
 
@@ -2203,7 +2203,7 @@ otim_rgbenergiaoff() {
 }
 
 otim_openrgb() {
-    titulo "RGB: OpenRGB $OPENRGB_VER embutido no Control Center FH (acesso só pelo USB)"
+    titulo "RGB: OpenRGB $OPENRGB_VER embutido no Control Center (acesso só pelo USB)"
     log "  O OpenRGB é software livre (GPL-2.0, https://codeberg.org/OpenRGB/OpenRGB). O app baixa a versão oficial"
     log "  para dentro da pasta dele ($OPENRGB_DIR), confere o arquivo e usa por baixo da página Ventoinhas e RGB."
     [ "$(uname -m)" = x86_64 ] || { falhou "o OpenRGB embutido só existe para PC de 64 bits (x86_64)"; return 1; }
@@ -2239,7 +2239,7 @@ otim_openrgb() {
 }
 otim_openrgboff() {
     [ -d "$OPENRGB_DIR" ] || [ -f "$OPENRGB_UDEV" ] || [ -f "$OPENRGB_SMBUS" ] || return 0
-    titulo "OpenRGB: removido do Control Center FH (o RGB fica como está até o PC ficar sem energia)"
+    titulo "OpenRGB: removido do Control Center (o RGB fica como está até o PC ficar sem energia)"
     otim_rgbenergiaoff
     if [ "$SIMULAR" -eq 1 ]; then
         log "  [simulação] fecharia o OpenRGB escondido e apagaria $OPENRGB_DIR e a escolha de RGB salva"
@@ -2257,7 +2257,7 @@ otim_openrgbsmbus() {
     log "  Deixa o OpenRGB procurar RGB no barramento SMBus. Em casos raros, essa procura já fez controladores"
     log "  de RGB pararem de responder: ligue só se a sua memória ou placa de vídeo tem RGB."
     grava_root "$OPENRGB_I2C" <<<"i2c-dev"
-    grava_root "$OPENRGB_SMBUS" <<<'# Gerado pelo Control Center FH: OpenRGB no SMBus (RGB de memória e de placas de vídeo)
+    grava_root "$OPENRGB_SMBUS" <<<'# Gerado pelo Control Center: OpenRGB no SMBus (RGB de memória e de placas de vídeo)
 KERNEL=="i2c-[0-9]*", TAG+="uaccess"'
     root modprobe i2c-dev
     root udevadm control --reload-rules
@@ -2501,7 +2501,7 @@ DNS_ESCOLHA="$ESCOLHAS/dns"
 instalar_dispatcher() {
     grava_root "$DISPATCHER" <<'EOF'
 #!/bin/sh
-# Gerado pelo Control Center FH: mantém os ajustes de rede em toda conexão nova.
+# Gerado pelo Control Center: mantém os ajustes de rede em toda conexão nova.
 IFACE="$1"; ACAO="$2"
 [ "$ACAO" = up ] || exit 0
 # Wi-Fi sem economia de energia (se o ajuste estiver ligado)
@@ -2620,7 +2620,7 @@ otim_manutencao() {
         systemctl cat "$t.service" >/dev/null 2>&1 || continue
         root mkdir -p "/etc/systemd/system/$t.service.d"
         grava_root "/etc/systemd/system/$t.service.d/$MANUT_DROPIN" <<'EOF'
-# Gerado pelo Control Center FH: não disputa o disco logo depois do boot
+# Gerado pelo Control Center: não disputa o disco logo depois do boot
 [Service]
 Nice=19
 IOSchedulingClass=idle
@@ -2863,7 +2863,7 @@ amd_performance_level=high"
     esac
     grava_root "$JG_AJUDANTE" <<'EOF'
 #!/bin/sh
-# Gerado pelo Control Center FH: roda quando um jogo abre (inicio) e quando fecha (fim)
+# Gerado pelo Control Center: roda quando um jogo abre (inicio) e quando fecha (fim)
 estado="/tmp/otimizador-jogo-$(id -u)"
 case "$1" in
 inicio)
@@ -3219,7 +3219,7 @@ otim_pontorestauracao() {
     grep -q '"backup_device_uuid" *: *"[^"]' /etc/timeshift/timeshift.json 2>/dev/null \
         || { falhou "o Timeshift não está configurado: configure pelo próprio Timeshift se quiser pontos de restauração"; return 1; }
     log "  pode levar alguns minutos na primeira vez (ele copia o sistema; das próximas, só o que mudou)"
-    root timeshift --create --comments "Control Center FH: antes de atualizar" --tags O
+    root timeshift --create --comments "Control Center: antes de atualizar" --tags O
 }
 otim_atualizarapt() {
     titulo "Atualizando o sistema (programas, kernel e drivers pelo apt)"
@@ -3785,7 +3785,7 @@ executar() {
     log "  Log completo: $LOG"
     echo "@@LIBERADO $(( depois - antes ))"
     if [ "$AUTOMATICO" -eq 1 ] && command -v notify-send >/dev/null; then
-        notify-send -i otimizador-mint "Control Center FH" \
+        notify-send -i otimizador-mint "Control Center" \
             "Limpeza automática feita: $(( depois - antes > 0 ? depois - antes : 0 )) MB liberados."
     fi
     [ "$SEM_MENU" -eq 1 ] && return
@@ -3898,7 +3898,7 @@ while true; do
         4 "Trocar perfil (atual: $PERFIL)" \
         5 "Disco: desfragmentar HD / TRIM no SSD" \
         6 "Desfazer otimizações" \
-        7 "Desinstalar o Control Center FH" \
+        7 "Desinstalar o Control Center" \
         8 "Sair" 3>&1 1>&2 2>&3) || exit 0
     case "$opcao" in
         1) menu_otimizar ;;

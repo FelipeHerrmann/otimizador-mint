@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Control Center FH - interface gráfica (GTK 3) para o otimizador-mint.sh."""
+"""Control Center - interface gráfica (GTK 3) para o otimizador-mint.sh."""
 import os
 import re
 import glob
@@ -27,6 +27,7 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 CASA = os.path.expanduser("~")
 
 sys.path.insert(0, AQUI)
+import tema  # noqa: E402
 try:
     import ferramentas_gui  # noqa: E402
 except ImportError:        # cópia incompleta (o guardião antigo só levava a janela): segue sem as ferramentas
@@ -854,7 +855,7 @@ NOMES.update({"ap-ponto": "Criar o ponto de restauração", "ap-fechar": "Fechar
               "ap-snap": "Remover os snaps", "ap-programas": "Remover programas instalados à mão",
               "ap-restos": "Apagar configurações, cache e atalhos", "ap-registros": "Limpar registros",
               "ap-conferir": "Conferir se saiu tudo"})
-NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinstalando o Control Center FH", 
+NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinstalando o Control Center", 
               "fraganalise": "Analisando a fragmentação do HD", "desfrag": "Desfragmentando o HD",
               "desfragsemanal": "Desfragmentação automática toda semana",
               "desfragmensal": "Desfragmentação automática todo mês",
@@ -1043,9 +1044,7 @@ FERRAMENTAS = [
 
 
 CSS = b"""
-/* Control Center FH: grafite, uma cor de destaque (azul #5b8def) e as cores de estado discretas. Sem gradientes. */
-@define-color destaque #5b8def;
-@define-color destaque_claro #8fb0f5;
+/* Control Center: grafite, uma cor de destaque (azul #5b8def) e as cores de estado discretas. Sem gradientes. */
 @define-color fundo #121316;
 @define-color fundo_lateral #0e0f11;
 @define-color borda #26282d;
@@ -1098,7 +1097,7 @@ button.toggle:checked, .efeito:checked, .linked button:checked {
 .icone-redondo { background-color: alpha(@theme_fg_color, 0.06); color: #c9ccd3; border-radius: 9px; padding: 8px; }
 .botao-principal { background-image: none; background-color: @destaque; color: white; font-weight: 700;
                    font-size: 11.5pt; border-radius: 10px; padding: 10px 28px; border: none; box-shadow: none; }
-.botao-principal:hover { background-color: #6c99f1; }
+.botao-principal:hover { background-color: @destaque_hover; }
 .botao-principal:disabled { opacity: 0.45; }
 .botao-principal label { color: white; }
 .botao-secundario { border-radius: 10px; padding: 9px 18px; }
@@ -1183,6 +1182,23 @@ image.cor-critico { color: @critico_texto; }
 .barra-atencao block.filled { background-color: @atencao; }
 .barra-critico block.filled { background-color: @critico; }
 """
+
+
+_PROVEDOR = []
+
+
+def aplicar_tema(cor=None):
+    """Carrega o CSS com a cor de destaque (e recarrega na hora quando você troca em Aparência)."""
+    if not _PROVEDOR:
+        _PROVEDOR.append(Gtk.CssProvider())
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), _PROVEDOR[0],
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    _PROVEDOR[0].load_from_data(tema.css_cores(cor) + CSS)
+    try:
+        ferramentas_gui.CORES[0] = tema.rgb(cor)
+        ferramentas_gui.CIANO = tema.rgb(cor)
+    except AttributeError:
+        pass
 
 
 def classe(w, *nomes):
@@ -1319,9 +1335,9 @@ class EditorCurva(Gtk.DrawingArea):
         for px, py in linha[1:]:
             cr.line_to(px, py)
         cr.line_to(x + w, y + h); cr.line_to(x, y + h); cr.close_path()
-        cr.set_source_rgba(0.357, 0.553, 0.937, 0.16); cr.fill()
+        cr.set_source_rgba(*tema.rgb(), 0.16); cr.fill()
         cr.set_line_width(2.5)
-        cr.set_source_rgba(0.357, 0.553, 0.937, 1)
+        cr.set_source_rgba(*tema.rgb(), 1)
         cr.move_to(*linha[0])
         for px, py in linha[1:]:
             cr.line_to(px, py)
@@ -1329,7 +1345,7 @@ class EditorCurva(Gtk.DrawingArea):
         for t, p in pts:
             px, py = self._xy(t, p)
             cr.arc(px, py, 6, 0, 6.2832)
-            cr.set_source_rgba(0.357, 0.553, 0.937, 1); cr.fill_preserve()
+            cr.set_source_rgba(*tema.rgb(), 1); cr.fill_preserve()
             cr.set_source_rgba(1, 1, 1, 0.9); cr.set_line_width(1.5); cr.stroke()
         if self.agora is not None and self.T0 <= self.agora <= self.T1:
             import ventoinhas as vt
@@ -1833,7 +1849,7 @@ def jogosgpu_onde():
 def estado_jogos(sis):
     e = {}
     ini = ler_arq(GAMEMODE_INI)
-    conf = "Gerado pelo Otimizador Mint" in ini or "Gerado pelo Control Center FH" in ini
+    conf = "Gerado pelo Otimizador Mint" in ini or "Gerado pelo Control Center" in ini
     placa = sis.get("jg_placa")
     ok = conf and bool(shutil.which("gamemoded")) and os.path.exists(JG_AJUDANTE)
     det = f"placa dos jogos: {placa['card']} ({placa['fab']})" if conf and placa else ""
@@ -1851,7 +1867,7 @@ def estado_jogos(sis):
         if shutil.which("xfconf-query") else ""
     e["atalhojogo"] = ("bandeja.py --modo-jogo" in at, "bandeja.py --modo-jogo" in at, "")
     mh = ler_arq(MANGOHUD_CONF)
-    mh_conf = "Gerado pelo Control Center FH" in mh or "Gerado pelo Otimizador Mint" in mh
+    mh_conf = "Gerado pelo Control Center" in mh or "Gerado pelo Otimizador Mint" in mh
     e["mangohud"] = (mh_conf and bool(shutil.which("mangohud")), mh_conf,
                      ("só o FPS" if "(minimo)" in mh else "completo") if mh_conf else "")
     env = ler_arq(SHADER_ENV)
@@ -2356,7 +2372,7 @@ EXTRA_AJUSTES = {
 }
 
 MODOS_CPU_UI = [("padrao", "Padrão do sistema",
-                 "O Control Center FH não mexe no processador: o Mint (e o TLP, se estiver ligado) decide sozinho."),
+                 "O Control Center não mexe no processador: o Mint (e o TLP, se estiver ligado) decide sozinho."),
                 ("automatico", "Automático (recomendado)", "")] + MODOS_CPU
 
 
@@ -2693,7 +2709,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
 
     # ------------------------------------------------ cabeçalho e menu lateral
     def _montar_cabecalho(self):
-        self.hb = Gtk.HeaderBar(show_close_button=True, title="Control Center FH")
+        self.hb = Gtk.HeaderBar(show_close_button=True, title="Control Center")
         self.set_titlebar(self.hb)
         if SIMULAR:
             self.hb.pack_start(classe(Gtk.Label(label="SIMULAÇÃO"), "aviso-sim"))
@@ -2705,7 +2721,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
                                                                  self._procurar_atualizacao(manual=True))),
                             ("Desfazer todas as otimizações…", self._desfazer),
                             ("Abrir a pasta de logs", lambda *_: abrir(LOG_DIR)),
-                            ("Sobre o Control Center FH", self._sobre)):
+                            ("Sobre o Control Center", self._sobre)):
             b = Gtk.ModelButton(text=texto)
             b.connect("clicked", acao)
             caixa.pack_start(b, False, False, 0)
@@ -2724,13 +2740,13 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
         caixa.pack_start(img, False, False, 0)
         textos = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
         textos.set_valign(Gtk.Align.CENTER)
-        textos.pack_start(rotulo("Control Center FH", "marca-nome"), False, False, 0)
+        textos.pack_start(rotulo("Control Center", "marca-nome"), False, False, 0)
         textos.pack_start(rotulo("By Felipe Herrmann", "marca-autor"), False, False, 0)
         caixa.pack_start(textos, False, False, 0)
         return caixa
 
     def _sobre(self, *_):
-        d = Gtk.AboutDialog(transient_for=self, modal=True, program_name="Control Center FH",
+        d = Gtk.AboutDialog(transient_for=self, modal=True, program_name="Control Center",
                             version=versao_local(), license_type=Gtk.License.MIT_X11,
                             authors=["Felipe Herrmann"], copyright="© 2026 Felipe Herrmann",
                             comments="By Felipe Herrmann. Otimiza o Linux Mint e cuida da saúde do PC, das "
@@ -3472,7 +3488,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
         self.atu_b_atualizar.set_no_show_all(True)
         caixa.pack_start(self.atu_b_atualizar, False, False, 0)
         row, self.atu_desc = linha_lista("software-update-available-symbolic",
-                                         f"Control Center FH {versao_local()}",
+                                         f"Control Center {versao_local()}",
                                          f"Procura a versão nova em {SITE.split('//')[-1]} (ou no GitHub). "
                                          "Atualizar não pede senha e mantém todos os seus ajustes.", caixa)
         lista.add(row)
@@ -3547,7 +3563,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
         if n:
             self.atu_novidades.set_text(f"{n} {'versão nova' if n == 1 else 'versões novas'} desde a sua: veja o "
                                         "que muda antes de atualizar.")
-        self.info_atu_txt.set_text(f"A versão {info['versao']} do Control Center FH está disponível "
+        self.info_atu_txt.set_text(f"A versão {info['versao']} do Control Center está disponível "
                                    f"(você tem a {atual}).")
         self.info_atu.set_reveal_child(True)
         return False
@@ -3679,7 +3695,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
         if not confirmado:
             blocos = [b for b in novidades_do_site(info) if versao_tupla(b["versao"]) > versao_tupla(versao_local())]
             if blocos and ler_config().get("mostrar_novidades", True):
-                if not self._janela_novidades(blocos, "Atualizar o Control Center FH",
+                if not self._janela_novidades(blocos, "Atualizar o Control Center",
                                               f"versão {versao_local()} → {info['versao']}", atualizar=info["versao"]):
                     return
             elif not self._confirmar(f"Atualizar para a versão {info['versao']}?",
@@ -3904,7 +3920,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
             self._apagar_plano()
         if self.modo == "desinstalar" and codigo in (0, 2) and not SIMULAR:
             self.desinstalado = True
-            self.p_titulo.set_text("Control Center FH desinstalado" + ("" if ok else " (com avisos)"))
+            self.p_titulo.set_text("Control Center desinstalado" + ("" if ok else " (com avisos)"))
             self.p_voltar.set_label("Fechar")
         if getattr(self, "reiniciar_depois", False):
             self.reiniciar_depois = False
@@ -3966,7 +3982,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
 
     def _desinstalar(self, *_):
         d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
-                              buttons=Gtk.ButtonsType.NONE, text="Desinstalar o Control Center FH?")
+                              buttons=Gtk.ButtonsType.NONE, text="Desinstalar o Control Center?")
         d.format_secondary_text("O programa sai do computador e do menu, junto com os logs e o histórico.")
         area = d.get_message_area()
         desfazer = Gtk.RadioButton.new_with_label(None, "Desfazer as otimizações (volta tudo ao padrão do Mint)")
@@ -4898,7 +4914,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
         dicas.append(("system-shutdown-symbolic", "Desligue pelo menu",
                       "Desligar no botão ou faltar luz no meio de uma gravação pode corromper arquivos. Um nobreak "
                       "protege contra quedas de energia."))
-        dicas.append(("alarm-symbolic", "O Control Center FH avisa sozinho",
+        dicas.append(("alarm-symbolic", "O Control Center avisa sozinho",
                       "Um minuto depois do login o app confere os discos e os componentes e mostra uma notificação "
                       "se aparecer um problema novo (setores ruins, desgaste alto, erros de hardware do processador, "
                       "da placa de vídeo ou da memória, bateria gasta)."))
@@ -5526,7 +5542,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
             caixa = self._faixa(
                 "preferences-color-symbolic", "Ativar o controle do RGB",
                 "O app usa por baixo o OpenRGB, o programa livre que conversa com o RGB da placa-mãe, de coolers, "
-                "fitas de LED, teclados e mouses de quase todas as marcas. Ele fica embutido no Control Center FH: "
+                "fitas de LED, teclados e mouses de quase todas as marcas. Ele fica embutido no Control Center: "
                 f"o app baixa a versão oficial ({rgb.VERSAO}, 37 MB) para dentro da pasta dele, confere o arquivo e libera "
                 "o acesso só pelo USB (pede a senha de administrador uma vez). Não aparece no menu nem abre janela.")
             b = Gtk.Button(label="Ativar o RGB")
@@ -5597,7 +5613,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
         rodape.pack_start(b, False, False, 0)
         b = Gtk.Button(label="Remover o OpenRGB")
         b.connect("clicked", lambda *_: self._confirmar(
-            "Remover o OpenRGB do Control Center FH?",
+            "Remover o OpenRGB do Control Center?",
             "O RGB fica como está até o PC ficar sem energia; depois volta ao padrão da placa.")
             and (rgb.parar_servidor(), self.iniciar(["openrgboff"])))
         rodape.pack_end(b, False, False, 0)
@@ -6661,9 +6677,62 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
         return False
 
     # ================================================ ABA SISTEMA
+    def _secao_aparencia(self, conteudo):
+        conteudo.pack_start(rotulo("Aparência", "secao"), False, False, 0)
+        lista = nova_lista()
+        cores = Gtk.Box(spacing=8)
+        self.ap_cores = {}
+        atual = tema.destaque()
+        for hexa, nome in tema.OPCOES:
+            b = Gtk.Button()
+            b.set_tooltip_text(nome)
+            classe(b, "cor-paleta")
+            prov = Gtk.CssProvider()
+            prov.load_from_data(f".cor-paleta {{ background-image: none; background-color: {hexa}; }}".encode())
+            b.get_style_context().add_provider(prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+            b.connect("clicked", lambda _b, c=hexa: self._trocar_destaque(c))
+            cores.pack_start(b, False, False, 0)
+            self.ap_cores[hexa] = b
+        outra = Gtk.ColorButton()
+        outra.set_tooltip_text("Outra cor")
+        rgba = Gdk.RGBA()
+        rgba.parse(atual)
+        outra.set_rgba(rgba)
+        outra.connect("color-set", lambda w: self._trocar_destaque("#" + "".join(
+            f"{round(x * 255):02x}" for x in (w.get_rgba().red, w.get_rgba().green, w.get_rgba().blue))))
+        cores.pack_start(outra, False, False, 0)
+        self.ap_outra = outra
+        row, self.ap_desc = linha_lista("preferences-desktop-theme-symbolic", "Cor de destaque",
+                                        "Botões, interruptores, barras, curvas e o ícone do app. Muda na hora.", cores)
+        lista.add(row)
+        conteudo.pack_start(lista, False, False, 0)
+        self._marcar_destaque(atual)
+
+    def _marcar_destaque(self, cor):
+        for hexa, b in self.ap_cores.items():
+            (b.get_style_context().add_class if hexa == cor else b.get_style_context().remove_class)("cor-escolhida")
+        nome = dict(tema.OPCOES).get(cor, cor)
+        self.ap_desc.set_text(f"{nome}. Botões, interruptores, barras, curvas e o ícone do app usam ela; o monitor de "
+                              "jogo e a bandeja também.")
+
+    def _trocar_destaque(self, cor):
+        tema.gravar(cor)
+        aplicar_tema(cor)
+        self._marcar_destaque(cor)
+        rgba = Gdk.RGBA()
+        rgba.parse(cor)
+        self.ap_outra.set_rgba(rgba)
+        self.queue_draw()
+        # a bandeja desenha o ícone com a cor: reabre ela, se estiver aberta
+        if not SIMULAR and sh("pgrep", "-f", "app/bandeja.py").strip():
+            subprocess.run(["pkill", "-f", "app/bandeja.py"])
+            subprocess.Popen([sys.executable, os.path.join(AQUI, "bandeja.py")], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     def _pagina_sistema(self):
         conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
         self._secao_atualizacao(conteudo)
+        self._secao_aparencia(conteudo)
         self._secao_ajustes(conteudo, "Controle rápido", ["bandeja", "atalhojogo"])
         if hasattr(self, "_secao_servicos_fundo"):
             self._secao_servicos_fundo(conteudo)
@@ -6737,7 +6806,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
         desin = nova_lista()
         b_desin = classe(Gtk.Button(label="Desinstalar"), "destructive-action")
         b_desin.connect("clicked", self._desinstalar)
-        row, _d = linha_lista("user-trash-symbolic", "Remover o Control Center FH",
+        row, _d = linha_lista("user-trash-symbolic", "Remover o Control Center",
                               "Tira o programa do computador. Você escolhe se as otimizações ficam ou são desfeitas.",
                               b_desin)
         desin.add(row)
@@ -6803,11 +6872,11 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
         if sw.get_active():
             os.makedirs(TIMER_DIR, exist_ok=True)
             with open(os.path.join(TIMER_DIR, servico), "w") as f:
-                f.write("[Unit]\nDescription=Control Center FH - limpeza semanal do cache velho\n\n"
+                f.write("[Unit]\nDescription=Control Center - limpeza semanal do cache velho\n\n"
                         f"[Service]\nType=oneshot\nNice=10\nIOSchedulingClass=idle\n"
                         f'ExecStart="{script}" --executar "cache navegadores" --automatico\n')
             with open(os.path.join(TIMER_DIR, TIMER), "w") as f:
-                f.write("[Unit]\nDescription=Control Center FH - limpeza semanal\n\n"
+                f.write("[Unit]\nDescription=Control Center - limpeza semanal\n\n"
                         "[Timer]\nOnCalendar=weekly\nPersistent=true\nRandomizedDelaySec=1h\n\n"
                         "[Install]\nWantedBy=timers.target\n")
             sh("systemctl", "--user", "daemon-reload")
@@ -7850,10 +7919,7 @@ class App(Gtk.Application):
         super().__init__(application_id="br.otimizador.mint", flags=Gio.ApplicationFlags.NON_UNIQUE)
 
     def do_activate(self):
-        prov = Gtk.CssProvider()
-        prov.load_from_data(CSS)
-        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov,
-                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        aplicar_tema()
         if not SIMULAR and not CAPTURA:
             renomear_atalhos_antigos()
         jan = Janela(self)
@@ -7963,7 +8029,7 @@ def avisar_discos():
     print(titulo, "|", texto)
     if SIMULAR:
         return
-    base = ["notify-send", "-i", "drive-harddisk" if so_disco else "computer", "-a", "Control Center FH",
+    base = ["notify-send", "-i", "drive-harddisk" if so_disco else "computer", "-a", "Control Center",
             "-u", "critical" if critico else "normal", titulo, texto]
     try:
         r = subprocess.run(base + ["-A", "abrir=Ver a saúde do PC", "--wait"], capture_output=True, text=True,
@@ -7978,13 +8044,14 @@ def avisar_discos():
 
 
 def renomear_atalhos_antigos():
-    """Os atalhos de login criados antes da troca de nome ainda diziam "Otimizador Mint"."""
+    """Os atalhos de login criados antes das trocas de nome ainda diziam "Otimizador Mint" ou "Control Center FH"."""
     pasta = os.path.join(CASA, ".config/autostart")
-    for f in glob.glob(os.path.join(pasta, "otimizador-*.desktop")):
+    for f in glob.glob(os.path.join(pasta, "otimizador-*.desktop")) + glob.glob(os.path.join(pasta, "control-center-*.desktop")):
         try:
             t = open(f).read()
-            if "Name=Otimizador Mint" in t:
-                open(f, "w").write(t.replace("Name=Otimizador Mint", "Name=Control Center FH"))
+            if "Name=Otimizador Mint" in t or "Name=Control Center FH" in t:
+                open(f, "w").write(t.replace("Name=Otimizador Mint", "Name=Control Center")
+                                   .replace("Name=Control Center FH", "Name=Control Center"))
         except OSError:
             pass
 
@@ -8025,7 +8092,7 @@ def verificar_no_login():
     if SIMULAR:
         return
     texto = f"{nomes}. Abra o app para aplicar de novo."
-    base = ["notify-send", "-i", "otimizador-mint", "-a", "Control Center FH",
+    base = ["notify-send", "-i", "otimizador-mint", "-a", "Control Center",
             "Um ajuste parou de valer" if len(problemas) == 1 else f"{len(problemas)} ajustes pararam de valer", texto]
     try:
         r = subprocess.run(base + ["-A", "abrir=Abrir e corrigir", "--wait"], capture_output=True, text=True,

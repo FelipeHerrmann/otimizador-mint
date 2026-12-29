@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Control Center FH: ícone na bandeja, perto do relógio.
+"""Control Center: ícone na bandeja, perto do relógio.
 
 Mostra a temperatura do processador no próprio ícone e, no menu, a da placa de vídeo. Troca com um clique o modo do
 processador, o perfil das ventoinhas, o RGB e o brilho do monitor, e liga o modo jogo (também pelo Ctrl+Alt+J).
@@ -19,7 +19,7 @@ sys.path.insert(0, AQUI)
 SCRIPT = os.path.join(AQUI, "otimizador-mint.sh")
 GUI = os.path.join(AQUI, "otimizador-mint-gui.py")
 CACHE = os.path.join(os.path.expanduser("~"), ".cache", "ccfh-bandeja")
-APP = "Control Center FH"
+APP = "Control Center"
 
 import gi  # noqa: E402
 gi.require_version("Gtk", "3.0")
@@ -124,12 +124,13 @@ def icone_png(temp, nivel):
     """PNG 64×64 com a temperatura do processador (o número aparece direto no painel)."""
     import cairo
     os.makedirs(CACHE, exist_ok=True)
-    nome = f"ccfh-{nivel}-{temp if temp is not None else 'x'}"
+    import tema
+    nome = f"ccfh-{tema.destaque()[1:]}-{nivel}-{temp if temp is not None else 'x'}"
     arq = os.path.join(CACHE, nome + ".png")
     if not os.path.exists(arq):
         sf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 64, 64)
         cr = cairo.Context(sf)
-        cor = {"ok": (0.357, 0.553, 0.937), "quente": (0.824, 0.6, 0.133), "critico": (0.973, 0.318, 0.286)}[nivel]
+        cor = {"ok": tema.rgb(), "quente": (0.824, 0.6, 0.133), "critico": (0.973, 0.318, 0.286)}[nivel]
         cr.set_source_rgba(0.086, 0.09, 0.102, 0.96)
         cr.arc(32, 32, 31, 0, 6.3)
         cr.fill()

@@ -1,11 +1,11 @@
-# Control Center FH
+# Control Center
 
 Central de controle do **Linux Mint 22.x XFCE**: otimiza o sistema e cuida da saúde do PC, das ventoinhas e do RGB,
 com segurança e botão de desfazer. (Antes se chamava Otimizador Mint.)
 
 🌐 **Site e download:** https://otimizador-mint.onrender.com
 
-![Janela do Control Center FH](site/static/tela.png)
+![Janela do Control Center](site/static/tela.png)
 
 - **Limpeza segura:** APT, Flatpak, logs, temporários e kernels antigos. Do cache, só sai o que está sem uso há 30 dias ou mais.
 - **Desempenho:** zram ou zswap (memória comprimida), ajuste de memória virtual, earlyoom contra travamentos, preload e o agendador de disco certo para HD ou SSD.
@@ -51,7 +51,7 @@ wget -qO- https://otimizador-mint.onrender.com/instalar | bash
 ```
 Ou baixe o [.zip pelo site](https://otimizador-mint.onrender.com/baixar), extraia e rode `bash instalar.sh` dentro da pasta.
 
-Depois procure **Control Center FH** no menu. Rode como seu usuário (sem sudo): a senha é pedida quando precisa.
+Depois procure **Control Center** no menu. Rode como seu usuário (sem sudo): a senha é pedida quando precisa.
 
 ## Atualizar
 O app procura a versão nova ao abrir e mostra uma faixa com **Ver novidades** e **Atualizar agora**

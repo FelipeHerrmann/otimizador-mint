@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Control Center FH: monitor de jogo.
+"""Control Center: monitor de jogo.
 
 Tela cheia no segundo monitor, sempre escura: uso e temperatura do processador e da placa de vídeo, memória, rede,
 disco e ventoinhas ao vivo, com a curva de cada ventoinha editável na hora (vale assim que você solta o ponto).
@@ -30,11 +30,12 @@ import psutil  # noqa: E402
 
 import controle as ct  # noqa: E402
 import saude_componentes as sc  # noqa: E402
+import tema  # noqa: E402
 import ventoinhas as vt  # noqa: E402
 
 HIST = 120                       # segundos nos gráficos
 # o destaque (azul) e a segunda série dos gráficos (cinza claro)
-DESTAQUE, SEGUNDA = (0.357, 0.553, 0.937), (0.78, 0.80, 0.84)
+DESTAQUE, SEGUNDA = tema.rgb(), (0.78, 0.80, 0.84)
 LARANJA, VERDE, VERMELHO = (0.824, 0.6, 0.133), (0.247, 0.725, 0.314), (0.973, 0.318, 0.286)
 FUNDO = (0.055, 0.059, 0.067)
 
@@ -46,13 +47,13 @@ window, .painel { background-color: #0e0f11; color: #e6e6e9; }
 .medio { font-size: 15pt; font-weight: 600; color: #f4f4f6; }
 .sub { font-size: 10.5pt; color: #8b8f98; }
 .cabecalho { font-size: 16pt; font-weight: 700; color: #f4f4f6; }
-.jogo { font-size: 12pt; font-weight: 600; color: #8fb0f5; }
+.jogo { font-size: 12pt; font-weight: 600; color: DESTAQUE_CLARO; }
 .relogio { font-size: 16pt; font-weight: 600; color: #c9ccd3; }
 button { background-image: none; background-color: #1c1d21; color: #e6e6e9; border: 1px solid #2b2d33;
          border-radius: 8px; padding: 6px 14px; font-weight: 600; text-shadow: none; box-shadow: none; }
 button:hover { background-color: #24262b; }
-button:checked, .ativo { background-image: none; background-color: rgba(91,141,239,0.18);
-         border-color: rgba(91,141,239,0.6); color: #ffffff; }
+button:checked, .ativo { background-image: none; background-color: alpha(DESTAQUE_COR, 0.18);
+         border-color: alpha(DESTAQUE_COR, 0.6); color: #ffffff; }
 .aviso { background-color: rgba(210,153,34,0.10); border: 1px solid rgba(210,153,34,0.45); border-radius: 10px;
          padding: 10px 14px; color: #e3b341; }
 """
@@ -387,9 +388,10 @@ class Curva(Gtk.DrawingArea):
 # ================================================================ a janela
 class Painel(Gtk.Window):
     def __init__(self, monitor=None, janela=False):
-        super().__init__(title="Control Center FH: monitor de jogo")
+        super().__init__(title="Control Center: monitor de jogo")
         prov = Gtk.CssProvider()
-        prov.load_from_data(CSS)
+        prov.load_from_data(CSS.replace(b"DESTAQUE_CLARO", tema.claro().encode())
+                            .replace(b"DESTAQUE_COR", tema.destaque().encode()))
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
         self.get_style_context().add_class("painel")

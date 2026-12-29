@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Saúde dos discos do Control Center FH: HD, SSD SATA e SSD NVMe.
+"""Saúde dos discos do Control Center: HD, SSD SATA e SSD NVMe.
 
 Tudo sem senha: SMART pelo UDisks2 (o mesmo que o app Discos usa), conexão pelo /sys,
 partições pelo lsblk e erros do kernel pelo journal. Só o autoteste do próprio disco

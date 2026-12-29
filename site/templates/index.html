@@ -27,9 +27,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Control Center FH: otimize o Linux Mint XFCE e controle o seu PC</title>
+  <title>Control Center: otimize o Linux Mint XFCE e controle o seu PC</title>
   <meta name="description" content="Central de controle gratuita para o Linux Mint XFCE: otimiza o sistema, mostra a saúde de cada peça do PC, controla as ventoinhas e o RGB e ajusta os jogos para o seu hardware.">
-  <meta property="og:title" content="Control Center FH">
+  <meta property="og:title" content="Control Center">
   <meta name="author" content="Felipe Herrmann">
   <meta property="og:description" content="Otimize o Linux Mint XFCE e controle o PC inteiro: saúde dos componentes, ventoinhas, RGB e jogos.">
   <meta property="og:image" content="{{ url_for('static', filename='tela.png', _external=True) }}">
@@ -42,7 +42,7 @@
   <div class="container topo-in">
     <a class="marca" href="#">
       <img src="{{ url_for('static', filename='icone.svg') }}" alt="" width="32" height="32">
-      <span class="marca-txt">Control Center FH<small>By Felipe Herrmann</small></span>
+      <span class="marca-txt">Control Center<small>By Felipe Herrmann</small></span>
     </a>
     <nav>
       <a href="#recursos">Recursos</a>
@@ -77,8 +77,8 @@
 
     <div class="container">
       <figure class="janela">
-        <div class="janela-barra"><i></i><i></i><i></i><span>Control Center FH</span></div>
-        <img src="{{ url_for('static', filename='tela.png') }}" alt="Janela do Control Center FH na página Saúde dos componentes: o estado de cada peça do PC e o cartão do processador com temperatura, uso, clock e o teste de carga" width="1040" height="706">
+        <div class="janela-barra"><i></i><i></i><i></i><span>Control Center</span></div>
+        <img src="{{ url_for('static', filename='tela.png') }}" alt="Janela do Control Center na página Saúde dos componentes: o estado de cada peça do PC e o cartão do processador com temperatura, uso, clock e o teste de carga" width="1040" height="706">
       </figure>
     </div>
   </section>
@@ -173,7 +173,7 @@
         <div class="passo">
           <span class="num">3</span>
           <h3>Abra pelo menu</h3>
-          <p>Procure por <strong>Control Center FH</strong> no menu de aplicativos.</p>
+          <p>Procure por <strong>Control Center</strong> no menu de aplicativos.</p>
         </div>
       </div>
 
@@ -218,8 +218,8 @@
 
 <footer class="rodape">
   <div class="container">
-    <p class="assinatura"><img src="{{ url_for('static', filename='icone.svg') }}" alt="">Control Center FH · by <b>Felipe Herrmann</b></p>
-    <p>Control Center FH v{{ pacote.versao }}{% if pacote.atualizado %} · atualizado em {{ pacote.atualizado.strftime('%d/%m/%Y') }}{% endif %}</p>
+    <p class="assinatura"><img src="{{ url_for('static', filename='icone.svg') }}" alt="">Control Center · by <b>Felipe Herrmann</b></p>
+    <p>Control Center v{{ pacote.versao }}{% if pacote.atualizado %} · atualizado em {{ pacote.atualizado.strftime('%d/%m/%Y') }}{% endif %}</p>
     <p class="mini">Projeto independente, sem ligação oficial com o Linux Mint. Use por sua conta e risco. Recomendamos criar um ponto de restauração no Timeshift antes.</p>
   </div>
 </footer>

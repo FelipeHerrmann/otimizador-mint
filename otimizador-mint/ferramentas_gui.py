@@ -1,4 +1,4 @@
-"""Control Center FH: janelas das ferramentas da Saúde dos componentes.
+"""Control Center: janelas das ferramentas da Saúde dos componentes.
 
 Microfone, webcam, controle de jogo, histórico de temperaturas, brilho do monitor, benchmark e autonomia da
 bateria. A janela principal herda FerramentasMixin; `g` é o módulo da janela (rotulo, classe, SCRIPT...),
@@ -16,10 +16,11 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk   # noqa: E402
 
 import ferramentas as fe   # noqa: E402
+import tema   # noqa: E402
 
 g = None        # o módulo da janela principal
 
-CORES = [(0.357, 0.553, 0.937), (0.78, 0.80, 0.84), (0.55, 0.58, 0.64), (0.247, 0.725, 0.314), (0.824, 0.6, 0.133)]
+CORES = [tema.rgb(), (0.78, 0.80, 0.84), (0.55, 0.58, 0.64), (0.247, 0.725, 0.314), (0.824, 0.6, 0.133)]
 CIANO = CORES[0]
 
 
