@@ -102,6 +102,19 @@ def url_base():
 
 # ------------------------------------------------------------------ conteúdo
 RECURSOS = [
+    ("heart", "Saúde dos componentes",
+     "Processador, placa de vídeo, memória, placa-mãe, bateria e discos: temperatura ao vivo, erros de hardware, "
+     "cada pente de RAM e o canal, teste de carga do processador, teste completo da memória, SMART explicado, "
+     "autoteste e velocidade do disco e aviso no login quando surge um problema."),
+    ("fan", "Ventoinhas",
+     "Perfis prontos ou a curva de cada ventoinha, arrastando os pontos, para a placa-mãe e as placas de vídeo "
+     "NVIDIA e AMD, com travas de segurança. Instala o driver das ventoinhas das placas Gigabyte em modo de teste."),
+    ("palette", "RGB",
+     "O OpenRGB embutido no app: efeito, cor, brilho e velocidade na hora, para placa-mãe, ventoinhas, fitas de "
+     "LED e periféricos. Só pelo USB por padrão e reaplicado em cada login."),
+    ("game", "Jogos",
+     "Detecta a placa de vídeo e ajusta para ela: GameMode, cache de shaders maior, ntsync para o Proton e, em "
+     "notebook com duas placas, os jogos na dedicada."),
     ("broom", "Limpeza segura",
      "APT, Flatpak, logs, temporários, lixeira e kernels antigos. Do cache, só sai o que não é usado há 30 dias ou mais."),
     ("bolt", "Desempenho",
@@ -129,13 +142,6 @@ RECURSOS = [
     ("disk", "SSD e NVMe",
      "Agendador certo para HD, SSD SATA e NVMe, TRIM semanal, NVMe sem economia de energia (APST) e a "
      "saúde do disco: vida útil restante, quanto já gravou, horas ligado e temperatura."),
-    ("pulse", "Saúde dos componentes",
-     "Processador, placa de vídeo, memória, placa-mãe, bateria e discos: temperatura ao vivo, erros de hardware, "
-     "cada pente de RAM e o canal, teste de carga do processador, teste completo da memória, SMART explicado, "
-     "autoteste e velocidade do disco e aviso no login quando surge um problema."),
-    ("pulse", "Ventoinhas e RGB",
-     "Perfis prontos ou a curva de cada ventoinha, arrastando os pontos, para a placa-mãe e as placas de vídeo, "
-     "com travas de segurança, o driver das ventoinhas das placas Gigabyte e o RGB pelo OpenRGB."),
     ("disk", "Espaço em disco",
      "Maiores pastas, arquivos grandes, cache de cada programa e kernels instalados."),
     ("shield", "Sistema",
@@ -165,7 +171,7 @@ PERGUNTAS = [
      "Não. Ele só mexe em cache, logs, temporários e pacotes sem uso. Senhas, histórico e cookies do navegador "
      "não são tocados, e o navegador aberto é pulado. A lixeira só é esvaziada se você marcar essa opção."),
     ("Como desinstalar?",
-     "Na aba Sistema, no fim da página, clique em “Desinstalar”. Você escolhe se as otimizações são desfeitas "
+     "Na página Manutenção, no fim, clique em “Desinstalar”. Você escolhe se as otimizações são desfeitas "
      "ou continuam aplicadas. Pelo terminal: otimizador-mint --desinstalar."),
     ("Preciso desfragmentar o Linux?",
      "Num HD, às vezes: o ext4 evita a fragmentação, mas ela cresce com o disco cheio. A aba Disco mede e diz "
@@ -180,8 +186,19 @@ PERGUNTAS = [
     ("Posso testar sem mudar nada?",
      "Pode. Rode otimizador-mint-gui --simular: a janela mostra tudo o que faria, sem aplicar nada."),
     ("Por que pede senha?",
-     "Limpar o APT e ajustar o kernel exigem administrador. A senha é pedida pela janela do próprio sistema "
-     "e nunca é salva. Rode o programa como seu usuário, sem sudo."),
+     "Limpar o APT, ajustar o kernel e controlar as ventoinhas exigem administrador. A senha é pedida uma vez "
+     "pela janela do próprio sistema, vale por 30 minutos e nunca é salva. Rode o programa como seu usuário, sem sudo."),
+    ("Mexer nas ventoinhas é seguro?",
+     "As travas não deixam a ventoinha abaixo do mínimo dela e põem tudo a 100 % se o processador chegar a 90 °C ou a "
+     "placa de vídeo ficar perto do limite, em qualquer modo. Se a temperatura não puder ser lida ou o serviço parar, "
+     "as ventoinhas voltam para o automático do BIOS e do driver."),
+    ("O RGB funciona na minha placa?",
+     "O app usa o OpenRGB, que conversa com placas-mãe Gigabyte, ASUS, MSI e ASRock, coolers, fitas de LED, teclados "
+     "e mouses de várias marcas. Ventoinhas ligadas num hub do gabinete que não vai para a placa-mãe não têm como ser "
+     "controladas por nenhum programa."),
+    ("Por que o nome mudou?",
+     "O app começou como Otimizador Mint e cresceu: hoje cuida da saúde do PC, das ventoinhas, do RGB e dos jogos. "
+     "Quem já tinha instalado não precisa fazer nada: tudo continua valendo."),
     ("Qual perfil escolher?",
      "O app detecta a sua RAM e já marca o perfil recomendado: 4 GB para máquinas mais fracas e 8 GB ou mais para uso normal."),
 ]

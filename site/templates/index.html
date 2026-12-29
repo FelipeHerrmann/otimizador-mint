@@ -14,6 +14,10 @@
 {%- elif nome == "eye" -%}<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>
 {%- elif nome == "lock" -%}<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/>
 {%- elif nome == "download" -%}<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>
+{%- elif nome == "fan" -%}<circle cx="12" cy="12" r="2"/><path d="M12 10c0-4 1-7 4-7 2 0 3 2 2 4-1 1.5-3 2.5-6 3M14 12c4 0 7 1 7 4 0 2-2 3-4 2-1.5-1-2.5-3-3-6M12 14c0 4-1 7-4 7-2 0-3-2-2-4 1-1.5 3-2.5 6-3M10 12c-4 0-7-1-7-4 0-2 2-3 4-2 1.5 1 2.5 3 3 6"/>
+{%- elif nome == "palette" -%}<path d="M12 3a9 9 0 100 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4A4.6 4.6 0 0021 9.8C21 6 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15.5" cy="7.5" r="1.2"/>
+{%- elif nome == "heart" -%}<path d="M12 20s-7-4.5-9-9c-1.3-3 .7-6 3.8-6 2 0 3.4 1.2 4.2 2.5C11.8 6.2 13.2 5 15.2 5c3.1 0 5.1 3 3.8 6-2 4.5-7 9-7 9z"/><path d="M7 12h2.5l1.5-2.5 2 4 1.5-1.5H17"/>
+{%- elif nome == "game" -%}<path d="M7 9h10a4 4 0 014 4v2a3 3 0 01-5.3 1.9L14 15h-4l-1.7 1.9A3 3 0 013 15v-2a4 4 0 014-4z"/><path d="M8 11v3M6.5 12.5h3M15.5 12h.01M17.5 13.5h.01"/>
 {%- elif nome == "copy" -%}<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/>
 {%- endif -%}
 </svg>
@@ -24,9 +28,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Control Center FH: otimize o Linux Mint XFCE e controle o seu PC</title>
-  <meta name="description" content="App gratuito que limpa o lixo e deixa o Linux Mint XFCE mais rápido: zram, earlyoom, limpeza segura de cache, monitor e mais.">
+  <meta name="description" content="Central de controle gratuita para o Linux Mint XFCE: otimiza o sistema, mostra a saúde de cada peça do PC, controla as ventoinhas e o RGB e ajusta os jogos para o seu hardware.">
   <meta property="og:title" content="Control Center FH">
-  <meta property="og:description" content="Limpe o lixo e deixe o Linux Mint XFCE mais rápido, com segurança.">
+  <meta property="og:description" content="Otimize o Linux Mint XFCE e controle o PC inteiro: saúde dos componentes, ventoinhas, RGB e jogos.">
   <meta property="og:image" content="{{ url_for('static', filename='tela.png', _external=True) }}">
   <link rel="icon" href="{{ url_for('static', filename='icone.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
@@ -54,10 +58,10 @@
   <section class="heroi">
     <div class="container heroi-in">
       <span class="selo">Grátis · Código aberto · Versão {{ pacote.versao }}</span>
-      <h1>Seu Linux Mint <em>mais leve</em>,<br>em um clique.</h1>
+      <h1>O seu PC inteiro,<br><em>sob controle</em>.</h1>
       <p class="sub">
-        Limpa o lixo, ajusta a memória e evita travamentos no Linux Mint XFCE.
-        Tudo com segurança e com botão de desfazer.
+        Deixa o Linux Mint XFCE mais leve, mostra a saúde de cada peça, controla as ventoinhas e o RGB
+        e ajusta os jogos para o seu hardware. Tudo com segurança e com botão de desfazer.
       </p>
       <div class="acoes">
         <a class="btn" href="{{ url_for('baixar_zip') }}">{{ icone("download") }} Baixar .zip <small>{{ pacote.tamanho }}</small></a>
@@ -73,7 +77,7 @@
     <div class="container">
       <figure class="janela">
         <div class="janela-barra"><i></i><i></i><i></i><span>Control Center FH</span></div>
-        <img src="{{ url_for('static', filename='tela.png') }}" alt="Janela do Control Center FH: cartões de memória, disco, lixo encontrado e tempo de boot, com as listas de Limpeza e Desempenho" width="1040" height="764">
+        <img src="{{ url_for('static', filename='tela.png') }}" alt="Janela do Control Center FH na página Saúde dos componentes: o estado de cada peça do PC e o cartão do processador com temperatura, uso, clock e o teste de carga" width="1040" height="706">
       </figure>
     </div>
   </section>
@@ -82,7 +86,7 @@
   <section id="recursos" class="secao">
     <div class="container">
       <h2>Tudo o que ele faz</h2>
-      <p class="secao-sub">15 páginas num menu lateral, para HD, SSD e NVMe. Cada ajuste explica o que muda, mostra se está valendo e fica ligado depois de reiniciar, até você desligar.</p>
+      <p class="secao-sub">15 páginas num menu lateral, do PC mais simples ao de jogos. Cada ajuste explica o que muda, mostra se está valendo e fica ligado depois de reiniciar, até você desligar.</p>
       <div class="grade">
         {% for ic, titulo, texto in recursos %}
         <article class="cartao">
@@ -205,7 +209,7 @@
 
   <section class="cta">
     <div class="container">
-      <h2>Pronto para deixar o Mint mais rápido?</h2>
+      <h2>Pronto para ter o PC sob controle?</h2>
       <a class="btn" href="{{ url_for('baixar_zip') }}">{{ icone("download") }} Baixar agora</a>
     </div>
   </section>

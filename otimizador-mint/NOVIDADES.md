@@ -1,5 +1,9 @@
 # Novidades do Control Center FH
 
+## 1.27
+- Ícone novo para o Control Center FH: painel escuro com um medidor nas cores do RGB e o monograma FH, nítido do menu (16 px) ao tamanho grande
+- Site renovado para o nome novo: texto principal, cartões de Saúde dos componentes, Ventoinhas, RGB e Jogos em destaque, dúvidas sobre ventoinhas, RGB e a troca de nome, e a foto da janela atualizada
+
 ## 1.26
 - O Otimizador Mint agora se chama **Control Center FH**: ele já faz bem mais que otimizar (saúde dos componentes, ventoinhas, RGB, jogos)
 - O nome novo aparece na janela, no menu de aplicativos, nas notificações, nos textos e no site. Também dá para abrir pelo comando `control-center-fh`
