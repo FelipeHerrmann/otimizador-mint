@@ -886,6 +886,27 @@ FERRAMENTAS = [
 
 
 CSS = b"""
+window.background { background-color: #0f1526; }
+headerbar { background-image: none; background-color: #0a0f1d; border-bottom: 1px solid #1b2440;
+            box-shadow: none; }
+.marca-nome { font-size: 11pt; font-weight: 800; }
+.marca-autor { font-size: 8pt; opacity: 0.6; }
+.marca { padding: 16px 16px 6px 18px; }
+button { background-image: none; background-color: #17213a; border: 1px solid #25314f; color: #e6ebf5;
+         box-shadow: none; text-shadow: none; }
+button:hover { background-color: #1e2b4a; border-color: #2d3d66; }
+button:active { background-color: #22305a; }
+button:disabled { opacity: 0.5; }
+headerbar button, .titlebar button, button.titlebutton, popover button, modelbutton, button.flat {
+    background-color: transparent; border-color: transparent; }
+headerbar button:hover, popover modelbutton:hover { background-color: alpha(#ffffff, 0.08); }
+scale highlight { background-color: #22c8f0; background-image: linear-gradient(90deg, #1fb5ea, #7c5cf5); }
+scale slider { background-color: white; }
+checkbutton check:checked, check:checked, radio:checked { background-color: #1fb5ea; border-color: #1fb5ea; color: white; }
+spinbutton:focus, entry:focus { border-color: #22c8f0; }
+button.toggle:checked, .efeito:checked { background-image: linear-gradient(120deg, alpha(#1fb5ea, 0.35), alpha(#7c5cf5, 0.30));
+    border-color: alpha(#22c8f0, 0.6); }
+.linked button:checked { background-image: linear-gradient(120deg, alpha(#1fb5ea, 0.35), alpha(#7c5cf5, 0.30)); }
 .cartao { background-color: alpha(@theme_fg_color, 0.05); border: 1px solid alpha(@theme_fg_color, 0.08);
           border-radius: 14px; padding: 16px 18px; }
 .cartao-titulo { font-size: 9pt; font-weight: bold; opacity: 0.65; letter-spacing: 1px; }
@@ -899,11 +920,11 @@ CSS = b"""
 .lista row:not(:last-child) { border-bottom: 1px solid alpha(@theme_fg_color, 0.06); }
 .linha-titulo { font-weight: bold; }
 .linha-sub { font-size: 9pt; opacity: 0.68; }
-.icone-redondo { background-color: alpha(#35a854, 0.18); color: #5fd17f; border-radius: 10px; padding: 8px; }
-.botao-principal { background-image: linear-gradient(to bottom, #43c063, #2e9a4b); color: white;
+.icone-redondo { background-color: alpha(#22c8f0, 0.14); color: #5fd6f5; border-radius: 10px; padding: 8px; }
+.botao-principal { background-image: linear-gradient(120deg, #1fb5ea, #7c5cf5); color: white;
                    font-weight: 800; font-size: 12pt; border-radius: 12px; padding: 10px 28px; border: none;
-                   box-shadow: 0 2px 8px alpha(#2e9a4b, 0.45); }
-.botao-principal:hover { background-image: linear-gradient(to bottom, #4fd06f, #34a854); }
+                   box-shadow: 0 2px 10px alpha(#3b82f6, 0.45); }
+.botao-principal:hover { background-image: linear-gradient(120deg, #3cc6f2, #9270f8); }
 .botao-principal:disabled { opacity: 0.45; }
 .botao-principal label { color: white; }
 .botao-secundario { border-radius: 12px; padding: 10px 18px; }
@@ -913,51 +934,51 @@ switch { background-image: none; background-color: alpha(@theme_fg_color, 0.18);
 switch image { color: transparent; -gtk-icon-source: none; }
 switch slider { background-image: none; background-color: white; border: none; border-radius: 50%;
                 min-width: 22px; min-height: 22px; margin: 1px; box-shadow: 0 1px 3px alpha(black, 0.35); }
-switch:checked { background-color: #35a854; }
+switch:checked { background-image: linear-gradient(90deg, #1fb5ea, #7c5cf5); }
 levelbar trough { border-radius: 6px; min-height: 8px; }
-levelbar block.filled { background-color: #43c063; border-radius: 6px; }
+levelbar block.filled { background-color: #22c8f0; border-radius: 6px; }
 levelbar block.high { background-color: #e0a92e; border-radius: 6px; }
 levelbar block.full { background-color: #e05a4f; border-radius: 6px; }
 levelbar block { border: none; }
 .barra-boot block.filled, .barra-boot block.low, .barra-boot block.high, .barra-boot block.full {
     background-color: #e0a92e; }
 .barra-neutra block.filled, .barra-neutra block.low, .barra-neutra block.high, .barra-neutra block.full {
-    background-color: #43c063; }
+    background-color: #22c8f0; }
 .grande { font-size: 22pt; font-weight: 800; }
 .passo-atual { font-size: 11pt; opacity: 0.8; }
 progressbar trough { min-height: 12px; border-radius: 6px; }
-progressbar progress { min-height: 12px; border-radius: 6px; background-color: #43c063;
-                       background-image: none; border: none; }
+progressbar progress { min-height: 12px; border-radius: 6px; background-color: #22c8f0;
+                       background-image: linear-gradient(90deg, #5bd13c, #22c8f0, #a855f7); border: none; }
 .terminal { font-family: monospace; font-size: 9pt; }
-.terminal text { background-color: alpha(black, 0.35); color: #cfe8d5; }
+.terminal text { background-color: alpha(black, 0.35); color: #cfe3f5; }
 .aviso-sim { background-color: alpha(#e0a92e, 0.2); border-radius: 8px; padding: 4px 10px;
              font-weight: bold; font-size: 9pt; }
 .tag { border-radius: 8px; padding: 2px 9px; font-size: 8pt; font-weight: bold; }
-.tag-pode { background-color: alpha(#35a854, 0.22); color: #6fdc8c; }
+.tag-pode { background-color: alpha(#22c8f0, 0.18); color: #6fd8f5; }
 .tag-imp { background-color: alpha(#e0a92e, 0.22); color: #f0c060; }
 .tag-opc { background-color: alpha(#4a90d9, 0.22); color: #8fbff0; }
 .tag-lento { background-color: alpha(#e05a4f, 0.22); color: #f08a80; }
 .status { opacity: 0.75; font-size: 9pt; }
 stackswitcher button { padding: 4px 14px; }
-.lateral { background-color: alpha(@theme_fg_color, 0.035); }
+.lateral { background-color: #0a0f1d; }
 .barra-lateral { background: transparent; padding: 6px 0 12px 0; }
 .barra-lateral row { padding: 8px 12px; margin: 1px 10px; border-radius: 10px; }
 .barra-lateral row:hover { background-color: alpha(@theme_fg_color, 0.06); }
-.barra-lateral row:selected { background-color: alpha(#35a854, 0.20); color: @theme_fg_color; }
-.barra-lateral row:selected image { color: #5fd17f; }
+.barra-lateral row:selected { background-color: transparent; background-image: linear-gradient(90deg, alpha(#22c8f0, 0.24), alpha(#7c5cf5, 0.16)); color: @theme_fg_color; }
+.barra-lateral row:selected image { color: #5fd6f5; }
 .grupo-menu { font-size: 8pt; font-weight: bold; opacity: 0.5; letter-spacing: 1px; margin: 12px 0 2px 2px; }
 .badge { background-color: #e0a92e; color: #1d1d1d; border-radius: 9px; padding: 0 7px;
          font-size: 8pt; font-weight: bold; }
 .titulo-pagina { font-size: 17pt; font-weight: 800; }
 .linha-titulo-grande { font-size: 12pt; font-weight: 800; }
-.destaque { background-image: linear-gradient(135deg, alpha(#35a854, 0.16), alpha(#35a854, 0.03));
-            border-color: alpha(#35a854, 0.35); }
+.destaque { background-image: linear-gradient(135deg, alpha(#22c8f0, 0.14), alpha(#7c5cf5, 0.06));
+            border-color: alpha(#22c8f0, 0.35); }
 .barra-aplicar { background-color: alpha(@theme_fg_color, 0.06); border-top: 1px solid alpha(@theme_fg_color, 0.12);
                  padding: 10px 22px; }
 .botao-aplicar { font-weight: bold; padding: 6px 22px; border-radius: 10px; }
-.faixa-atualizacao { background-image: linear-gradient(90deg, alpha(#35a854, 0.30), alpha(#35a854, 0.12));
-                     border-bottom: 1px solid alpha(#35a854, 0.45); padding: 8px 22px; }
-.faixa-atualizacao image { color: #6fdc8c; }
+.faixa-atualizacao { background-image: linear-gradient(90deg, alpha(#22c8f0, 0.28), alpha(#7c5cf5, 0.12));
+                     border-bottom: 1px solid alpha(#22c8f0, 0.45); padding: 8px 22px; }
+.faixa-atualizacao image { color: #6fd8f5; }
 .cor-paleta { min-width: 30px; min-height: 30px; padding: 0; border-radius: 999px; border: 2px solid alpha(@theme_fg_color, 0.15); box-shadow: none; }
 .cor-paleta:hover { border-color: alpha(@theme_fg_color, 0.6); }
 .cor-escolhida { border: 3px solid @theme_fg_color; }
@@ -2367,7 +2388,10 @@ class Janela(Gtk.ApplicationWindow):
         corpo = Gtk.Box()
         lateral = classe(Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER), "lateral")
         lateral.set_size_request(224, -1)
-        lateral.add(self._montar_menu())
+        coluna_lateral = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        coluna_lateral.pack_start(self._marca(), False, False, 0)
+        coluna_lateral.pack_start(self._montar_menu(), True, True, 0)
+        lateral.add(coluna_lateral)
         corpo.pack_start(lateral, False, False, 0)
         corpo.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 0)
         corpo.pack_start(self.conteudo, True, True, 0)
@@ -2404,10 +2428,27 @@ class Janela(Gtk.ApplicationWindow):
         menu.set_popover(pop)
         self.hb.pack_end(menu)
 
+    def _marca(self):
+        caixa = classe(Gtk.Box(spacing=10), "marca")
+        tema = Gtk.IconTheme.get_default()
+        try:
+            img = Gtk.Image.new_from_pixbuf(tema.load_icon("otimizador-mint", 34, 0))
+        except GLib.Error:
+            img = Gtk.Image.new_from_icon_name("computer-symbolic", Gtk.IconSize.DND)
+        caixa.pack_start(img, False, False, 0)
+        textos = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        textos.set_valign(Gtk.Align.CENTER)
+        textos.pack_start(rotulo("Control Center FH", "marca-nome"), False, False, 0)
+        textos.pack_start(rotulo("By Felipe Herrmann", "marca-autor"), False, False, 0)
+        caixa.pack_start(textos, False, False, 0)
+        return caixa
+
     def _sobre(self, *_):
         d = Gtk.AboutDialog(transient_for=self, modal=True, program_name="Control Center FH",
                             version=versao_local(), license_type=Gtk.License.MIT_X11,
-                            comments="Limpeza e ajustes para o Linux Mint XFCE, com desfazer e confirmação.",
+                            authors=["Felipe Herrmann"], copyright="© 2026 Felipe Herrmann",
+                            comments="By Felipe Herrmann. Otimiza o Linux Mint e cuida da saúde do PC, das "
+                                     "ventoinhas, do RGB e dos jogos, com desfazer e confirmação.",
                             website="https://otimizador-mint.onrender.com", website_label="Site e download")
         d.set_logo_icon_name("otimizador-mint")
         d.run()

@@ -1,5 +1,10 @@
 # Novidades do Control Center FH
 
+## 1.28
+- Visual novo, com as cores do ícone: fundo azul-marinho, destaques em ciano e roxo e o gradiente verde-ciano-roxo nos botões principais, barras de progresso e seleção. Verde, amarelo e vermelho ficam só para o estado das coisas (saudável, atenção, crítico)
+- "By Felipe Herrmann" no topo do menu lateral, ao lado do ícone, e na janela Sobre
+- Site com o mesmo visual e a assinatura no topo e no rodapé
+
 ## 1.27
 - Ícone novo para o Control Center FH: painel escuro com um medidor nas cores do RGB e o monograma FH, nítido do menu (16 px) ao tamanho grande
 - Site renovado para o nome novo: texto principal, cartões de Saúde dos componentes, Ventoinhas, RGB e Jogos em destaque, dúvidas sobre ventoinhas, RGB e a troca de nome, e a foto da janela atualizada
