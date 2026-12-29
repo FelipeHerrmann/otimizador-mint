@@ -269,17 +269,28 @@ def saude():
     return {"ok": True, "versao": pacote.versao, "sha256": pacote.sha256}
 
 
-def ler_novidades(limite=8):
-    """[{versao, itens}] a partir do NOVIDADES.md (a mais nova primeiro)."""
+def ler_novidades(limite=12):
+    """[{versao, itens, detalhes}] a partir do NOVIDADES.md (a mais nova primeiro).
+
+    detalhes: [(texto, [subitens])], para a janela de novidades do app. itens: só texto, com os subitens juntos
+    no fim, para as versões antigas do app que não conhecem "detalhes"."""
     arq = ARQUIVOS / "NOVIDADES.md"
     if not arq.is_file():
         return []
     novidades = []
     for linha in arq.read_text(errors="ignore").splitlines():
         if linha.startswith("## "):
-            novidades.append({"versao": linha[3:].split()[0], "itens": []})
-        elif linha.startswith("- ") and novidades:
-            novidades[-1]["itens"].append(linha[2:].strip())
+            novidades.append({"versao": linha[3:].split()[0], "detalhes": []})
+        elif not novidades:
+            continue
+        elif linha.startswith("- "):
+            novidades[-1]["detalhes"].append((linha[2:].strip(), []))
+        elif linha.startswith("  - ") and novidades[-1]["detalhes"]:
+            novidades[-1]["detalhes"][-1][1].append(linha.strip()[2:].strip())
+    for n in novidades:
+        n["itens"] = [(t.rstrip(":") + ": " + "; ".join(s.replace("**", "") for s in sub)) if sub else t
+                      for t, sub in n["detalhes"]]
+        n["itens"] = [i.replace("**", "") for i in n["itens"]]
     return novidades[:limite]
 
 

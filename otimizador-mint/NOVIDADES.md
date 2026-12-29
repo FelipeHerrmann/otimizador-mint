@@ -1,5 +1,10 @@
 # Novidades do Control Center FH
 
+## 1.39
+- Janela de novidades nova: cada versão num cartão (a mais nova aberta, as outras recolhidas), com rolagem, **X para fechar** e a opção **“Não mostrar mais as novidades sozinhas”**
+- Ela abre sozinha uma vez quando o app muda de versão (pelo botão Atualizar, pelo git ou pelo instalar.sh) e antes de atualizar, no lugar do texto gigante de antes
+- Na página Sistema, “Ver novidades” abre a mesma janela a qualquer hora
+
 ## 1.38
 - Código revisado e limpo: funções e variáveis sem uso removidas, o pedido de senha num lugar só e linhas longas organizadas
 - Corrigido: o histórico de temperaturas pedia a senha de administrador sem precisar (em PCs onde o sudo pede senha); mudar o estilo do MangoHud já instalado também não pede mais

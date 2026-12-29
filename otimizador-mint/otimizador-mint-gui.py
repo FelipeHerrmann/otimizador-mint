@@ -1084,6 +1084,12 @@ progressbar progress { min-height: 12px; border-radius: 6px; background-color: #
 .terminal text { background-color: alpha(black, 0.35); color: #cfe3f5; }
 .aviso-sim { background-color: alpha(#e0a92e, 0.2); border-radius: 8px; padding: 4px 10px;
              font-weight: bold; font-size: 9pt; }
+.nov-versao { font-size: 13pt; font-weight: bold; }
+.nov-item { font-size: 10.5pt; }
+.nov-sub { font-size: 10pt; color: alpha(@theme_fg_color, 0.78); }
+.nov-ponto { color: #22c8f0; font-weight: bold; }
+.nov-cabecalho { padding: 18px 22px 10px 22px; }
+.nov-rodape { padding: 10px 18px; border-top: 1px solid alpha(@theme_fg_color, 0.08); }
 .tag { border-radius: 8px; padding: 2px 9px; font-size: 8pt; font-weight: bold; }
 .tag-pode { background-color: alpha(#22c8f0, 0.18); color: #6fd8f5; }
 .tag-imp { background-color: alpha(#e0a92e, 0.22); color: #f0c060; }
@@ -2436,15 +2442,39 @@ def instalar_atualizacao(info):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def texto_novidades(info, atual):
-    """Novidades das versões entre a instalada e a nova."""
-    linhas = []
-    for bloco in info.get("novidades", []):
-        if versao_tupla(bloco["versao"]) <= versao_tupla(atual):
+def ler_novidades(texto):
+    """[{versao, itens: [(texto, [subitens])]}] de um NOVIDADES.md, a mais nova primeiro."""
+    blocos = []
+    for linha in texto.splitlines():
+        if linha.startswith("## "):
+            blocos.append({"versao": linha[3:].split()[0], "itens": []})
+        elif not blocos:
             continue
-        linhas.append(f"Versão {bloco['versao']}:")
-        linhas += [f"  • {item}" for item in bloco["itens"]]
-    return "\n".join(linhas)
+        elif linha.startswith("- "):
+            blocos[-1]["itens"].append((linha[2:].strip(), []))
+        elif re.match(r"\s{2,}- ", linha) and blocos[-1]["itens"]:
+            blocos[-1]["itens"][-1][1].append(linha.strip()[2:].strip())
+    return blocos
+
+
+def novidades_locais():
+    return ler_novidades(ler_arq(os.path.join(AQUI, "NOVIDADES.md")))
+
+
+def novidades_do_site(info):
+    """Os blocos que o site manda: com subitens ("detalhes") nas versões novas do site, só texto nas antigas."""
+    r = []
+    for b in info.get("novidades", []):
+        itens = b.get("detalhes") or [(t, []) for t in b.get("itens", [])]
+        r.append({"versao": b["versao"], "itens": [(t, list(sub)) for t, sub in itens]})
+    return r
+
+
+def pango_md(texto):
+    """**negrito** do Markdown para o Pango, com o resto escapado."""
+    partes = re.split(r"\*\*(.+?)\*\*", texto)
+    return "".join(GLib.markup_escape_text(p) if i % 2 == 0 else f"<b>{GLib.markup_escape_text(p)}</b>"
+                   for i, p in enumerate(partes))
 
 
 # ================================================================ janela
@@ -2589,6 +2619,8 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
         self._ir("inicio")
         if ler_config().get("procurar_ao_abrir", True) and not CAPTURA:
             GLib.timeout_add_seconds(3, lambda: (self._procurar_atualizacao(), False)[1])
+        if not CAPTURA and not SIMULAR:
+            GLib.timeout_add(900, self._novidades_ao_abrir)
 
     # ------------------------------------------------ cabeçalho e menu lateral
     def _montar_cabecalho(self):
@@ -3382,9 +3414,12 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
                               "Uma consulta rápida ao site, em segundo plano. Nada é instalado sem você mandar.",
                               self.atu_auto)[0])
         conteudo.pack_start(lista, False, False, 0)
-        self.atu_novidades = rotulo("", "intro", wrap=True)
-        self.atu_novidades.set_no_show_all(True)
-        conteudo.pack_start(self.atu_novidades, False, False, 0)
+        b_nov = classe(Gtk.Button(label="Ver novidades"), "botao-secundario")
+        b_nov.set_valign(Gtk.Align.CENTER)
+        b_nov.connect("clicked", self._ver_novidades)
+        self.atu_novidades_row, self.atu_novidades = linha_lista(
+            "starred-symbolic", "Novidades", "O que mudou em cada versão do app.", b_nov)
+        lista.add(self.atu_novidades_row)
         self.atu_info = None
 
     def _aviso_atualizacao(self):
@@ -3400,7 +3435,7 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
         atualizar = classe(Gtk.Button(label="Atualizar agora"), "suggested-action")
         atualizar.connect("clicked", lambda *_: (self.info_atu.set_reveal_child(False), self._atualizar_app()))
         novidades = Gtk.Button(label="Ver novidades")
-        novidades.connect("clicked", lambda *_: (self.info_atu.set_reveal_child(False), self._ir("sistema")))
+        novidades.connect("clicked", lambda *_: self._ver_novidades())
         caixa.pack_end(fechar, False, False, 0)
         caixa.pack_end(atualizar, False, False, 0)
         caixa.pack_end(novidades, False, False, 0)
@@ -3431,7 +3466,7 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
             self.atu_desc.set_text(f"Você já tem a versão mais nova ({atual}). Conferido em {quando}"
                                    + ("" if info["fonte"] == "site" else ", pelo GitHub") + ".")
             self.atu_b_atualizar.hide()
-            self.atu_novidades.hide()
+            self.atu_novidades.set_text("O que mudou em cada versão do app.")
             return False
         self.atu_info = info
         self.atu_desc.set_text(f"Versão {info['versao']} disponível (você tem a {atual}). "
@@ -3439,27 +3474,149 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
                                   if info.get("sha256") else "Vem do GitHub, por HTTPS."))
         self.atu_b_atualizar.set_label(f"Atualizar para {info['versao']}")
         self.atu_b_atualizar.show()
-        nov = texto_novidades(info, atual)
-        if nov:
-            self.atu_novidades.set_text("O que tem de novo:\n" + nov)
-            self.atu_novidades.show()
+        n = len([b for b in novidades_do_site(info) if versao_tupla(b["versao"]) > versao_tupla(atual)])
+        if n:
+            self.atu_novidades.set_text(f"{n} {'versão nova' if n == 1 else 'versões novas'} desde a sua: veja o "
+                                        "que muda antes de atualizar.")
         self.info_atu_txt.set_text(f"A versão {info['versao']} do Control Center FH está disponível "
                                    f"(você tem a {atual}).")
         self.info_atu.set_reveal_child(True)
         return False
 
-    def _atualizar_app(self, *_):
+    # ------------------------------------------------ novidades
+    def _janela_novidades(self, blocos, titulo, subtitulo, atualizar=None, automatica=False):
+        """Uma versão por cartão (só a mais nova aberta), com rolagem, X para fechar e "não mostrar mais".
+        atualizar: versão a instalar (põe o botão de atualizar). automatica: aberta sozinha depois de atualizar."""
+        j = Gtk.Window(transient_for=self, modal=True, type_hint=Gdk.WindowTypeHint.DIALOG)
+        j.set_default_size(680, 560)
+        j.set_position(Gtk.WindowPosition.CENTER_ON_PARENT)
+        hb = Gtk.HeaderBar(show_close_button=True, title=titulo, subtitle=subtitulo)
+        j.set_titlebar(hb)
+        raiz = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        topo = classe(Gtk.Box(spacing=14), "nov-cabecalho")
+        icone = Gtk.Image.new_from_icon_name("otimizador-mint", Gtk.IconSize.DIALOG)
+        icone.set_pixel_size(48)
+        topo.pack_start(icone, False, False, 0)
+        tx = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        n = len(blocos)
+        tx.pack_start(rotulo("O que tem de novo" if not automatica or not blocos else
+                             f"Novidades da versão {blocos[0]['versao']}" if n == 1 else
+                             "O que mudou desde a última vez", "grande"), False, False, 0)
+        tx.pack_start(rotulo(f"{n} versões, da mais nova para a mais antiga. Clique numa versão para abrir."
+                             if n > 1 else "Tudo o que mudou nesta versão.", "linha-sub", wrap=True), False, False, 0)
+        topo.pack_start(tx, True, True, 0)
+        raiz.pack_start(topo, False, False, 0)
+        lista = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=18, margin_top=4)
+        atual = versao_local()
+        for i, b in enumerate(blocos):
+            cartao = classe(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8), "cartao")
+            cab = Gtk.Box(spacing=10, hexpand=True)
+            cab.pack_start(rotulo(f"Versão {b['versao']}", "nov-versao"), False, False, 0)
+            if i == 0 and len(blocos) > 1:
+                cab.pack_start(classe(rotulo("mais nova", xalign=0.5), "tag", "tag-pode"), False, False, 0)
+            if b["versao"] == atual and not atualizar:
+                cab.pack_start(classe(rotulo("instalada", xalign=0.5), "tag", "tag-opc"), False, False, 0)
+            cab.pack_end(rotulo(f"{len(b['itens'])} {'mudança' if len(b['itens']) == 1 else 'mudanças'}",
+                                "linha-sub"), False, False, 0)
+            corpo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7, margin_top=4)
+            for texto, subs in b["itens"]:
+                linha = Gtk.Box(spacing=8)
+                ponto = classe(rotulo("•"), "nov-ponto")
+                ponto.set_valign(Gtk.Align.START)
+                linha.pack_start(ponto, False, False, 0)
+                t = classe(rotulo("", wrap=True, chars=70), "nov-item")
+                t.set_markup(pango_md(texto))
+                linha.pack_start(t, True, True, 0)
+                corpo.pack_start(linha, False, False, 0)
+                for sub in subs:
+                    ls = Gtk.Box(spacing=8, margin_start=22)
+                    ls.pack_start(classe(rotulo("–"), "nov-sub"), False, False, 0)
+                    ts = classe(rotulo("", wrap=True, chars=66), "nov-sub")
+                    ts.set_markup(pango_md(sub))
+                    ls.pack_start(ts, True, True, 0)
+                    corpo.pack_start(ls, False, False, 0)
+            exp = Gtk.Expander(expanded=(i == 0))
+            exp.set_label_widget(cab)
+            exp.add(corpo)
+            cartao.pack_start(exp, False, False, 0)
+            lista.pack_start(cartao, False, False, 0)
+        if not blocos:
+            lista.pack_start(rotulo("Nenhuma novidade listada.", "intro"), False, False, 0)
+        rol = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        rol.add(lista)
+        raiz.pack_start(rol, True, True, 0)
+        rodape = classe(Gtk.Box(spacing=10), "nov-rodape")
+        nao_mostrar = Gtk.CheckButton(label="Não mostrar mais as novidades sozinhas")
+        nao_mostrar.set_tooltip_text("O app não abre mais esta janela sozinho, nem depois de atualizar nem antes "
+                                     "de instalar uma versão nova. Ela continua em Sistema > Ver novidades.")
+        nao_mostrar.set_active(not ler_config().get("mostrar_novidades", True))
+        nao_mostrar.connect("toggled", lambda c: gravar_config(mostrar_novidades=not c.get_active()))
+        rodape.pack_start(nao_mostrar, False, False, 0)
+        resposta = {"ok": False}
+        if atualizar:
+            b_at = classe(Gtk.Button(label=f"Atualizar para {atualizar}"), "suggested-action")
+            b_at.connect("clicked", lambda *_: (resposta.update(ok=True), j.destroy()))
+            rodape.pack_end(b_at, False, False, 0)
+            b_nao = Gtk.Button(label="Agora não")
+            b_nao.connect("clicked", lambda *_: j.destroy())
+            rodape.pack_end(b_nao, False, False, 0)
+        else:
+            b_ok = classe(Gtk.Button(label="Entendi"), "suggested-action")
+            b_ok.connect("clicked", lambda *_: j.destroy())
+            rodape.pack_end(b_ok, False, False, 0)
+        raiz.pack_start(rodape, False, False, 0)
+        j.add(raiz)
+        j.connect("key-press-event", lambda _w, ev: ev.keyval == Gdk.KEY_Escape and (j.destroy(), True)[1])
+        j.show_all()
+        if atualizar:
+            laco = GLib.MainLoop()
+            j.connect("destroy", lambda *_: laco.quit())
+            laco.run()
+        return resposta["ok"]
+
+    def _ver_novidades(self, *_):
+        """Botão "Ver novidades": as da versão nova (se houver) ou as já instaladas."""
+        info = self.atu_info
+        if info and versao_tupla(info["versao"]) > versao_tupla(versao_local()):
+            blocos = [b for b in novidades_do_site(info)
+                      if versao_tupla(b["versao"]) > versao_tupla(versao_local())]
+            if self._janela_novidades(blocos, "Novidades", f"versão {versao_local()} → {info['versao']}",
+                                      atualizar=info["versao"]):
+                self._atualizar_app(confirmado=True)
+            return
+        self._janela_novidades(novidades_locais()[:12], "Novidades", f"você tem a versão {versao_local()}")
+
+    def _novidades_ao_abrir(self):
+        """Primeira abertura numa versão nova (atualizou pelo app, pelo git ou pelo instalar.sh): mostra o que
+        mudou desde a última versão aberta, uma vez. Na primeira vez que o app abre, só guarda a versão."""
+        cfg = ler_config()
+        atual = versao_local()
+        vista = cfg.get("versao_vista")
+        gravar_config(versao_vista=atual)
+        if not vista or versao_tupla(atual) <= versao_tupla(vista) or not cfg.get("mostrar_novidades", True):
+            return False
+        blocos = [b for b in novidades_locais() if versao_tupla(vista) < versao_tupla(b["versao"]) <= versao_tupla(atual)]
+        if blocos:
+            self._janela_novidades(blocos, "Novidades", f"atualizado da {vista} para a {atual}", automatica=True)
+        return False
+
+    def _atualizar_app(self, *_, confirmado=False):
         info = self.atu_info
         if not info:
             return
         if SIMULAR:
             self._confirmar("Modo simulação", "Na simulação nada é instalado. Abra o app normal para atualizar.")
             return
-        nov = texto_novidades(info, versao_local())
-        if not self._confirmar(f"Atualizar para a versão {info['versao']}?",
-                               (nov + "\n\n" if nov else "") + "Leva alguns segundos. Seus ajustes continuam como "
-                               "estão, e o app reabre na versão nova."):
-            return
+        if not confirmado:
+            blocos = [b for b in novidades_do_site(info) if versao_tupla(b["versao"]) > versao_tupla(versao_local())]
+            if blocos and ler_config().get("mostrar_novidades", True):
+                if not self._janela_novidades(blocos, "Atualizar o Control Center FH",
+                                              f"versão {versao_local()} → {info['versao']}", atualizar=info["versao"]):
+                    return
+            elif not self._confirmar(f"Atualizar para a versão {info['versao']}?",
+                                     "Leva alguns segundos. Seus ajustes continuam como estão, e o app reabre na "
+                                     "versão nova."):
+                return
         self.atu_b_atualizar.set_sensitive(False)
         self.atu_b_procurar.set_sensitive(False)
         self.atu_spin.start()
