@@ -27,7 +27,14 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 CASA = os.path.expanduser("~")
 
 sys.path.insert(0, AQUI)
-import ferramentas_gui  # noqa: E402
+try:
+    import ferramentas_gui  # noqa: E402
+except ImportError:        # cópia incompleta (o guardião antigo só levava a janela): segue sem as ferramentas
+    class _SemFerramentas:
+        class FerramentasMixin:
+            pass
+        fe = None
+    ferramentas_gui = _SemFerramentas()
 
 
 class _EsteModulo:
@@ -753,9 +760,11 @@ ITENS = [
      "Atualização do apt, índices de busca, man-db e backups esperam 10 min depois de ligar e rodam com "
      "prioridade mínima, sem disputar o disco com você", lambda p, s: True, SEMPRE),
     ("initramfs", "desempenho", "drive-harddisk-symbolic", "Initramfs enxuto",
-     "O boot carrega só os módulos deste PC (de ~90 para ~30 MB): menos para o disco ler. Os kernels "
-     "antigos ficam completos, de reserva", lambda p, s: False,
-     lambda s: os.path.exists("/etc/initramfs-tools/initramfs.conf")),
+     "O boot carrega só os módulos deste PC (costuma cair de ~90 para ~30 MB): menos para o disco ler. Os "
+     "kernels antigos ficam completos, de reserva. Com o driver da NVIDIA ele pode ficar maior: o app confere e, "
+     "se não ficar menor, volta ao completo sozinho", lambda p, s: False,
+     lambda s: os.path.exists("/etc/initramfs-tools/initramfs.conf")
+     and not os.path.exists(os.path.join(BACKUPS, "initramfs-nao-ajuda"))),
     ("hwpboost", "desempenho", "power-profile-performance-symbolic", "Acelerar depois de ler o disco",
      "O processador sobe a frequência assim que um programa termina de esperar o disco (HWP boost). "
      "Responde mais rápido em tarefas que leem muito. Não liga com o modo Economia (iria contra ele)",
@@ -1637,7 +1646,13 @@ def estado_ajustes(perfil, sis):
     initrd = f"/boot/initrd.img-{os.uname().release}"
     dep = bool(re.search(r"^MODULES=dep", ler_arq("/etc/initramfs-tools/initramfs.conf"), re.M))
     tam = os.path.getsize(initrd) if os.path.exists(initrd) else 0
-    e["initramfs"] = (dep and 0 < tam < 60 * 2**20, dep, f"initramfs de {humano(tam)}" if tam else "")
+    antes = ler_arq(os.path.join(BACKUPS, "initramfs-antes-mb")).strip()
+    # vale se ficou menor que o completo de antes (sem essa medida, das versões antigas: menor que 60 MB)
+    menor = tam < int(antes) * 2**20 if antes.isdigit() else tam < 60 * 2**20
+    if os.path.exists(os.path.join(BACKUPS, "initramfs-nao-ajuda")) and not dep:
+        e["initramfs"] = (False, False, "neste PC o enxuto fica maior (firmware da placa de vídeo)")
+    else:
+        e["initramfs"] = (dep and 0 < tam and menor, dep, f"initramfs de {humano(tam)}" if tam else "")
     boot_ok = os.path.exists(os.path.join(BACKUPS, "boot-limpo"))
     casper = sh("systemctl", "is-enabled", "casper-md5check.service").strip()
     e["bootlimpo"] = (boot_ok and casper in ("masked", ""), boot_ok, "")
@@ -4333,7 +4348,7 @@ class Janela(ferramentas_gui.FerramentasMixin, Gtk.ApplicationWindow):
                              self._ferr_microfone)],
                   "bateria": [("Autonomia da bateria", "Mede o consumo com o uso de agora e estima quanto ela dura",
                                self._ferr_bateria)]}
-        if c["tipo"] == "outros" and ferramentas_gui.fe.cameras():
+        if c["tipo"] == "outros" and ferramentas_gui.fe and ferramentas_gui.fe.cameras():
             extras["outros"] = [("Testar a webcam", "Mostra a imagem, a resolução e o FPS real", self._ferr_webcam)]
         for rot, dica, acao in extras.get(c["tipo"], []):
             b = Gtk.Button(label=rot)

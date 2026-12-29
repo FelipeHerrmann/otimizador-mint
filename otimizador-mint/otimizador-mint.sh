@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.39"
+VERSAO="1.40"
 APP="Control Center FH"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -797,13 +797,15 @@ guardiao_instalar() {
     if [ ! -f "$aqui/otimizador-mint-gui.py" ]; then
         [ -z "$quieto" ] && falhou "não achei a janela do app ao lado do script"; return 0
     fi
-    if [ -z "$quieto" ] || ! cmp -s "$0" "$GUARDIAO_DIR/otimizador-mint.sh" \
-       || ! cmp -s "$aqui/otimizador-mint-gui.py" "$GUARDIAO_DIR/otimizador-mint-gui.py" \
-       || [ ! -f "$GUARDIAO_UNIT.timer" ]; then
+    # a janela importa os módulos ao lado dela (ferramentas_gui.py e outros): o guardião leva todos
+    local mudou=0 f
+    cmp -s "$0" "$GUARDIAO_DIR/otimizador-mint.sh" || mudou=1
+    for f in "$aqui"/*.py; do cmp -s "$f" "$GUARDIAO_DIR/$(basename "$f")" || mudou=1; done
+    if [ -z "$quieto" ] || [ "$mudou" -eq 1 ] || [ ! -f "$GUARDIAO_UNIT.timer" ]; then
         [ -n "$quieto" ] && titulo "Guardião: mantém seus ajustes aplicados sozinho"
         root install -d -m 755 -o root -g root "$GUARDIAO_DIR"
         root install -m 755 -o root -g root "$(readlink -f "$0")" "$GUARDIAO_DIR/otimizador-mint.sh"
-        root install -m 755 -o root -g root "$aqui/otimizador-mint-gui.py" "$GUARDIAO_DIR/otimizador-mint-gui.py"
+        root install -m 755 -o root -g root "$aqui"/*.py "$GUARDIAO_DIR/"
         grava_root "$GUARDIAO_UNIT.service" <<EOF
 # Gerado pelo $APP: reaplica os ajustes que pararam de valer
 [Unit]
@@ -2531,11 +2533,24 @@ otim_initramfs() {
     local kern; kern=$(uname -r)
     local antes; antes=$(du -m "/boot/initrd.img-$kern" 2>/dev/null | cut -f1)
     grep -q '^MODULES=dep' "$INITRAMFS_CONF" && { log "  já está enxuto (${antes:-?} MB)"; return 0; }
+    if [ -f "$BACKUP_DIR/initramfs-nao-ajuda" ]; then
+        log "  neste PC o enxuto fica maior (firmware da placa de vídeo): continua o completo"; return 0
+    fi
     backup "$INITRAMFS_CONF"
     root sed -i 's/^MODULES=.*/MODULES=dep/' "$INITRAMFS_CONF"
     # só o kernel atual: os mais antigos continuam completos, de reserva
     root update-initramfs -u -k "$kern"
     [ "$SIMULAR" -eq 1 ] && return 0
+    local depois; depois=$(du -m "/boot/initrd.img-$kern" | cut -f1)
+    # com o driver da NVIDIA o "só deste PC" leva o firmware de todas as placas dela e fica MAIOR: aí não vale a pena
+    if [ -n "$antes" ] && [ "$depois" -ge "$antes" ]; then
+        aviso "Neste PC o initramfs enxuto ficou maior ($antes MB -> $depois MB), por causa do firmware da placa de vídeo. Voltei ao completo."
+        root sed -i 's/^MODULES=.*/MODULES=most/' "$INITRAMFS_CONF"
+        root update-initramfs -u -k "$kern"
+        echo "$antes $depois" | grava_root "$BACKUP_DIR/initramfs-nao-ajuda"
+        return 0
+    fi
+    echo "$antes" | grava_root "$BACKUP_DIR/initramfs-antes-mb"
     # confere se o novo tem o que o boot precisa (sistema de arquivos e controlador do disco)
     if ! lsinitramfs "/boot/initrd.img-$kern" 2>/dev/null | grep -qE '/(ext4|btrfs|xfs)(\.ko|/)' \
        || ! lsinitramfs "/boot/initrd.img-$kern" 2>/dev/null | grep -qE '(ahci|nvme|sd_mod)'; then
@@ -2544,7 +2559,7 @@ otim_initramfs() {
         root update-initramfs -u -k "$kern"
         falhou "initramfs enxuto desfeito"; return 1
     fi
-    log "  $antes MB -> $(du -m "/boot/initrd.img-$kern" | cut -f1) MB (menos para o disco ler a cada boot)"
+    log "  $antes MB -> $depois MB (menos para o disco ler a cada boot)"
     log "  Se um dia não ligar: segure Shift ao ligar e escolha o kernel anterior no menu do GRUB."
 }
 otim_initramfsoff() {

@@ -1,5 +1,9 @@
 # Novidades do Control Center FH
 
+## 1.40
+- Corrigido: o **guardião** parava com erro desde a 1.37 (a cópia dele não levava os módulos novos). Agora ele leva todos os arquivos do app, e a janela abre mesmo se faltar algum
+- Corrigido: com o driver da NVIDIA, o **Initramfs enxuto** deixava o arquivo do boot maior (o firmware de todas as placas NVIDIA ia junto). Agora o app mede antes e depois e, se não ficar menor, volta ao completo sozinho e deixa de oferecer o ajuste neste PC
+
 ## 1.39
 - Janela de novidades nova: cada versão num cartão (a mais nova aberta, as outras recolhidas), com rolagem, **X para fechar** e a opção **“Não mostrar mais as novidades sozinhas”**
 - Ela abre sozinha uma vez quando o app muda de versão (pelo botão Atualizar, pelo git ou pelo instalar.sh) e antes de atualizar, no lugar do texto gigante de antes
