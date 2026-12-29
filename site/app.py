@@ -150,14 +150,12 @@ RECURSOS = [
 ]
 
 PERFIS = [
-    ("Memória comprimida", "zram, 100% da RAM", "zswap, até 25%", "zswap, até 25%"),
-    ("vm.swappiness", "180", "100", "80"),
-    ("vm.vfs_cache_pressure", "100", "50", "50"),
-    ("Escrita no disco acumulada", "5–10% da RAM", "5–10% da RAM", "128–512 MB"),
-    ("preload", "desligado", "ligado", "ligado"),
-    ("Efeitos do XFCE", "desligados", "mantidos", "mantidos"),
-    ("earlyoom age com RAM livre em", "8%", "5%", "3%"),
-    ("Cache e apps na RAM", "não", "sim (cache 1,5 GB)", "sim (cache 2 GB)"),
+    ("Memória comprimida (zram)", "150%", "100%", "50%", "25%", "12%"),
+    ("vm.swappiness", "180", "180", "100", "80", "60"),
+    ("Escrita no disco acumulada", "32–128 MB", "5–10% da RAM", "5–10% da RAM", "128–512 MB", "256 MB–1 GB"),
+    ("Efeitos do XFCE", "desligados", "desligados", "mantidos", "mantidos", "mantidos"),
+    ("earlyoom age com RAM livre em", "10%", "8%", "5%", "3%", "2%"),
+    ("Cache na RAM", "não", "não", "1,5 GB", "2 GB", "4 GB"),
 ]
 
 PERGUNTAS = [

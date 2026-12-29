@@ -109,18 +109,18 @@
           O app detecta quanta memória o PC tem e escolhe o perfil certo. Dá para trocar no canto da janela.
         </p>
         <ul class="lista-ok">
-          <li><strong>4 GB</strong>: mais memória comprimida e menos efeitos visuais, para máquinas fracas.</li>
+          <li><strong>2 e 4 GB</strong>: muita memória comprimida, menos efeitos visuais e o earlyoom agindo cedo.</li>
           <li><strong>8 GB</strong>: equilíbrio entre velocidade e visual.</li>
-          <li><strong>16 GB ou mais</strong>: menos troca, mais cache e gravação em disco sem travadas.</li>
-          <li>Nos dois: TRIM no SSD ou BFQ no HD, TLP no notebook e GRUB em 2 segundos.</li>
+          <li><strong>16 e 32 GB ou mais</strong>: menos troca, mais cache e gravação em disco sem travadas.</li>
+          <li>Em todos: TRIM no SSD ou BFQ no HD, TLP no notebook e GRUB em 2 segundos.</li>
         </ul>
       </div>
       <div class="tabela-box">
         <table>
-          <thead><tr><th>Ajuste</th><th>4 GB</th><th>8 GB</th><th>16 GB+</th></tr></thead>
+          <thead><tr><th>Ajuste</th><th>2 GB</th><th>4 GB</th><th>8 GB</th><th>16 GB</th><th>32 GB+</th></tr></thead>
           <tbody>
-          {% for ajuste, p4, p8, p16 in perfis %}
-            <tr><td>{{ ajuste }}</td><td>{{ p4 }}</td><td>{{ p8 }}</td><td>{{ p16 }}</td></tr>
+          {% for ajuste, p2, p4, p8, p16, p32 in perfis %}
+            <tr><td>{{ ajuste }}</td><td>{{ p2 }}</td><td>{{ p4 }}</td><td>{{ p8 }}</td><td>{{ p16 }}</td><td>{{ p32 }}</td></tr>
           {% endfor %}
           </tbody>
         </table>

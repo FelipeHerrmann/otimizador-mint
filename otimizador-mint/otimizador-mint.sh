@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # =====================================================================
 #  Control Center FH - limpeza e otimização para Linux Mint 22.x XFCE
-#  Perfis: 4gb (máquinas fracas), 8gb (uso normal) e 16gb (16 GB ou mais). Detecta sozinho.
+#  Perfis: 2gb (bem fracas), 4gb (fracas), 8gb (uso normal), 16gb e 32gb (32 GB ou mais). Detecta sozinho.
 #
 #  Uso:
 #    ./otimizador-mint.sh                  # detecta a RAM e escolhe o perfil
 #    ./otimizador-mint.sh --perfil 4gb     # força o perfil de 4 GB
 #    ./otimizador-mint.sh --perfil 8gb     # força o perfil de 8 GB
-#    ./otimizador-mint.sh --perfil 16gb    # força o perfil de 16 GB
+#    ./otimizador-mint.sh --perfil 16gb    # força o perfil de 16 GB (também 2gb e 32gb)
 #    ./otimizador-mint.sh --simular        # só mostra o que faria
 #    ./otimizador-mint.sh --executar "apt cache zram"   # sem menu (usado pela janela gráfica)
 #    ./otimizador-mint.sh --reverter [--purgar]         # desfaz sem menu
@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.35"
+VERSAO="1.36"
 APP="Control Center FH"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -101,11 +101,14 @@ done
 MEM_KB=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
 MEM_GB=$(( (MEM_KB + 524288) / 1048576 ))
 if [ -z "$PERFIL" ]; then
-    if [ "$MEM_KB" -le 6000000 ]; then PERFIL="4gb"
+    if [ "$MEM_KB" -le 3000000 ]; then PERFIL="2gb"
+    elif [ "$MEM_KB" -le 6000000 ]; then PERFIL="4gb"
     elif [ "$MEM_KB" -le 12000000 ]; then PERFIL="8gb"
-    else PERFIL="16gb"; fi
+    elif [ "$MEM_KB" -le 24000000 ]; then PERFIL="16gb"
+    else PERFIL="32gb"; fi
 fi
-case "$PERFIL" in 4gb|8gb|16gb) ;; *) echo "Perfil inválido: $PERFIL (use 4gb, 8gb ou 16gb)"; exit 1 ;; esac
+case "$PERFIL" in 2gb|4gb|8gb|16gb|32gb) ;; *) echo "Perfil inválido: $PERFIL (use 2gb, 4gb, 8gb, 16gb ou 32gb)"; exit 1 ;; esac
+pouca_ram() { [ "$PERFIL" = 2gb ] || [ "$PERFIL" = 4gb ]; }
 
 TEM_BATERIA=0
 ls /sys/class/power_supply/BAT* >/dev/null 2>&1 && TEM_BATERIA=1
@@ -280,7 +283,7 @@ limpa_apt() {
 }
 
 limpa_journal() {
-    local limite="200M"; [ "$PERFIL" = "4gb" ] && limite="100M"
+    local limite="200M"; [ "$PERFIL" = "4gb" ] && limite="100M"; [ "$PERFIL" = "2gb" ] && limite="50M"
     titulo "Reduzindo logs do sistema (journal) para no máximo $limite / 2 semanas"
     root journalctl --vacuum-time=2weeks --vacuum-size="$limite"
     # deixa o limite permanente
@@ -648,7 +651,7 @@ otim_psd() {    # otim_psd [nav1,nav2,...]  (sem lista: todos os compatíveis)
     cap=$(( total * 7 / 10 - (usado - psd_usado) ))
     log "  navegadores: $navs (perfis somam $tam MB; cabem $cap MB na pasta de memória do usuário)"
     if [ "$tam" -gt "$cap" ] && [ "$MEM_KB" -ge 7000000 ]; then
-        pct=20; [ "$PERFIL" = 16gb ] && pct=25
+        pct=20; [ "$PERFIL" = 16gb ] || [ "$PERFIL" = 32gb ] && pct=25
         novo=$(( MEM_KB / 1024 * pct / 100 ))
         if [ $(( novo * 7 / 10 - (usado - psd_usado) )) -ge "$tam" ]; then
             log "  aumentando a pasta de memória do usuário de $total MB para $novo MB ($pct% da RAM; só usa o que ocupar)"
@@ -716,7 +719,8 @@ firefox_bloco() {   # firefox_bloco ARQUIVO conteúdo-do-bloco
 }
 otim_firefox() {
     titulo "Firefox: menos gravações no disco (sessão a cada 1 min, cache na RAM)"
-    local mem=524288; [ "$PERFIL" = "4gb" ] && mem=131072; [ "$PERFIL" = "16gb" ] && mem=1048576
+    local mem=524288
+    case "$PERFIL" in 2gb) mem=65536 ;; 4gb) mem=131072 ;; 16gb) mem=1048576 ;; 32gb) mem=2097152 ;; esac
     local p achou=0
     while read -r p; do
         [ -n "$p" ] || continue; achou=1
@@ -852,6 +856,11 @@ otim_memoria() {
     local escrita="vm.dirty_background_ratio=5
 vm.dirty_ratio=10"
     case "$PERFIL" in
+        # 2 GB: troca cedo para o zram e grava no disco em blocos pequenos (a RAM não pode acumular escrita)
+        2gb) swappiness=180; pressure=100
+             [ -f "$ZSWAP_GRUB" ] && swappiness=100
+             escrita="vm.dirty_background_bytes=33554432
+vm.dirty_bytes=134217728" ;;
         4gb) swappiness=180; pressure=100
              # 180 só faz sentido com o zram (troca para a RAM); com zswap o swap vai ao disco: 100 no máximo
              [ -f "$ZSWAP_GRUB" ] && swappiness=100 ;;
@@ -861,6 +870,10 @@ vm.dirty_ratio=10"
         16gb) swappiness=80; pressure=50
               escrita="vm.dirty_background_bytes=134217728
 vm.dirty_bytes=536870912" ;;
+        # 32 GB ou mais: quase nunca precisa trocar; blocos de escrita maiores, mas ainda em MB (sem travadas)
+        32gb) swappiness=60; pressure=50
+              escrita="vm.dirty_background_bytes=268435456
+vm.dirty_bytes=1073741824" ;;
     esac
     page_cluster=0
     titulo "Ajustando memória virtual (perfil $PERFIL: swappiness=$swappiness)"
@@ -888,7 +901,8 @@ EOF
 }
 
 otim_zram() {
-    local pct=50; [ "$PERFIL" = "4gb" ] && pct=100; [ "$PERFIL" = "16gb" ] && pct=25
+    local pct=50
+    case "$PERFIL" in 2gb) pct=150 ;; 4gb) pct=100 ;; 16gb) pct=25 ;; 32gb) pct=12 ;; esac
     titulo "Ativando zram (swap comprimido na RAM, ${pct}% da memória, zstd)"
     if [ -f "$ZSWAP_GRUB" ]; then
         log "  o zswap sai: os dois juntos gastam CPU à toa"; otim_zswapoff
@@ -914,8 +928,10 @@ otim_earlyoom() {
     instalar earlyoom
     # sem espaços/aspas: o systemd divide EARLYOOM_ARGS por espaços
     local args='-m 5 -s 10 -r 3600 --avoid (Xorg|xfwm4|xfce4-session|xfce4-panel|lightdm|steam|wineserver|gamescope|.*[.]exe) --prefer (Web.Content|Isolated|chrome|chromium|electron)'
+    [ "$PERFIL" = "2gb" ] && args="${args/-m 5/-m 10}"     # 10% de 2 GB = 200 MB: age antes de travar
     [ "$PERFIL" = "4gb" ] && args="${args/-m 5/-m 8}"
     [ "$PERFIL" = "16gb" ] && args="${args/-m 5/-m 3}"      # 3% de 16 GB ainda são ~480 MB livres
+    [ "$PERFIL" = "32gb" ] && args="${args/-m 5/-m 2}"      # 2% de 32 GB = ~640 MB livres
     backup /etc/default/earlyoom
     grava_root /etc/default/earlyoom <<EOF
 # Gerado pelo $APP - perfil $PERFIL
@@ -1773,7 +1789,7 @@ APPS_RAM_AUTO="$HOME/.config/autostart/otimizador-apps-ram.desktop"
 
 ram_tmp() {
     # limite menor que o padrão (50%): somado ao zram, cache e perfil do navegador não passa da RAM
-    local lim=25; [ "$PERFIL" = "4gb" ] && lim=20
+    local lim=25; [ "$PERFIL" = "4gb" ] && lim=20; [ "$PERFIL" = "2gb" ] && lim=15
     titulo "/tmp na RAM (tmpfs), até ${lim}% da memória"
     [ -f /usr/share/systemd/tmp.mount ] || { falhou "tmp.mount não encontrado no systemd"; return 1; }
     root sh -c "sed 's/size=[0-9]*%%/size=${lim}%%/' /usr/share/systemd/tmp.mount > $TMP_UNIT"
@@ -1798,10 +1814,10 @@ CHROME_POLITICAS="/opt/google/chrome:/etc/opt/chrome/policies/managed /usr/lib/c
 CHROME_POLITICA_ARQ="otimizador-mint-cache.json"
 ram_cache() {
     local tam="1536M" d
-    [ "$PERFIL" = "16gb" ] && tam="2048M"
-    if [ "$PERFIL" = "4gb" ]; then
-        titulo "Cache dos programas na RAM: não recomendado com 4 GB"
-        log "  Com 4 GB a RAM já fica apertada com o zram; o cache continua no disco."
+    [ "$PERFIL" = "16gb" ] && tam="2048M"; [ "$PERFIL" = "32gb" ] && tam="4096M"
+    if pouca_ram; then
+        titulo "Cache dos programas na RAM: não recomendado com ${PERFIL%gb} GB"
+        log "  Com ${PERFIL%gb} GB a RAM já fica apertada com o zram; o cache continua no disco."
         return 0
     fi
     titulo "Cache dos programas (~/.cache) na RAM, até $tam"
@@ -1843,8 +1859,8 @@ ram_cache_off() {
 }
 ram_apps() {
     titulo "Apps pré-carregados na RAM (vmtouch)"
-    if [ "$PERFIL" = "4gb" ]; then
-        log "  Com 4 GB não sobra RAM para pré-carregar apps sem atrapalhar os que estão abertos."
+    if pouca_ram; then
+        log "  Com ${PERFIL%gb} GB não sobra RAM para pré-carregar apps sem atrapalhar os que estão abertos."
         return 0
     fi
     [ -s "$APPS_RAM_LISTA" ] || { falhou "nenhum app escolhido"; return 1; }
@@ -3380,8 +3396,8 @@ executar() {
 
 menu_otimizar() {
     # padrões ON/OFF conforme o perfil e o hardware
-    local p4=$([ "$PERFIL" = "4gb" ] && echo ON || echo OFF)
-    local p8=$([ "$PERFIL" != "4gb" ] && echo ON || echo OFF)
+    local p4=$(pouca_ram && echo ON || echo OFF)
+    local p8=$(pouca_ram || echo ON; pouca_ram && echo OFF)
     local opcoes=(
         timeshift  "Criar ponto de restauração (Timeshift) antes"         OFF
         apt        "Limpar cache do APT, pacotes órfãos e resíduos"        ON
@@ -3438,8 +3454,8 @@ menu_limpeza() {
 trocar_perfil() {
     local novo
     novo=$(whiptail --title "Perfil" --default-item "$PERFIL" --menu \
-        "Seu PC tem ${MEM_GB} GB de RAM. O perfil muda:\n\n 4gb: zram 100%, swappiness 180, sem preload, compositor desligado, earlyoom mais cedo\n 8gb: zram 50%, swappiness 100, com preload, mantém os efeitos visuais\n 16gb: zram 25%, swappiness 80, escrita em disco em blocos de MB, mais cache" \
-        19 78 3 4gb "PC com 4 GB (ou menos)" 8gb "PC com 8 GB" 16gb "PC com 16 GB ou mais" 3>&1 1>&2 2>&3) || return
+        "Seu PC tem ${MEM_GB} GB de RAM. O perfil muda:\n\n 2gb: zram 150%, swappiness 180, escrita em blocos pequenos, earlyoom bem cedo\n 4gb: zram 100%, swappiness 180, sem preload, compositor desligado, earlyoom mais cedo\n 8gb: zram 50%, swappiness 100, com preload, mantém os efeitos visuais\n 16gb: zram 25%, swappiness 80, escrita em disco em blocos de MB, mais cache\n 32gb: zram 12%, swappiness 60, blocos de escrita maiores, cache de 4 GB" \
+        21 78 5 2gb "PC com 2 GB (ou menos)" 4gb "PC com 4 GB" 8gb "PC com 8 GB" 16gb "PC com 16 GB" 32gb "PC com 32 GB ou mais" 3>&1 1>&2 2>&3) || return
     PERFIL="$novo"
 }
 

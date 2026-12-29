@@ -1,5 +1,13 @@
 # Novidades do Control Center FH
 
+## 1.36
+- Perfis de RAM novos: **2 GB** (zram 150%, escrita em blocos pequenos, earlyoom bem cedo, logs de 50 MB) e **32 GB ou mais** (zram 12%, swappiness 60, blocos de escrita maiores, cache de 4 GB). O app detecta sozinho e dá para trocar na página Início
+- Saúde dos componentes, cartões novos:
+  - **Monitores:** nome, resolução, Hz atual e o máximo que o monitor aceita (avisa se ele está abaixo do máximo), tamanho, saída e ano, inclusive nos ligados na NVIDIA. Teste de tela para pixel morto, preso e vazamento de luz
+  - **Som:** cada saída e o que está ligado nela (caixas de som na saída de linha, fones, HDMI, fone USB, Bluetooth), volume, mudo, qual está em uso e os microfones. Teste de esquerda e direita
+  - **Teclado, mouse e controles:** cada aparelho, com fio, sem fio ou Bluetooth, e a bateria dos sem fio que informam. Teste de teclado (antighosting: quantas teclas ele pega ao mesmo tempo) e teste de clique (acusa clique duplo sem querer, o defeito do botão gasto)
+- "Outros componentes" fica com rede, Bluetooth, câmeras e USB
+
 ## 1.35
 - Navegador: o Harpy aparece em "Seus navegadores", com a RAM que está usando, o perfil e o cache
 - "Perfil dos navegadores na RAM" agora leva também o Harpy e o Brave (o app cria a definição deles para o profile-sync-daemon) e você escolhe, em caixinhas com o tamanho de cada um, quais navegadores vão para a RAM. A linha mostra quais estão na RAM agora

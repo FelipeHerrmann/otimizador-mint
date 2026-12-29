@@ -174,8 +174,19 @@ def thinkpad(r):
     cam = r.usb("1-8", "04f2", "b6cb", "Integrated Camera", "Chicony Electronics Co.,Ltd.", "480")
     r.arq("/sys/class/video4linux/video0/name", "Integrated Camera: Integrated C")
     r.arq("/sys/class/video4linux/video1/name", "Integrated Camera: Integrated C")
-    r.arq("/proc/bus/input/devices", 'N: Name="AT Translated Set 2 keyboard"\n\nN: Name="SynPS/2 Synaptics TouchPad"\n\n'
-                                     'N: Name="TPPS/2 Elan TrackPoint"\n')
+    r.arq("/proc/bus/input/devices",
+          'I: Bus=0011 Vendor=0001 Product=0001 Version=ab54\nN: Name="AT Translated Set 2 keyboard"\n'
+          'P: Phys=isa0060/serio0/input0\nH: Handlers=sysrq kbd leds event3\n\n'
+          'I: Bus=0011 Vendor=0002 Product=0007 Version=01b1\nN: Name="SynPS/2 Synaptics TouchPad"\n'
+          'P: Phys=isa0060/serio1/input0\nH: Handlers=mouse0 event5\n\n'
+          'I: Bus=0011 Vendor=0002 Product=000a Version=0000\nN: Name="TPPS/2 Elan TrackPoint"\n'
+          'P: Phys=synaptics-pt/serio0/input0\nH: Handlers=mouse1 event6\n\n'
+          'I: Bus=0003 Vendor=046d Product=405e Version=0111\nN: Name="Logitech M720 Triathlon"\n'
+          'P: Phys=usb-0000:00:14.0-2/input2:1\nH: Handlers=mouse2 event7\n\n'
+          'I: Bus=0019 Vendor=0000 Product=0001 Version=0000\nN: Name="Power Button"\n'
+          'P: Phys=LNXPWRBN/button/input0\nH: Handlers=kbd event0\n')
+    r.arqs("/sys/class/power_supply/hidpp_battery_0", type="Battery", scope="Device", present=1,
+           model_name="M720 Triathlon Multi-Device Mouse", capacity=12, status="Discharging")
     r.arq("/proc/asound/cards", " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n"
                                 "                      HDA Intel PCH at 0xea230000 irq 155\n")
     r.arq("/proc/asound/card0/pcm0p/info", "name: ALC257 Analog\n")

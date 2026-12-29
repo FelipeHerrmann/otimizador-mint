@@ -60,15 +60,27 @@ def perfil_aplicado(ativados, mem_kb):
     """Perfil com que a memória foi ajustada da última vez (ou o da RAM, se nunca foi)."""
     for chave in ("memoria", "zram", "earlyoom"):
         det = ativados.get(chave, (0, ""))[1]
-        if det in ("4gb", "8gb", "16gb"):
+        if det in ("2gb", "4gb", "8gb", "16gb", "32gb"):
             return det
     return perfil_da_ram(mem_kb)
 
 
 def perfil_da_ram(mem_kb):
+    """O mesmo corte do script (MemTotal em kB, que sai um pouco abaixo do que está escrito no pente)."""
+    if mem_kb <= 3_000_000:
+        return "2gb"
     if mem_kb <= 6_000_000:
         return "4gb"
-    return "8gb" if mem_kb <= 12_000_000 else "16gb"
+    if mem_kb <= 12_000_000:
+        return "8gb"
+    return "16gb" if mem_kb <= 24_000_000 else "32gb"
+
+
+def pouca_ram(perfil):
+    return perfil in ("2gb", "4gb")
+
+
+NOME_PERFIL = {"2gb": "2 GB", "4gb": "4 GB", "8gb": "8 GB", "16gb": "16 GB", "32gb": "32 GB ou mais"}
 
 
 def detectar():
@@ -677,11 +689,11 @@ ITENS = [
     ("lixeira", "limpeza", "user-trash-symbolic", "Esvaziar a lixeira",
      "Apaga de vez o que está na lixeira (não dá para desfazer)", lambda p, s: False, SEMPRE),
     ("zram", "desempenho", "media-flash-symbolic", "zram — memória comprimida",
-     None, lambda p, s: p == "4gb" or s["zram"] or not s.get("swap_disco"), SEMPRE),
+     None, lambda p, s: pouca_ram(p) or s["zram"] or not s.get("swap_disco"), SEMPRE),
     ("zswap", "desempenho", "media-flash-symbolic", "zswap — memória comprimida com o swap do disco",
      "Comprime na RAM o que iria para o swap do disco; o que está frio de verdade vai para o disco. "
      "Recomendado a partir de 8 GB (não junto com o zram)",
-     lambda p, s: p != "4gb" and not s["zram"] and s.get("swap_disco"),
+     lambda p, s: not pouca_ram(p) and not s["zram"] and s.get("swap_disco"),
      lambda s: s.get("swap_disco") or s["zram"]),
     ("memoria", "desempenho", "preferences-system-symbolic", "Memória ajustada para a sua RAM",
      None, lambda p, s: True, SEMPRE),
@@ -690,7 +702,7 @@ ITENS = [
     ("preload", "desempenho", "system-run-symbolic", "Abrir apps mais rápido (preload)",
      "Automático: aprende quais apps você usa e deixa eles pré-carregados (ajuda no HD; num SSD quase não muda). "
      "Para escolher você mesmo os apps, use “Apps pré-carregados na RAM”, mais abaixo",
-     lambda p, s: p != "4gb" and s["hd"], lambda s: not s["vm"]),
+     lambda p, s: not pouca_ram(p) and s["hd"], lambda s: not s["vm"]),
     ("disco", "desempenho", "drive-harddisk-symbolic", "Otimizar o disco",
      None, lambda p, s: True, SEMPRE),
     ("nvmeapst", "desempenho", "drive-harddisk-solidstate-symbolic", "NVMe sem economia de energia",
@@ -705,7 +717,7 @@ ITENS = [
      lambda p, s: False, lambda s: s["xfce"] and bool(shutil.which("xfconf-query"))),
     ("compositor", "desempenho", "video-display-symbolic", "Desligar o compositor",
      "Desliga quem desenha a tela com a GPU (e junto as sombras e transparências). Só vale em PCs bem fracos: em GPUs dos últimos 10 anos, deixar "
-     "ligado é melhor (a GPU desenha a tela, mais suave e sem “rasgos”)", lambda p, s: p == "4gb" and not s["vm"],
+     "ligado é melhor (a GPU desenha a tela, mais suave e sem “rasgos”)", lambda p, s: pouca_ram(p) and not s["vm"],
      lambda s: s["xfce"]),
     ("grub", "desempenho", "system-reboot-symbolic", "Boot mais rápido",
      "O menu de inicialização espera no máximo 2 segundos", lambda p, s: True, SEMPRE),
@@ -836,17 +848,24 @@ def descricao(iid, perfil, sis):
     if iid == "cpu":
         return texto_modo_automatico(sis)
     if iid == "zram":
-        pct = {"4gb": 100, "8gb": 50, "16gb": 25}[perfil]
+        pct = {"2gb": 150, "4gb": 100, "8gb": 50, "16gb": 25, "32gb": 12}[perfil]
         return f"Cria {pct}% da RAM de memória extra comprimida (zstd)" + \
-            (": com 16 GB raramente enche, é a reserva para picos" if perfil == "16gb" else "")
+            (": com tanta RAM raramente enche, é a reserva para picos" if perfil in ("16gb", "32gb") else
+             ": com 2 GB é o que mais ajuda, dá para abrir bem mais coisas" if perfil == "2gb" else "")
     if iid == "memoria":
+        if perfil == "32gb":
+            return ("Com 32 GB ou mais, quase não usa a memória comprimida e grava no disco em blocos de até 1 GB, "
+                    "sem travadas ao copiar arquivos grandes (swappiness 60)")
+        if perfil == "2gb":
+            return ("Com 2 GB, troca cedo para a memória comprimida o que está parado e grava no disco em blocos "
+                    "pequenos, para a RAM não encher de escrita pendente (swappiness 180)")
         if perfil == "16gb":
             return ("Com 16 GB ou mais, usa menos a memória comprimida e grava no disco em blocos menores: sem "
                     "travadas ao copiar arquivos grandes (swappiness 80)")
-        if perfil == "4gb" and os.path.exists(ZSWAP_GRUB):
-            return "Com 4 GB e o zswap, o sistema troca na hora certa o que está parado (swappiness 100)"
+        if pouca_ram(perfil) and os.path.exists(ZSWAP_GRUB):
+            return "Com pouca RAM e o zswap, o sistema troca na hora certa o que está parado (swappiness 100)"
         return ("Usa bem a memória comprimida: o que está parado vai para lá e sobra RAM para o que você usa "
-                f"(swappiness {'180' if perfil == '4gb' else '100'})")
+                f"(swappiness {'180' if pouca_ram(perfil) else '100'})")
     if iid == "disco":
         return {"HD": "HD detectado: agendador BFQ, mais fluido com o disco ocupado",
                 "SSD": "SSD detectado: agendador mq-deadline, o certo para SSD SATA",
@@ -1521,19 +1540,19 @@ def estado_ajustes(perfil, sis):
     e = {}
     sw, pr = ler_sysctl("vm.swappiness"), ler_sysctl("vm.vfs_cache_pressure")
     conf = os.path.exists(SYSCTL_FILE)
-    nomes_perfil = {"4gb": "4 GB", "8gb": "8 GB", "16gb": "16 GB"}
+    nomes_perfil = NOME_PERFIL
     outro = f"feito para outro perfil: aplique de novo para usar o de {nomes_perfil[perfil]}"
-    esperado_sw = {"4gb": "180", "8gb": "100", "16gb": "80"}[perfil]
-    if perfil == "4gb" and os.path.exists(ZSWAP_GRUB):
+    esperado_sw = {"2gb": "180", "4gb": "180", "8gb": "100", "16gb": "80", "32gb": "60"}[perfil]
+    if pouca_ram(perfil) and os.path.exists(ZSWAP_GRUB):
         esperado_sw = "100"       # 180 é só para o zram
-    if conf and sw in ("80", "100", "180") and sw != esperado_sw:
+    if conf and sw in ("60", "80", "100", "180") and sw != esperado_sw:
         e["memoria"] = (False, True, f"swappiness {sw}, {outro}")
     else:
         e["memoria"] = (conf and sw == esperado_sw, conf, f"swappiness {sw}, vfs_cache_pressure {pr}")
     z = ler_zram()
     ativo, ligado = servico("zramswap")
     pct = re.search(r"^PERCENT=(\d+)", ler_arq("/etc/default/zramswap"), re.M)
-    esperado_pct = {"4gb": "100", "8gb": "50", "16gb": "25"}[perfil]
+    esperado_pct = {"2gb": "150", "4gb": "100", "8gb": "50", "16gb": "25", "32gb": "12"}[perfil]
     if ligado and pct and pct.group(1) != esperado_pct:
         e["zram"] = (False, True, f"{pct.group(1)}% da RAM, {outro}")
     else:
@@ -1561,7 +1580,7 @@ def estado_ajustes(perfil, sis):
         a, l = servico(s)
         e[s] = (a, l, "serviço rodando" if a else "")
     m = re.search(r"-m (\d+)", ler_arq("/etc/default/earlyoom"))
-    esperado_m = {"4gb": "8", "8gb": "5", "16gb": "3"}[perfil]
+    esperado_m = {"2gb": "10", "4gb": "8", "8gb": "5", "16gb": "3", "32gb": "2"}[perfil]
     if e["earlyoom"][1] and m and m.group(1) != esperado_m:
         e["earlyoom"] = (False, True, f"age com {m.group(1)}% de RAM livre, {outro}")
     raiz = sis.get("disco_raiz", "")
@@ -2671,14 +2690,16 @@ class Janela(Gtk.ApplicationWindow):
                             + (f" · vídeo {gpu}" if gpu else ""), "intro"), False, False, 0)
         topo.pack_start(t, True, True, 0)
         perfil = classe(Gtk.Box(), "linked")
-        self.bt4 = Gtk.RadioButton.new_with_label(None, "4 GB")
-        self.bt8 = Gtk.RadioButton.new_with_label_from_widget(self.bt4, "8 GB")
-        self.bt16 = Gtk.RadioButton.new_with_label_from_widget(self.bt4, "16 GB ou mais")
-        for b in (self.bt4, self.bt8, self.bt16):
+        self.bt_perfil = {}
+        primeiro = None
+        for chave in ("2gb", "4gb", "8gb", "16gb", "32gb"):
+            b = Gtk.RadioButton.new_with_label_from_widget(primeiro, {"32gb": "32 GB+"}.get(chave, NOME_PERFIL[chave]))
+            primeiro = primeiro or b
             b.set_mode(False)
             b.connect("toggled", self._trocou_perfil)
             perfil.pack_start(b, False, False, 0)
-        {"4gb": self.bt4, "8gb": self.bt8, "16gb": self.bt16}[self.perfil].set_active(True)
+            self.bt_perfil[chave] = b
+        self.bt_perfil[self.perfil].set_active(True)
         perfil.set_valign(Gtk.Align.CENTER)
         perfil.set_tooltip_text("Perfil de RAM: muda o tamanho do zram, o swappiness e outros ajustes")
         topo.pack_end(perfil, False, False, 0)
@@ -2744,19 +2765,20 @@ class Janela(Gtk.ApplicationWindow):
 
     def _trocou_perfil(self, botao):
         if botao.get_active():
-            self.perfil = {self.bt4: "4gb", self.bt8: "8gb", self.bt16: "16gb"}[botao]
+            self.perfil = next(k for k, b in self.bt_perfil.items() if b is botao)
             self._aplicar_perfil()
 
     def _limites_perfil(self):
-        pouca = self.perfil == "4gb"
+        pouca = pouca_ram(self.perfil)
         if "cacheram" in self.sw_estado:
             row = self.sw_estado["cacheram"].get_ancestor(Gtk.ListBoxRow)
             row.set_sensitive(not pouca or self.estados.get("cacheram", (False, False, ""))[1])
-            row.set_tooltip_text("Com 4 GB a RAM já fica apertada com o zram" if pouca else None)
+            row.set_tooltip_text(f"Com {NOME_PERFIL[self.perfil]} a RAM já fica apertada com o zram" if pouca else None)
         if hasattr(self, "apps_botoes"):
             for b in self.apps_botoes:
                 b.set_sensitive(not pouca)
-            self.apps_total.set_tooltip_text("Com 4 GB não sobra RAM para pré-carregar apps" if pouca else None)
+            self.apps_total.set_tooltip_text(f"Com {NOME_PERFIL[self.perfil]} não sobra RAM para pré-carregar apps"
+                                             if pouca else None)
 
     def _teto_ram(self, apps_sel=0):
         """Soma do máximo que zram, /tmp, cache, perfil do navegador e apps podem ocupar na RAM."""
@@ -2777,7 +2799,7 @@ class Janela(Gtk.ApplicationWindow):
             partes.append(f"/tmp até {humano(t)}")
             soma += t
         if est.get("cacheram", (0, 0, ""))[1]:
-            c = {"4gb": 512, "8gb": 1536, "16gb": 2048}[self.perfil] * 2**20
+            c = {"2gb": 512, "4gb": 512, "8gb": 1536, "16gb": 2048, "32gb": 4096}[self.perfil] * 2**20
             partes.append(f"cache até {humano(c)}")
             soma += c
         if est.get("psd", (0, 0, ""))[1]:
@@ -3220,7 +3242,7 @@ class Janela(Gtk.ApplicationWindow):
                                + ("Na tomada." if na_tomada() else "Na bateria."))
         self.cpu_modo = cpu_modo_atual(cpu)
 
-        tam = {"4gb": "512 MB", "8gb": "1,5 GB", "16gb": "2 GB"}[self.perfil]
+        tam = {"2gb": "512 MB", "4gb": "512 MB", "8gb": "1,5 GB", "16gb": "2 GB", "32gb": "4 GB"}[self.perfil]
         cache = tamanho_dir(os.path.join(CASA, ".cache"))
         self.cache_ram_desc.set_text(
             f"Navegadores, miniaturas e outros programas guardam cache na RAM (até {tam}). Hoje o ~/.cache tem "
@@ -4033,7 +4055,10 @@ class Janela(Gtk.ApplicationWindow):
                  "ram": ("memory-symbolic", "media-flash-symbolic"),
                  "placa": ("computer-symbolic",),
                  "bateria": ("battery-good-symbolic", "battery-symbolic"),
-                 "outros": ("preferences-desktop-peripherals-symbolic", "input-mouse-symbolic", "computer-symbolic")}
+                 "outros": ("preferences-desktop-peripherals-symbolic", "network-wired-symbolic", "computer-symbolic"),
+                 "telas": ("video-display-symbolic",),
+                 "audio": ("audio-speakers-symbolic", "audio-card-symbolic"),
+                 "entrada": ("input-keyboard-symbolic", "input-mouse-symbolic")}
 
     def _sc_icone(self, tipo):
         tema = Gtk.IconTheme.get_default()
@@ -4097,6 +4122,18 @@ class Janela(Gtk.ApplicationWindow):
             b.set_tooltip_text("O memtest86+ testa cada pedaço da RAM antes do sistema abrir, no próximo boot. É o "
                                "jeito certo de achar um pente com defeito. Leva de 20 minutos a 1 hora.")
             b.connect("clicked", lambda *_: self._sc_memtest(c["id"]))
+            botoes.append(b)
+        extras = {"entrada": [("Teste de teclado (antighosting)", "Aperte várias teclas juntas e veja quantas o "
+                               "teclado registra ao mesmo tempo", self._teste_teclado),
+                              ("Teste de clique", "Conta os cliques de cada botão e acusa clique duplo sem querer",
+                               self._teste_clique)],
+                  "telas": [("Teste de tela (pixels)", "Tela cheia em cores puras para achar pixel morto ou preso",
+                             self._teste_tela)],
+                  "audio": [("Testar esquerda e direita", "Toca um tom em cada caixa de som", self._teste_som)]}
+        for rot, dica, acao in extras.get(c["tipo"], []):
+            b = Gtk.Button(label=rot)
+            b.set_tooltip_text(dica)
+            b.connect("clicked", acao)
             botoes.append(b)
         w["botoes"] = botoes
         if botoes:
@@ -5687,6 +5724,286 @@ class Janela(Gtk.ApplicationWindow):
             return False
         GLib.timeout_add_seconds(20, voltar)
         return False
+
+
+    # ================================================ TESTES DE PERIFÉRICOS (teclado, clique, tela, som)
+    def _janela_teste(self, titulo, largura=760, altura=480):
+        j = Gtk.Window(title=titulo, transient_for=self, modal=True)
+        j.set_default_size(largura, altura)
+        j.set_position(Gtk.WindowPosition.CENTER_ON_PARENT)
+        return j
+
+    def _teste_teclado(self, *_):
+        """Antighosting: quantas teclas o teclado registra ao mesmo tempo, e quais nunca responderam."""
+        j = self._janela_teste("Teste de teclado (antighosting)")
+        caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=20)
+        caixa.pack_start(rotulo(
+            "Aperte e segure várias teclas ao mesmo tempo (por exemplo W, A, S, D, Shift e Espaço). O teste mostra "
+            "quantas o teclado registrou juntas. Teclados comuns pegam 2 a 6; teclados gamer com antighosting, "
+            "todas. Teste também cada tecla sozinha: as que você apertou ficam na lista de baixo.", "intro",
+            wrap=True, chars=80), False, False, 0)
+        agora = classe(rotulo("Nenhuma tecla apertada", "grande", wrap=True), "metrica-valor")
+        agora.set_selectable(False)
+        caixa.pack_start(agora, False, False, 0)
+        grade = Gtk.Grid(column_spacing=12, column_homogeneous=True)
+        caixa.pack_start(grade, False, False, 0)
+        est = {"apertadas": {}, "maximo": 0, "vistas": set()}
+        rot_max = self._metrica("Máximo ao mesmo tempo", "0", "aperte várias juntas")
+        rot_tot = self._metrica("Teclas testadas", "0", "teclas diferentes que responderam")
+        grade.attach(rot_max, 0, 0, 1, 1)
+        grade.attach(rot_tot, 1, 0, 1, 1)
+        veredito = rotulo("", "linha-sub", wrap=True, chars=90)
+        caixa.pack_start(veredito, False, False, 0)
+        vistas = rotulo("", "status", wrap=True, chars=100)
+        caixa.pack_start(vistas, False, False, 0)
+        baixo = Gtk.Box(spacing=8)
+        b = Gtk.Button(label="Recomeçar")
+        b.connect("clicked", lambda *_: (est.update(apertadas={}, maximo=0, vistas=set()), atualizar()))
+        baixo.pack_start(b, False, False, 0)
+        fechar = Gtk.Button(label="Fechar")
+        fechar.connect("clicked", lambda *_: j.destroy())
+        baixo.pack_end(fechar, False, False, 0)
+        caixa.pack_end(baixo, False, False, 0)
+        caixa.pack_end(rotulo("Atalhos do sistema (como Alt+Tab ou a tecla Windows) podem ser pegos pela área de "
+                              "trabalho antes do teste. Esc não fecha esta janela: use o botão Fechar.", "status",
+                              wrap=True, chars=100), False, False, 0)
+
+        def valor(metrica, texto, sub=None):
+            filhos = metrica.get_children()
+            filhos[1].set_text(texto)
+            if sub is not None:
+                filhos[-1].set_text(sub)
+
+        def nome(ev):
+            n = Gdk.keyval_name(Gdk.keyval_to_upper(ev.keyval)) or f"tecla {ev.hardware_keycode}"
+            return {"space": "Espaço", "Shift_L": "Shift esq.", "Shift_R": "Shift dir.", "Control_L": "Ctrl esq.",
+                    "Control_R": "Ctrl dir.", "Alt_L": "Alt", "ISO_Level3_Shift": "AltGr", "Return": "Enter",
+                    "BackSpace": "Backspace", "Tab": "Tab", "Caps_Lock": "Caps Lock", "Super_L": "Windows",
+                    "Escape": "Esc"}.get(n, n)
+
+        def atualizar():
+            ap = list(est["apertadas"].values())
+            agora.set_text(" + ".join(ap) if ap else "Nenhuma tecla apertada")
+            valor(rot_max, str(est["maximo"]))
+            valor(rot_tot, str(len(est["vistas"])))
+            m = est["maximo"]
+            veredito.set_text("" if m < 2 else
+                              f"Seu teclado registrou {m} teclas juntas: " + (
+                                  "antighosting completo (pega todas as que você aperta)." if m >= 10 else
+                                  "bom para jogos (6 ou mais ao mesmo tempo)." if m >= 6 else
+                                  "o comum de teclados de escritório. Em jogos, algumas combinações podem "
+                                  "não registrar (ghosting)."))
+            vistas.set_text("Já responderam: " + ", ".join(sorted(est["vistas"])) if est["vistas"] else "")
+
+        def apertou(_w, ev):
+            if ev.keyval == Gdk.KEY_Escape:
+                return True
+            est["apertadas"][ev.hardware_keycode] = nome(ev)
+            est["vistas"].add(nome(ev))
+            est["maximo"] = max(est["maximo"], len(est["apertadas"]))
+            atualizar()
+            return True
+
+        def soltou(_w, ev):
+            est["apertadas"].pop(ev.hardware_keycode, None)
+            atualizar()
+            return True
+        j.connect("key-press-event", apertou)
+        j.connect("key-release-event", soltou)
+        j.add(caixa)
+        j.show_all()
+
+    def _teste_clique(self, *_):
+        """Cliques por botão e clique duplo involuntário (chattering, o defeito do botão gasto)."""
+        j = self._janela_teste("Teste de clique do mouse", 760, 520)
+        caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=20)
+        caixa.pack_start(rotulo(
+            "Clique na área abaixo com cada botão, um clique por vez, devagar (umas 20 vezes cada). Se um clique "
+            "seu virar dois, o botão está com defeito (chattering, comum em mouses gastos). Role a rodinha para "
+            "cima e para baixo também.", "intro", wrap=True, chars=80), False, False, 0)
+        area = classe(Gtk.EventBox(), "metrica")
+        area.set_size_request(-1, 170)
+        alvo = rotulo("Clique aqui", "grande", xalign=0.5)
+        alvo.set_valign(Gtk.Align.CENTER)
+        alvo.set_halign(Gtk.Align.CENTER)
+        area.add(alvo)
+        area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK |
+                        Gdk.EventMask.SMOOTH_SCROLL_MASK)
+        caixa.pack_start(area, False, False, 0)
+        grade = Gtk.Grid(column_spacing=12, row_spacing=12, column_homogeneous=True)
+        caixa.pack_start(grade, False, False, 0)
+        NOMES_BT = {1: "Esquerdo", 2: "Meio (rodinha)", 3: "Direito", 8: "Lateral de trás", 9: "Lateral da frente"}
+        est = {"cont": {}, "duplos": {}, "ultimo": {}, "rapido": {}, "rolar": [0, 0]}
+        cartoes = {}
+        for i, (b, n) in enumerate(((1, "Esquerdo"), (3, "Direito"), (2, "Meio (rodinha)"))):
+            cartoes[b] = self._metrica(n, "0", "cliques")
+            grade.attach(cartoes[b], i, 0, 1, 1)
+        rolar = self._metrica("Rodinha", "0 / 0", "para cima / para baixo")
+        grade.attach(rolar, 3, 0, 1, 1)
+        laterais = rotulo("", "status")
+        caixa.pack_start(laterais, False, False, 0)
+        veredito = rotulo("", "linha-sub", wrap=True, chars=90)
+        caixa.pack_start(veredito, False, False, 0)
+        baixo = Gtk.Box(spacing=8)
+        b = Gtk.Button(label="Recomeçar")
+        b.connect("clicked", lambda *_: (est.update(cont={}, duplos={}, ultimo={}, rapido={}, rolar=[0, 0]),
+                                         atualizar()))
+        baixo.pack_start(b, False, False, 0)
+        fechar = Gtk.Button(label="Fechar")
+        fechar.connect("clicked", lambda *_: j.destroy())
+        baixo.pack_end(fechar, False, False, 0)
+        caixa.pack_end(baixo, False, False, 0)
+        LIMITE_MS = 60      # dois cliques em menos de 60 ms não são de uma pessoa: é o botão quicando
+
+        def valor(metrica, texto, sub):
+            filhos = metrica.get_children()
+            filhos[1].set_text(texto)
+            filhos[-1].set_text(sub)
+
+        def atualizar():
+            for bt, cart in cartoes.items():
+                n, d = est["cont"].get(bt, 0), est["duplos"].get(bt, 0)
+                valor(cart, str(n), f"{d} duplo(s) sem querer" if d else "cliques · nenhum duplo sem querer")
+            valor(rolar, f"{est['rolar'][0]} / {est['rolar'][1]}", "para cima / para baixo")
+            lat = [f"{NOMES_BT[b]}: {est['cont'][b]}" for b in (8, 9) if est["cont"].get(b)]
+            laterais.set_text("Botões laterais: " + ", ".join(lat) if lat else "")
+            ruins = [NOMES_BT.get(b, f"botão {b}") for b, d in est["duplos"].items() if d]
+            total = sum(est["cont"].values())
+            if ruins:
+                veredito.set_markup(f'<span foreground="{AMARELO}">⚠ Clique duplo sem querer no botão '
+                                    f'{", ".join(ruins).lower()}: o botão está quicando (chattering). Costuma ser '
+                                    'o micro-switch gasto; dá para trocar a peça ou acionar a garantia.</span>')
+            elif total >= 20:
+                veredito.set_text(f"{total} cliques sem nenhum duplo involuntário: os botões estão bons.")
+            else:
+                veredito.set_text("")
+
+        def clicou(_w, ev):
+            if ev.type != Gdk.EventType.BUTTON_PRESS:
+                return True             # o GTK manda também o "2BUTTON": conta só cada aperto de verdade
+            bt, t = ev.button, ev.time
+            est["cont"][bt] = est["cont"].get(bt, 0) + 1
+            ant = est["ultimo"].get(bt)
+            if ant is not None and 0 <= t - ant < LIMITE_MS:
+                est["duplos"][bt] = est["duplos"].get(bt, 0) + 1
+            est["ultimo"][bt] = t
+            atualizar()
+            return True
+
+        def rolou(_w, ev):
+            d = ev.direction
+            if d == Gdk.ScrollDirection.SMOOTH:
+                _ok, _dx, dy = ev.get_scroll_deltas()
+                d = Gdk.ScrollDirection.UP if dy < 0 else Gdk.ScrollDirection.DOWN if dy > 0 else None
+            if d == Gdk.ScrollDirection.UP:
+                est["rolar"][0] += 1
+            elif d == Gdk.ScrollDirection.DOWN:
+                est["rolar"][1] += 1
+            atualizar()
+            return True
+        area.connect("button-press-event", clicou)
+        area.connect("scroll-event", rolou)
+        j.add(caixa)
+        j.show_all()
+        atualizar()
+
+    def _teste_tela(self, *_):
+        """Tela cheia com cores puras: pixel morto (fica preto), preso (fica colorido) e vazamento de luz."""
+        if not self._confirmar("Teste de tela",
+                               "A tela vai ficar inteira de uma cor só. Clique ou aperte qualquer tecla para a "
+                               "próxima cor (preto, branco, vermelho, verde, azul e cinza) e Esc para sair. "
+                               "Procure pontinhos de outra cor: no branco, um ponto preto é pixel morto; no preto, "
+                               "um ponto aceso é pixel preso. No preto, com o quarto escuro, manchas claras nas "
+                               "bordas são vazamento de luz. Começar?"):
+            return
+        cores = [((0, 0, 0), "preto"), ((1, 1, 1), "branco"), ((1, 0, 0), "vermelho"), ((0, 1, 0), "verde"),
+                 ((0, 0, 1), "azul"), ((0.5, 0.5, 0.5), "cinza")]
+        est = {"i": 0, "dica": True}
+        j = Gtk.Window(title="Teste de tela")
+        area = Gtk.DrawingArea()
+
+        def desenhar(_w, cr):
+            (r, g, b), nome = cores[est["i"]]
+            cr.set_source_rgb(r, g, b)
+            cr.paint()
+            if est["dica"]:
+                cr.set_source_rgb(0.5, 0.5, 0.5) if (r, g, b) != (0.5, 0.5, 0.5) else cr.set_source_rgb(1, 1, 1)
+                cr.select_font_face("Sans")
+                cr.set_font_size(20)
+                cr.move_to(30, 50)
+                cr.show_text(f"{nome} ({est['i'] + 1} de {len(cores)}) · clique ou tecla: próxima · Esc: sair")
+            return False
+
+        def proxima(*_a):
+            est["i"] += 1
+            est["dica"] = False
+            if est["i"] >= len(cores):
+                j.destroy()
+            else:
+                area.queue_draw()
+            return True
+
+        def tecla(_w, ev):
+            if ev.keyval == Gdk.KEY_Escape:
+                j.destroy()
+                return True
+            return proxima()
+        area.connect("draw", desenhar)
+        j.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.KEY_PRESS_MASK)
+        j.connect("button-press-event", proxima)
+        j.connect("key-press-event", tecla)
+        j.add(area)
+        j.fullscreen()
+        j.show_all()
+        GLib.timeout_add_seconds(3, lambda: (est.update(dica=False), area.queue_draw(), False)[-1])
+
+    def _teste_som(self, *_):
+        """Tom de 1 segundo só na esquerda, só na direita e nos dois: confere se as caixas estão certas."""
+        j = self._janela_teste("Teste das caixas de som", 560, 260)
+        caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=20)
+        caixa.pack_start(rotulo(
+            "Toca um tom curto (1 segundo, volume médio) pela saída de som em uso. O da esquerda tem que sair só na "
+            "caixa da esquerda, e o da direita só na da direita. Se sair trocado, inverta os fios ou as caixas; se "
+            "não sair em uma delas, confira o cabo.", "intro", wrap=True, chars=70), False, False, 0)
+        linha = Gtk.Box(spacing=8, homogeneous=True)
+        estado = rotulo("", "status")
+        for rot, canal in (("Esquerda", "esq"), ("Os dois", "ambos"), ("Direita", "dir")):
+            b = Gtk.Button(label=rot)
+            b.connect("clicked", lambda _b, c=canal: self._tocar_tom(c, estado))
+            linha.pack_start(b, True, True, 0)
+        caixa.pack_start(linha, False, False, 0)
+        caixa.pack_start(estado, False, False, 0)
+        fechar = Gtk.Button(label="Fechar")
+        fechar.connect("clicked", lambda *_: j.destroy())
+        caixa.pack_end(fechar, False, False, 0)
+        j.add(caixa)
+        j.show_all()
+
+    def _tocar_tom(self, canal, estado):
+        import math
+        import struct
+        import wave
+        arq = os.path.join(CASA, ".cache", f"ccfh-tom-{canal}.wav")
+        if not os.path.exists(arq):
+            os.makedirs(os.path.dirname(arq), exist_ok=True)
+            taxa, seg, freq = 48000, 1.0, 660
+            with wave.open(arq, "wb") as w:
+                w.setnchannels(2)
+                w.setsampwidth(2)
+                w.setframerate(taxa)
+                quadros = bytearray()
+                for i in range(int(taxa * seg)):
+                    env = min(1, i / 2400, (taxa * seg - i) / 2400)          # sem estalo no começo e no fim
+                    v = int(9000 * env * math.sin(2 * math.pi * freq * i / taxa))
+                    quadros += struct.pack("<hh", v if canal != "dir" else 0, v if canal != "esq" else 0)
+                w.writeframes(bytes(quadros))
+        tocador = next((t for t in ("paplay", "pw-play", "aplay") if shutil.which(t)), None)
+        if not tocador:
+            estado.set_text("Não achei um programa para tocar som (paplay, pw-play ou aplay).")
+            return
+        estado.set_text({"esq": "Tocando na esquerda…", "dir": "Tocando na direita…", "ambos": "Tocando nos dois…"}[canal])
+        subprocess.Popen([tocador, arq], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        GLib.timeout_add(1300, lambda: (estado.set_text(""), False)[1])
 
     # ================================================ DESINSTALAR PROGRAMAS
     AP_TIPOS = {"deb": "", "flatpak": "Flatpak", "snap": "Snap", "manual": "instalado à mão", "web": "app da web"}

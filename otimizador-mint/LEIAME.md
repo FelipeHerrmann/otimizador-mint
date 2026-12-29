@@ -1,6 +1,6 @@
 # Control Center FH
 
-Limpa lixo/cache e otimiza o Linux Mint 22.x XFCE, com perfis para **4 GB**, **8 GB** e **16 GB** de RAM,
+Limpa lixo/cache e otimiza o Linux Mint 22.x XFCE, com perfis para **2 GB**, **4 GB**, **8 GB**, **16 GB** e **32 GB** de RAM,
 e ajustes próprios para **HD**, **SSD SATA** e **SSD NVMe**.
 
 ## Como usar
@@ -10,23 +10,24 @@ bash instalar.sh                         # coloca "Control Center FH" no menu
 ./otimizador-mint-gui.py --simular       # janela gráfica sem mudar nada
 ./otimizador-mint.sh --perfil 8gb        # versão de terminal (ou 4gb)
 ```
-Na janela, o perfil (4 GB / 8 GB / 16 GB ou mais) fica na página Início e já vem no recomendado.
+Na janela, o perfil (2 / 4 / 8 / 16 / 32 GB ou mais) fica na página Início e já vem no recomendado.
 Se você trocar o perfil, os ajustes de memória feitos com o outro aparecem com "Corrigir".
 Rode como seu usuário (sem sudo): a senha de administrador é pedida numa janelinha e fica valendo por 30 minutos
 (regra em `/etc/sudoers.d/otimizador-mint`, removida na desinstalação). Com sudo sem senha, ela nunca é pedida.
 
 ## O que muda entre os perfis
-| Ajuste | 4 GB | 8 GB | 16 GB ou mais |
-|---|---|---|---|
-| Memória comprimida | zram, 100% da RAM | zswap, até 25% (com swap no disco) | zswap, até 25% (com swap no disco) |
-| vm.swappiness | 180 | 100 | 80 |
-| vm.vfs_cache_pressure | 100 | 50 | 50 |
-| Escrita acumulada antes de gravar | 5–10% da RAM | 5–10% da RAM | 128–512 MB (sem travadas em cópias grandes) |
-| preload | desligado (gasta RAM) | ligado | ligado |
-| Compositor XFCE (efeitos) | desligado | mantido | mantido |
-| earlyoom age quando a RAM livre cai a | 8% | 5% | 3% |
-| Cache e apps na RAM | não | cache até 1,5 GB | cache até 2 GB |
-| /tmp na RAM | até 20% | até 25% | até 25% |
+| Ajuste | 2 GB | 4 GB | 8 GB | 16 GB | 32 GB ou mais |
+|---|---|---|---|---|---|
+| Memória comprimida (zram) | 150% da RAM | 100% | 50% (ou zswap) | 25% (ou zswap) | 12% (ou zswap) |
+| vm.swappiness | 180 | 180 | 100 | 80 | 60 |
+| vm.vfs_cache_pressure | 100 | 100 | 50 | 50 | 50 |
+| Escrita acumulada antes de gravar | 32–128 MB | 5–10% da RAM | 5–10% da RAM | 128–512 MB | 256 MB–1 GB |
+| preload | desligado | desligado | ligado (HD) | ligado (HD) | ligado (HD) |
+| Compositor XFCE (efeitos) | desligado | desligado | mantido | mantido | mantido |
+| earlyoom age quando a RAM livre cai a | 10% | 8% | 5% | 3% | 2% |
+| Cache e apps na RAM | não | não | cache até 1,5 GB | cache até 2 GB | cache até 4 GB |
+| /tmp na RAM | até 15% | até 20% | até 25% | até 25% | até 25% |
+| Logs do sistema | 50 MB | 100 MB | 200 MB | 200 MB | 200 MB |
 
 Iguais em todos: limpeza do APT/Flatpak/caches/temporários, agendador de disco, TRIM, GRUB 2s, TLP em notebook.
 
@@ -59,6 +60,18 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
 - No login, a notificação também avisa de erros novos do processador, da placa de vídeo e da memória e de bateria gasta.
 - Pelo terminal: `python3 ~/.local/share/otimizador-mint/app/saude_componentes.py`. O último teste de carga fica em
   `~/.local/share/otimizador-mint/saude-componentes.json`.
+
+### Periféricos e testes (versão 1.36)
+- **Monitores:** nome e fabricante (EDID, também nas placas NVIDIA pelo `xrandr`), resolução, Hz atual e o máximo que o
+  monitor aceita (avisa quando está abaixo), polegadas, saída e ano. **Teste de tela:** tela cheia em preto, branco,
+  vermelho, verde, azul e cinza para achar pixel morto, preso ou vazamento de luz.
+- **Som:** cada saída (placa-mãe, HDMI, fone USB, Bluetooth) com o que está ligado nela (saída de linha = caixas de
+  som, fones, HDMI), volume, mudo e qual está em uso, e os microfones. **Teste:** tom de 1 s só na esquerda, só na
+  direita e nos dois.
+- **Teclado, mouse e controles:** cada aparelho agrupado, com fio, sem fio (receptor 2.4 GHz ou Logitech), Bluetooth ou
+  embutido, e a bateria dos que informam (Logitech, Bluetooth, controles; receptores 2.4 GHz genéricos não informam).
+  **Teste de teclado (antighosting):** quantas teclas ele registra ao mesmo tempo e quais já responderam. **Teste de
+  clique:** cliques de cada botão e clique duplo sem querer (dois cliques em menos de 60 ms = chattering).
 
 ### Em qualquer PC e distro (versão 1.29)
 A identificação de hardware lê o `/sys` e o `/proc` do kernel, então funciona em qualquer distro, em PC de mesa e

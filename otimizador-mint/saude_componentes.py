@@ -1244,7 +1244,7 @@ def ler_outros():
     """Rede, Bluetooth, telas, áudio, câmeras, entrada e USB: o que tem no PC e se está funcionando."""
     c = {"id": "outros", "tipo": "outros", "titulo": "Outros componentes", "erros": [], "faixas": []}
     itens = []
-    redes = telas = 0
+    redes = 0
     # ---- rede
     for n in sorted(_glob("/sys/class/net/*")):
         nome_if = os.path.basename(n)
@@ -1275,38 +1275,6 @@ def ler_outros():
         nome, bus = _nome_do_aparelho(h + "/device")
         itens.append(_item(f"bt:{os.path.basename(h)}", "Bluetooth", nome or "adaptador Bluetooth", OK,
                            f"Adaptador Bluetooth ligado por {bus or 'barramento interno'}."))
-    # ---- telas
-    for con in sorted(_glob("/sys/class/drm/card*-*")):
-        if _ler(con + "/status") != "connected":
-            continue
-        porta = os.path.basename(con).split("-", 1)[1]
-        fab, nome, res, pol = _edid(_ler_bytes(con + "/edid"))
-        modo = (_ler(con + "/modes").splitlines() or [""])[0]
-        if res and not modo:
-            modo = f"{res[0]}x{res[1]}"
-        interna = porta.startswith(("eDP", "LVDS", "DSI"))
-        titulo = "Tela do notebook" if interna else "Monitor"
-        marca = FAB_TELA.get(fab, "" if fab in ("XXX", "@@@", "AAA") else fab)
-        desc = " ".join(x for x in (marca if marca and marca.lower() not in nome.lower() else "", nome) if x) or \
-            ("tela interna" if interna else "monitor")
-        partes = [desc, modo.replace("x", " × ") if modo else "", f'{pol}"'.replace(".", ",") if pol else "",
-                  f"na saída {porta}"]
-        telas += 1
-        itens.append(_item(f"tela:{porta}", titulo, " · ".join(x for x in partes if x), OK,
-                           "Nome e resolução lidos do próprio monitor (EDID)." if fab else
-                           "Este driver não repassa os dados do monitor (o da NVIDIA costuma não repassar); a "
-                           "resolução é a que o sistema está usando."))
-    # ---- áudio
-    for l in _ler("/proc/asound/cards").splitlines():
-        m = re.match(r"\s*(\d+) \[[^\]]+\]: (\S+) - (.+)", l)
-        if m:
-            nome = m.group(3).strip()
-            pcms = [re.search(r"^name: (.*)$", _ler(f), re.M) for f in _glob(f"/proc/asound/card{m.group(1)}/pcm*p/info")]
-            pcms = [x.group(1) for x in pcms if x]
-            hdmi = bool(pcms) and all(re.search(r"HDMI|DP|DisplayPort", x) for x in pcms)
-            itens.append(_item(f"audio:{m.group(1)}", "Áudio" + (" (saída de vídeo)" if hdmi else ""), nome, OK,
-                               "Placa de som. As de HDMI/DisplayPort mandam o som pelo cabo do monitor."
-                               if hdmi else "Placa de som ou fone USB."))
     # ---- câmeras
     vistas = set()
     for v in sorted(_glob("/sys/class/video4linux/video*")):
@@ -1314,11 +1282,6 @@ def ler_outros():
         if nome and nome not in vistas:
             vistas.add(nome)
             itens.append(_item(f"cam:{nome}", "Câmera", nome, OK, "Webcam ou câmera."))
-    # ---- teclado, mouse e touchpad
-    nomes_entrada = re.findall(r'^N: Name="([^"]+)"', _ler("/proc/bus/input/devices"), re.M)
-    touch = [n for n in nomes_entrada if re.search(r"touchpad|trackpad|clickpad", n, re.I)]
-    for n in sorted(set(touch)):
-        itens.append(_item(f"in:{n}", "Touchpad", n, OK, "O touchpad do notebook."))
     # ---- aparelhos USB (sem os hubs)
     usbs = []
     for u in sorted(_glob("/sys/bus/usb/devices/*")):
@@ -1332,14 +1295,369 @@ def ler_outros():
         itens.append(_item(f"usb:{b}", "USB", nome + (f" · {velo} Mb/s" if velo else ""), OK,
                            "Aparelho ligado numa porta USB (1,5 e 12 Mb/s: USB 1; 480: USB 2; 5.000 ou mais: USB 3)."))
     c["metricas"] = [_metrica("Rede", str(redes), "placas de rede com cabo e Wi-Fi"),
-                     _metrica("Telas", str(telas), "monitores ligados agora"),
-                     _metrica("USB", str(len(usbs)), "aparelhos nas portas USB"),
-                     _metrica("Áudio", str(sum(1 for i in itens if i["chave"].startswith("audio:"))), "placas de som")]
-    c["sub"] = "Rede, Bluetooth, telas, áudio, câmeras, touchpad e o que está nas portas USB"
+                     _metrica("Bluetooth", str(sum(1 for i in itens if i["chave"].startswith("bt:"))), "adaptadores"),
+                     _metrica("Câmeras", str(len(vistas)), "webcams"),
+                     _metrica("USB", str(len(usbs)), "aparelhos nas portas USB")]
+    c["sub"] = "Rede, Bluetooth, câmeras e o que está nas portas USB"
     c["ident"] = ""
     c["itens"] = itens
     return _avaliar(c, {"ok": "Tudo o que o Linux encontrou além das peças principais.",
                         "info": "Tudo o que o Linux encontrou além das peças principais."})
+
+
+# ================================================================ monitores, som, teclado e mouse
+def _edid_completo(dados):
+    """Tudo o que interessa de um EDID: fabricante, nome, ano, tamanho, modo nativo e Hz máximo."""
+    fab, nome, res, pol = _edid(dados)
+    if not fab:
+        return {}
+    r = {"fab": FAB_TELA.get(fab, "" if fab in ("XXX", "@@@", "AAA") else fab), "nome": nome, "nativa": res,
+         "polegadas": pol, "ano": 1990 + dados[17] if 0 < dados[17] < 80 else None, "hz_max": None,
+         "hz_nativo": None}
+    clock = (dados[54] | (dados[55] << 8)) * 10000
+    if clock:
+        h = dados[56] | ((dados[58] & 0xF0) << 4)
+        hb = dados[57] | ((dados[58] & 0x0F) << 8)
+        v = dados[59] | ((dados[61] & 0xF0) << 4)
+        vb = dados[60] | ((dados[61] & 0x0F) << 8)
+        if (h + hb) and (v + vb):
+            r["hz_nativo"] = round(clock / ((h + hb) * (v + vb)))
+    for i in (54, 72, 90, 108):
+        if dados[i:i + 3] == b"\x00\x00\x00" and dados[i + 3] == 0xFD:     # limites de frequência do monitor
+            r["hz_max"] = dados[i + 6]
+    return r
+
+
+def _xrandr():
+    """{saída: {"modo": (w, h), "hz": atual, "hz_max": maior Hz na resolução atual, "edid": bytes, "mm": (w, h),
+    "principal": bool}} pelo xrandr (só no X11; sem ele, vazio)."""
+    if sd.RAIZ or not shutil.which("xrandr") or not os.environ.get("DISPLAY"):
+        return {}
+    saida = _sh("xrandr", "--verbose", tempo=8)
+    telas, atual, edid = {}, None, None
+    for linha in saida.splitlines():
+        m = re.match(r"^(\S+) connected( primary)? (?:(\d+)x(\d+)\S*)?.*?(?:(\d+)mm x (\d+)mm)?$", linha)
+        if m:
+            atual = m.group(1)
+            telas[atual] = {"principal": bool(m.group(2)), "modo": (int(m.group(3)), int(m.group(4)))
+                            if m.group(3) else None, "mm": (int(m.group(5)), int(m.group(6))) if m.group(5) else None,
+                            "hz": None, "hz_max": None, "edid": b""}
+            edid = None
+            continue
+        if re.match(r"^\S+ (dis)?connected", linha):
+            atual, edid = None, None
+            continue
+        if atual is None:
+            continue
+        if linha.strip() == "EDID:":
+            edid = []
+            continue
+        if edid is not None:
+            if re.fullmatch(r"\s+[0-9a-f]{32}", linha):
+                edid.append(linha.strip())
+                continue
+            telas[atual]["edid"] = bytes.fromhex("".join(edid))
+            edid = None
+        m = re.match(r"^\s+(\d+)x(\d+)\s+\(0x[0-9a-f]+\).*", linha)
+        if m:
+            telas[atual]["_modo_lista"] = (int(m.group(1)), int(m.group(2)))
+            telas[atual]["_atual"] = "*current" in linha
+            continue
+        m = re.match(r"^\s+v:.*clock\s+([\d.]+)Hz", linha)
+        if m and telas[atual].get("_modo_lista"):
+            hz = float(m.group(1))
+            t = telas[atual]
+            if t.get("_atual"):
+                t["hz"] = hz
+            if t["modo"] and t["_modo_lista"] == t["modo"]:
+                t["hz_max"] = max(t["hz_max"] or 0, hz)
+    return telas
+
+
+def ler_telas():
+    c = {"id": "telas", "tipo": "telas", "titulo": "Monitores", "erros": [], "faixas": [], "ident": ""}
+    itens, metricas = [], []
+    xr = _xrandr()
+    vistas = []
+    for saida, t in xr.items():
+        e = _edid_completo(t.get("edid") or b"")
+        vistas.append((saida, t, e))
+    if not vistas:      # sem X11/xrandr: pelo /sys
+        for con in sorted(_glob("/sys/class/drm/card*-*")):
+            if _ler(con + "/status") != "connected":
+                continue
+            modo = (_ler(con + "/modes").splitlines() or [""])[0]
+            m = re.match(r"(\d+)x(\d+)", modo)
+            vistas.append((os.path.basename(con).split("-", 1)[1],
+                           {"modo": (int(m.group(1)), int(m.group(2))) if m else None, "hz": None, "hz_max": None,
+                            "principal": False, "mm": None}, _edid_completo(_ler_bytes(con + "/edid"))))
+    for saida, t, e in vistas:
+        interna = saida.startswith(("eDP", "LVDS", "DSI"))
+        nome = " ".join(x for x in (e.get("fab") if e.get("fab", "").lower() not in e.get("nome", "").lower() else "",
+                                    e.get("nome")) if x) or ("Tela do notebook" if interna else "Monitor")
+        pol = e.get("polegadas")
+        if not pol and t.get("mm") and t["mm"][0]:
+            pol = round(((t["mm"][0] ** 2 + t["mm"][1] ** 2) ** 0.5) / 25.4, 1)
+        modo = t.get("modo") or e.get("nativa")
+        hz, hz_max = t.get("hz"), t.get("hz_max") or e.get("hz_max")
+        nativa = e.get("nativa")
+        partes = [f"{modo[0]} × {modo[1]}" if modo else "", f"{hz:.0f} Hz" if hz else "",
+                  f'{_virgula(pol)}"' if pol else "", f"na saída {saida}", f"de {e['ano']}" if e.get("ano") else ""]
+        nivel, dica = OK, "Nome, tamanho e frequências lidos do próprio monitor (EDID)."
+        if hz and hz_max and hz_max - hz >= 9:
+            nivel = INFO
+            dica = (f"O monitor aceita até {hz_max:.0f} Hz nesta resolução e está em {hz:.0f} Hz. Mais Hz deixa o "
+                    "movimento mais suave (jogos, rolagem): troque em Configurações > Monitor. Se não aparecer, o "
+                    "cabo pode ser o limite (HDMI antigo ou adaptador).")
+        elif hz and hz_max:
+            dica = f"Rodando na frequência máxima dele ({hz_max:.0f} Hz)."
+        if modo and nativa and tuple(modo) != tuple(nativa):
+            nivel = INFO
+            dica += (f" A resolução certa deste monitor é {nativa[0]} × {nativa[1]}; em outra resolução a imagem "
+                     "fica borrada.")
+        titulo = ("Tela do notebook" if interna else "Monitor principal" if t.get("principal") else "Monitor")
+        itens.append(_item(f"tela:{saida}", f"{titulo}: {nome}", " · ".join(x for x in partes if x), nivel, dica))
+        if not metricas:
+            metricas = [_metrica("Monitores", str(len(vistas)), "ligados agora")]
+        if t.get("principal") or len(vistas) == 1:
+            metricas += [_metrica("Principal", nome[:22], f"{modo[0]} × {modo[1]}" if modo else ""),
+                         _metrica("Frequência", f"{hz:.0f} Hz" if hz else "—",
+                                  f"máximo {hz_max:.0f} Hz" if hz_max else "", hz / hz_max if hz and hz_max else None)]
+    if not vistas:
+        return []
+    c["sub"] = f"{len(vistas)} {'monitor ligado' if len(vistas) == 1 else 'monitores ligados'}"
+    c["metricas"] = metricas[:4]
+    c["itens"] = itens
+    return _avaliar(c, {"ok": "Tudo certo com as telas.", "info": "Funcionando; veja abaixo uma dica para a imagem."})
+
+
+PORTAS_SOM = {"lineout": "saída de linha (verde, atrás do PC): normalmente as caixas de som",
+              "headphones": "fones de ouvido", "speaker": "alto-falantes", "hdmi": "pelo cabo do monitor (HDMI ou "
+              "DisplayPort): o som sai na TV ou nas caixas do monitor", "analog-output": "saída analógica",
+              "iec958": "saída digital (óptica ou coaxial)", "a2dp": "Bluetooth", "headset": "Bluetooth (modo "
+              "chamada, com microfone)"}
+
+
+def _pactl_lista(tipo):
+    """Saídas (sinks) ou entradas (sources) do PipeWire/PulseAudio, em texto (o JSON vem sem descrição)."""
+    if sd.RAIZ or not shutil.which("pactl"):
+        return []
+    blocos = re.split(r"\n(?=(?:Sink|Source) #)", _sh("env", "LC_ALL=C", "pactl", "list", tipo))
+    r = []
+    for b in blocos:
+        d = {}
+        for chave in ("Name", "Description", "Mute", "Active Port"):
+            m = re.search(rf"^\s*{chave}: (.*)$", b, re.M)
+            d[chave] = m.group(1).strip() if m else ""
+        m = re.search(r"^\s*Volume: .*?(\d+)%", b, re.M)
+        d["volume"] = int(m.group(1)) if m else None
+        if d["Name"]:
+            r.append(d)
+    return r
+
+
+def _nome_som(s):
+    """Nome que dá para entender: 'Som da placa-mãe' em vez de 'Family 17h/19h HD Audio Controller'."""
+    n, d = s["Name"], s["Description"]
+    d = re.sub(r" (Estéreo|Mono|Surround [\d.]+)( analógico| digital)?( \(HDMI\))?$| (Analog|Digital) Stereo.*$", "", d)
+    if n.startswith("bluez_"):
+        return d
+    if ".usb-" in n:
+        return d + (" (fone USB)" if re.search(r"headphone|headset|fone", n, re.I) else " (USB)")
+    if "hdmi" in n:
+        return ("HDMI da NVIDIA" if re.search(r"nvidia", d, re.I) else
+                "HDMI da placa AMD" if re.search(r"radeon|renoir|navi|ati|amd", d, re.I) else
+                "HDMI da Intel" if re.search(r"intel", d, re.I) else d)
+    if re.search(r"HD Audio Controller|HD-Audio|High Definition Audio|Family 1\dh|Built-in|PCH|Generic", d, re.I):
+        return "Som da placa-mãe"
+    return d
+
+
+def _porta_texto(nome, porta):
+    alvo = f"{nome} {porta}".lower()
+    if ".usb-" in alvo and "headphone" in alvo:
+        return "fone de ouvido USB"
+    for chave, txt in PORTAS_SOM.items():
+        if chave in alvo:
+            return txt
+    return porta or "saída"
+
+
+def baterias_sem_fio():
+    """[(nome, %, estado)] de mouses, teclados, fones e controles que informam bateria (Logitech, Bluetooth...)."""
+    r = []
+    for b in sorted(_glob("/sys/class/power_supply/*")):
+        if _ler(b + "/scope") == "Device" and _ler(b + "/type") == "Battery":
+            cap = _num(b + "/capacity")
+            nivel = _ler(b + "/capacity_level")
+            nome = _ler(b + "/model_name") or os.path.basename(b)
+            r.append((nome, cap, nivel, _ler(b + "/status")))
+    if not sd.RAIZ and shutil.which("upower"):
+        atual = {}
+        for linha in _sh("upower", "-d", tempo=6).splitlines() + ["Device: fim"]:
+            if linha.startswith("Device:"):
+                if atual.get("tipo") in ("mouse", "keyboard", "headset", "headphones", "gaming-input", "tablet",
+                                         "touchpad", "phone", "speakers", "pen") and atual.get("pct") is not None:
+                    if not any(n.lower() == atual.get("modelo", "").lower() for n, *_x in r):
+                        r.append((atual.get("modelo") or atual["tipo"], atual["pct"], "", atual.get("estado", "")))
+                atual = {}
+                continue
+            m = re.match(r"^\s+(model|percentage|state):\s+(.*)$", linha)
+            if m:
+                k, v = m.groups()
+                if k == "model":
+                    atual["modelo"] = v.strip()
+                elif k == "percentage":
+                    atual["pct"] = int(float(v.strip().rstrip("%")))
+                else:
+                    atual["estado"] = v.strip()
+            m = re.match(r"^\s{2}(mouse|keyboard|headset|headphones|gaming-input|tablet|touchpad|phone|speakers|pen)$",
+                         linha)
+            if m:
+                atual["tipo"] = m.group(1)
+    return r
+
+
+def ler_audio():
+    saidas = [s for s in _pactl_lista("sinks")]
+    entradas = [s for s in _pactl_lista("sources") if not s["Name"].endswith(".monitor")]
+    if not saidas and not entradas:
+        return []
+    padrao = _sh("pactl", "get-default-sink").strip() if shutil.which("pactl") and not sd.RAIZ else ""
+    c = {"id": "audio", "tipo": "audio", "titulo": "Som", "erros": [], "faixas": [], "ident": ""}
+    itens = []
+    principal = next((s for s in saidas if s["Name"] == padrao), saidas[0] if saidas else None)
+    for s in saidas:
+        onde = _porta_texto(s["Name"], s["Active Port"])
+        bt = s["Name"].startswith("bluez_")
+        partes = [onde, f"volume {s['volume']} %" if s["volume"] is not None else "",
+                  "MUDO" if s["Mute"] == "yes" else "", "a saída em uso" if s["Name"] == padrao else ""]
+        nivel = INFO if s["Mute"] == "yes" and s["Name"] == padrao else OK
+        itens.append(_item(f"saida:{s['Name']}", ("Fone Bluetooth: " if bt else "Saída: ") + _nome_som(s),
+                           " · ".join(x for x in partes if x), nivel,
+                           "Esta saída está no mudo e é a que o sistema usa: por isso não sai som." if nivel == INFO
+                           else "Por onde o som sai. Caixas de som comuns não se identificam para o PC: o que dá para "
+                                "saber é a saída em que estão ligadas."))
+    for e in entradas:
+        itens.append(_item(f"mic:{e['Name']}", "Microfone: " + _nome_som(e), ("MUDO · " if e["Mute"] == "yes" else "") +
+                           (f"volume {e['volume']} %" if e["volume"] is not None else ""), OK,
+                           "Entrada de som: microfone do fone, da webcam ou da placa-mãe."))
+    for nome, pct, nivel_txt, estado in baterias_sem_fio():
+        if re.search(r"head|fone|buds|airpod|ear|audio|speaker", nome, re.I):
+            itens.append(_item(f"bat:{nome}", f"Bateria: {nome}", f"{pct} %" if pct is not None else nivel_txt,
+                               ATENCAO if pct is not None and pct <= 15 else OK, "Bateria do fone sem fio."))
+    c["sub"] = f"{len(saidas)} saídas de som e {len(entradas)} microfones"
+    c["metricas"] = [_metrica("Saída em uso", _nome_som(principal)[:24] if principal else "—",
+                              _porta_texto(principal["Name"], principal["Active Port"]).split(":")[0]
+                              if principal else ""),
+                     _metrica("Volume", f"{principal['volume']} %" if principal and principal["volume"] is not None
+                              else "—", "mudo" if principal and principal["Mute"] == "yes" else "da saída em uso",
+                              (principal["volume"] or 0) / 100 if principal else None),
+                     _metrica("Saídas", str(len(saidas)), "placas e fones"),
+                     _metrica("Microfones", str(len(entradas)), "entradas de som")]
+    c["itens"] = itens
+    return _avaliar(c, {"ok": "Som funcionando.", "info": "Veja abaixo: a saída em uso está no mudo."})
+
+
+BUS_ENTRADA = {"0003": "USB", "0005": "Bluetooth", "0011": "embutido no notebook", "0018": "embutido (I2C)",
+               "0019": "embutido", "0006": "virtual"}
+IGNORAR_ENTRADA = re.compile(r"Power Button|Sleep Button|Video Bus|PC Speaker|HDA|HD-Audio|HDMI|Lid Switch|"
+                             r"WMI hotkeys|Intel HID|ACPI|Webcam|Integrated Camera|UVC|ydotool|uinput|"
+                             r"Speakers|Headphone|Headset|Microphone|Mic", re.I)
+
+
+def dispositivos_entrada():
+    """Teclados, mouses, touchpads e controles, agrupados por aparelho (um receptor tem várias entradas)."""
+    grupos = {}
+    for bloco in _ler("/proc/bus/input/devices").split("\n\n"):
+        nome = re.search(r'^N: Name="([^"]*)"', bloco, re.M)
+        info = re.search(r"^I: Bus=(\w+) Vendor=(\w+) Product=(\w+)", bloco, re.M)
+        phys = re.search(r"^P: Phys=(.*)$", bloco, re.M)
+        alca = re.search(r"^H: Handlers=(.*)$", bloco, re.M)
+        if not nome or not info:
+            continue
+        nome, bus = nome.group(1), info.group(1)
+        handlers = alca.group(1).split() if alca else []
+        if bus == "0000" or IGNORAR_ENTRADA.search(nome) and not re.search(r"keyboard|mouse", nome, re.I):
+            continue
+        papel = ("touchpad" if re.search(r"touchpad|trackpad|clickpad|synaptics", nome, re.I)
+                 else "controle" if any(h.startswith("js") for h in handlers)
+                 else "mouse" if any(h.startswith("mouse") for h in handlers) and "trackpoint" not in nome.lower()
+                 else "trackpoint" if "trackpoint" in nome.lower()
+                 else "teclado" if "kbd" in handlers and ("leds" in handlers or "sysrq" in handlers
+                                                         or re.search(r"keyboard", nome, re.I)) else None)
+        if not papel:
+            continue
+        base = re.sub(r"/input\d+$", "", phys.group(1) if phys else "") or f"{info.group(2)}:{info.group(3)}"
+        chave = (bus, info.group(2), info.group(3), base)
+        g = grupos.setdefault(chave, {"nomes": [], "papeis": set(), "bus": bus,
+                                      "hidpp": bool(phys and re.search(r"/input\d+:\d+$", phys.group(1)))})
+        g["nomes"].append(nome)
+        g["papeis"].add(papel)
+    r = []
+    for (bus, _v, _p, _b), g in grupos.items():
+        nome = min(g["nomes"], key=len)
+        nome = re.sub(r"\s+(Keyboard|Mouse|Consumer Control|System Control)$", "", nome)
+        nome = {"AT Translated Set 2 keyboard": "Teclado do notebook"}.get(nome, nome)
+        sem_fio = bus == "0005" or g["hidpp"] or re.search(r"receiver|wireless|2\.4g|dongle|unifying|bolt|lightspeed",
+                                                           nome, re.I)
+        conexao = ("Bluetooth" if bus == "0005" else "sem fio (receptor Logitech)" if g["hidpp"]
+                   else "sem fio (receptor USB)" if sem_fio and bus == "0003"
+                   else "USB com fio" if bus == "0003" else BUS_ENTRADA.get(bus, "embutido"))
+        r.append({"nome": nome, "papeis": g["papeis"], "conexao": conexao, "sem_fio": bool(sem_fio)})
+    return sorted(r, key=lambda d: (sorted(d["papeis"]), d["nome"]))
+
+
+def _mesmo_aparelho(a, b):
+    """'Logitech M720 Triathlon' e 'M720 Triathlon Multi-Device Mouse' são o mesmo: compara as palavras que
+    identificam o modelo (com número ou de 5+ letras)."""
+    def chaves(t):
+        return {w for w in re.findall(r"[a-z0-9-]+", t.lower()) if re.search(r"\d", w) or len(w) >= 5} - {
+            "logitech", "mouse", "keyboard", "wireless", "receiver", "multi-device", "bluetooth"}
+    return bool(chaves(a) & chaves(b)) or a.lower() in b.lower() or b.lower() in a.lower()
+
+
+def ler_entrada():
+    disp = dispositivos_entrada()
+    if not disp:
+        return []
+    nomes = {"teclado": "Teclado", "mouse": "Mouse", "touchpad": "Touchpad", "trackpoint": "TrackPoint",
+             "controle": "Controle de jogo"}
+    c = {"id": "entrada", "tipo": "entrada", "titulo": "Teclado, mouse e controles", "erros": [], "faixas": [],
+         "ident": ""}
+    itens = []
+    baterias = baterias_sem_fio()
+    for d in disp:
+        papeis = ("Receptor sem fio (mouse e teclado)" if d["conexao"].startswith("sem fio") and len(d["papeis"]) > 1
+                  else " e ".join(nomes[p] for p in sorted(d["papeis"]) if p in nomes))
+        bat = next(((n, pct) for n, pct, *_x in baterias if _mesmo_aparelho(n, d["nome"])), None)
+        valor = d["conexao"] + (f" · bateria {bat[1]} %" if bat and bat[1] is not None else "")
+        expl = ("Receptor 2.4 GHz: estes receptores genéricos não informam a bateria ao Linux (os Logitech e os "
+                "Bluetooth informam)." if d["sem_fio"] and not bat and d["conexao"].startswith("sem fio") else
+                "Aparelho reconhecido pelo sistema.")
+        titulo = d["nome"] if d["nome"].lower().startswith(papeis.lower()) else f"{papeis}: {d['nome']}"
+        itens.append(_item(f"in:{d['nome']}", titulo, valor,
+                           ATENCAO if bat and bat[1] is not None and bat[1] <= 15 else OK, expl))
+    for n, pct, nivel_txt, estado in baterias:
+        if not any(_mesmo_aparelho(n, d["nome"]) for d in disp) and \
+                not re.search(r"head|fone|buds|airpod|ear|audio|speaker", n, re.I):
+            itens.append(_item(f"bat:{n}", f"Bateria: {n}", f"{pct} %" if pct is not None else nivel_txt,
+                               ATENCAO if pct is not None and pct <= 15 else OK, "Bateria de um aparelho sem fio."))
+    receptores = [d for d in disp if d["conexao"].startswith("sem fio") and len(d["papeis"]) > 1]
+    teclados = [d for d in disp if "teclado" in d["papeis"] and d not in receptores]
+    mouses = [d for d in disp if d["papeis"] & {"mouse", "touchpad", "trackpoint"} and d not in receptores]
+
+    def onde(lista):
+        return ", ".join(dict.fromkeys(d["conexao"] for d in lista)) or "nenhum"
+    c["sub"] = " · ".join(x for x in (f"{len(teclados)} teclado(s)" if teclados else "",
+                                       f"{len(mouses)} mouse(s) ou touchpad(s)" if mouses else "",
+                                       f"{len(receptores)} receptor(es) sem fio" if receptores else "") if x)
+    c["metricas"] = [_metrica("Teclados", str(len(teclados)), onde(teclados)),
+                     _metrica("Mouses e touchpads", str(len(mouses)), onde(mouses)),
+                     _metrica("Receptores sem fio", str(len(receptores)), "de mouse e teclado (2.4 GHz)"),
+                     _metrica("Bateria informada", str(len(baterias)), "mouses, teclados, fones")]
+    c["itens"] = itens
+    return _avaliar(c, {"ok": "Todos reconhecidos.", "info": "Todos reconhecidos."})
 
 
 # ================================================================ avaliação, leitura e ao vivo
@@ -1368,7 +1686,7 @@ def _avaliar(c, frases):
 def ler():
     """Todos os componentes, menos os discos."""
     comps = []
-    for f in (ler_cpu, ler_gpus, ler_ram, ler_placa, ler_baterias, ler_outros):
+    for f in (ler_cpu, ler_gpus, ler_ram, ler_placa, ler_baterias, ler_telas, ler_audio, ler_entrada, ler_outros):
         try:
             r = f()
         except Exception as e:     # noqa: BLE001 - um componente que falha não esconde os outros

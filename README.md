@@ -9,7 +9,7 @@ com segurança e botão de desfazer. (Antes se chamava Otimizador Mint.)
 
 - **Limpeza segura:** APT, Flatpak, logs, temporários e kernels antigos. Do cache, só sai o que está sem uso há 30 dias ou mais.
 - **Desempenho:** zram ou zswap (memória comprimida), ajuste de memória virtual, earlyoom contra travamentos, preload e o agendador de disco certo para HD ou SSD.
-- **Perfis de RAM:** 4 GB, 8 GB e 16 GB ou mais, detectados automaticamente.
+- **Perfis de RAM:** 2, 4, 8, 16 e 32 GB ou mais, detectados automaticamente.
 - **Boot e kernel:** boot sem serviços inúteis, manutenção fora do boot, initramfs enxuto, proteção contra
   travamento (MGLRU), HWP boost, preempção completa e vídeo pela GPU.
 - **HD, SSD e NVMe:** agendador certo para cada tipo, TRIM, NVMe sem economia de energia (APST) e a saúde do
