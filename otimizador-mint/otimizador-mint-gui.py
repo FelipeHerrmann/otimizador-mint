@@ -173,9 +173,29 @@ def tamanho_dir(caminho):
     return total
 
 
+def _antigos(pasta, dias=30):
+    """Bytes dos arquivos sem acesso há mais de 'dias' (o mesmo critério da limpeza: find -atime +30)."""
+    limite = time.time() - dias * 86400
+    total = 0
+    for raiz, _d, arquivos in os.walk(pasta, onerror=lambda e: None):
+        for a in arquivos:
+            try:
+                st = os.lstat(os.path.join(raiz, a))
+                if st.st_atime < limite:
+                    total += st.st_size
+            except OSError:
+                pass
+    return total
+
+
 def estimar_lixo():
-    partes = ["/var/cache/apt/archives", os.path.join(CASA, ".cache"), os.path.join(CASA, ".local/share/Trash")]
-    return sum(tamanho_dir(p) for p in partes if os.path.isdir(p))
+    """O que a limpeza apagaria: pacotes .deb baixados, a lixeira e o cache sem uso há 30+ dias."""
+    total = sum(tamanho_dir(p) for p in ("/var/cache/apt/archives", os.path.join(CASA, ".local/share/Trash"))
+                if os.path.isdir(p))
+    cache = os.path.join(CASA, ".cache")
+    if os.path.isdir(cache):
+        total += _antigos(cache)
+    return total
 
 
 def segundos(txt):
@@ -191,14 +211,45 @@ def fmt_seg(s):
 
 
 def analisar_boot():
-    resumo = sh("systemd-analyze").split("\n", 1)[0]      # só a linha "Startup finished ... = total"
-    total = segundos(resumo.split("=")[-1]) if "=" in resumo else 0
+    """(segundos até a área de trabalho ficar pronta, [(segundos, unidade)] do que atrasou o boot,
+    [(segundos, unidade)] do que rodou depois, em segundo plano).
+
+    O "Startup finished" do systemd só termina quando todas as tarefas do boot acabam, inclusive a manutenção
+    que roda depois (e2scrub, fstrim, que a "Manutenção fora do boot" atrasa de propósito): ele chegava a dizer
+    10 minutos num boot de 25 segundos. Aqui conta firmware + carregador + kernel + o tempo até a área de
+    trabalho (graphical.target)."""
+    saida = sh("systemd-analyze")
+    resumo = saida.split("\n", 1)[0]
+    partes = {}
+    if " in " in resumo and "=" in resumo:
+        for p in resumo.split(" in ", 1)[1].split(" = ")[0].split(" + "):
+            m = re.match(r"(.+) \((\w+)\)$", p.strip())
+            if m:
+                partes[m.group(2)] = segundos(m.group(1))
+    m = re.search(r"graphical\.target reached after (.+?) in userspace", saida)
+    if partes and m:
+        total = sum(v for k, v in partes.items() if k != "userspace") + segundos(m.group(1))
+    else:
+        total = segundos(resumo.split("=")[-1]) if "=" in resumo else 0
     blame = []
     for linha in sh("systemd-analyze", "blame", "--no-pager").splitlines():
-        partes = linha.strip().rsplit(" ", 1)
-        if len(partes) == 2:
-            blame.append((segundos(partes[0]), partes[1]))
-    return total, blame
+        p = linha.strip().rsplit(" ", 1)
+        if len(p) == 2:
+            blame.append((segundos(p[0]), p[1]))
+    # o que começou depois da área de trabalho pronta não atrasou ninguém
+    pronto = sh("systemctl", "show", "-p", "ActiveEnterTimestampMonotonic", "--value", "graphical.target").strip()
+    pronto = int(pronto) if pronto.isdigit() else 0
+    inicio = {}
+    if pronto and blame:
+        unidades = [u for _t, u in blame[:30]]
+        bloco = sh("systemctl", "show", "-p", "Id", "-p", "InactiveExitTimestampMonotonic", *unidades)
+        for b in bloco.split("\n\n"):
+            d = dict(l.split("=", 1) for l in b.splitlines() if "=" in l)
+            if d.get("Id") and d.get("InactiveExitTimestampMonotonic", "").isdigit():
+                inicio[d["Id"]] = int(d["InactiveExitTimestampMonotonic"])
+    no_boot = [(t, u) for t, u in blame if not pronto or inicio.get(u, 0) <= pronto]
+    depois = [(t, u) for t, u in blame if pronto and inicio.get(u, 0) > pronto]
+    return total, no_boot, depois
 
 
 def abrir(caminho):
@@ -617,12 +668,13 @@ ITENS = [
      "Recomendado a partir de 8 GB (não junto com o zram)",
      lambda p, s: p != "4gb" and not s["zram"] and s.get("swap_disco"),
      lambda s: s.get("swap_disco") or s["zram"]),
-    ("memoria", "desempenho", "preferences-system-symbolic", "Ajuste de memória virtual",
+    ("memoria", "desempenho", "preferences-system-symbolic", "Memória ajustada para a sua RAM",
      None, lambda p, s: True, SEMPRE),
     ("earlyoom", "desempenho", "dialog-warning-symbolic", "Anti-travamento (earlyoom)",
      "Fecha o app mais pesado antes de a RAM acabar e o PC congelar", lambda p, s: True, SEMPRE),
     ("preload", "desempenho", "system-run-symbolic", "Abrir apps mais rápido (preload)",
-     "Aprende quais apps você usa e deixa eles pré-carregados (ajuda no HD; num SSD quase não muda)",
+     "Automático: aprende quais apps você usa e deixa eles pré-carregados (ajuda no HD; num SSD quase não muda). "
+     "Para escolher você mesmo os apps, use “Apps pré-carregados na RAM”, mais abaixo",
      lambda p, s: p != "4gb" and s["hd"], lambda s: not s["vm"]),
     ("disco", "desempenho", "drive-harddisk-symbolic", "Otimizar o disco",
      None, lambda p, s: True, SEMPRE),
@@ -668,9 +720,9 @@ ITENS = [
      "Preempção completa: o kernel interrompe tarefas pesadas para atender o que você está usando. "
      "Custo mínimo de desempenho bruto", lambda p, s: False,
      lambda s: "PREEMPT_DYNAMIC=y" in ler_arq(f"/boot/config-{os.uname().release}")),
-    ("mglru", "desempenho", "dialog-warning-symbolic", "Proteção contra travamento (MGLRU)",
-     "O que você usou no último segundo nunca sai da memória; se não couber, o app mais pesado é fechado "
-     "em vez de o PC congelar", lambda p, s: True, lambda s: os.path.exists("/sys/kernel/mm/lru_gen/min_ttl_ms")),
+    ("mglru", "desempenho", "dialog-warning-symbolic", "Proteger o que você está usando (MGLRU)",
+     "O que você usou no último segundo nunca sai da memória: com a RAM apertada, o PC não fica travando ao "
+     "trocar o que está na sua frente. Quem fecha o app pesado quando a RAM acaba é o Anti-travamento (earlyoom)", lambda p, s: True, lambda s: os.path.exists("/sys/kernel/mm/lru_gen/min_ttl_ms")),
     ("memfluida", "desempenho", "media-flash-symbolic", "Memória sem travadinhas",
      "O kernel libera memória com antecedência, em segundo plano, e para de reorganizá-la à toa",
      lambda p, s: True, SEMPRE),
@@ -753,7 +805,18 @@ SEM_SENHA = {"cache", "lixeira", "navegadores", "compositor", "psdoff", "firefox
              "jogosgpu", "jogosgpuoff"}
 
 
+def cache_na_ram():
+    try:
+        return any(l.split()[1] == os.path.join(CASA, ".cache") and l.split()[2] == "tmpfs"
+                   for l in open("/proc/mounts") if len(l.split()) > 2)
+    except OSError:
+        return False
+
+
 def descricao(iid, perfil, sis):
+    if iid == "cache" and cache_na_ram():
+        return ("Só o que está sem uso há 30+ dias. Seu ~/.cache está na RAM e já começa vazio a cada boot, "
+                "então esta limpeza quase não encontra nada para apagar")
     if iid == "cpu":
         return texto_modo_automatico(sis)
     if iid == "zram":
@@ -762,16 +825,17 @@ def descricao(iid, perfil, sis):
             (": com 16 GB raramente enche, é a reserva para picos" if perfil == "16gb" else "")
     if iid == "memoria":
         if perfil == "16gb":
-            return ("swappiness 80 e gravação em disco em blocos de até 512 MB (sem travadas ao copiar "
-                    "arquivos grandes)")
+            return ("Com 16 GB ou mais, usa menos a memória comprimida e grava no disco em blocos menores: sem "
+                    "travadas ao copiar arquivos grandes (swappiness 80)")
         if perfil == "4gb" and os.path.exists(ZSWAP_GRUB):
-            return "swappiness 100, o certo para o zswap (o 180 é só para o zram)"
-        return f"swappiness {'180' if perfil == '4gb' else '100'}, ideal junto com o zram ou o zswap"
+            return "Com 4 GB e o zswap, o sistema troca na hora certa o que está parado (swappiness 100)"
+        return ("Usa bem a memória comprimida: o que está parado vai para lá e sobra RAM para o que você usa "
+                f"(swappiness {'180' if perfil == '4gb' else '100'})")
     if iid == "disco":
         return {"HD": "HD detectado: agendador BFQ, mais fluido com o disco ocupado",
-                "SSD": "SSD detectado: agendador mq-deadline e TRIM toda semana",
-                "NVMe": "SSD NVMe detectado: sem fila extra no Linux (none) e TRIM toda semana",
-                "eMMC": "Memória eMMC detectada: agendador mq-deadline e TRIM toda semana",
+                "SSD": "SSD detectado: agendador mq-deadline, o certo para SSD SATA",
+                "NVMe": "SSD NVMe detectado: sem fila extra no Linux (none), o certo para NVMe",
+                "eMMC": "Memória eMMC detectada: agendador mq-deadline",
                 "Virtual": "Máquina virtual: sem fila extra (quem organiza o disco é o hospedeiro)",
                 }.get(sis.get("tipo_disco"), "Agendador certo para cada disco")
     if iid == "gamemode":
@@ -1491,13 +1555,10 @@ def estado_ajustes(perfil, sis):
     conf = bool(regra) and (tipo == "HD" or "nvme" in regra)     # regra antiga só tinha o HD
     conf = conf and (tipo not in ("eMMC", "Virtual") or "mmcblk" in regra)   # antes da 1.14 não tinha eMMC/virtual
     agora = esperado in agend
-    if tipo not in ("HD", "Virtual"):
-        _a, trim = servico("fstrim.timer")
-        agora = agora and trim
     em_uso = re.search(r"\[([^\]]+)\]", agend)
     nome_ag = {"bfq": "BFQ", "mq-deadline": "mq-deadline", "none": "nenhum (o SSD organiza)"}.get(
         em_uso.group(1), em_uso.group(1)) if em_uso else "?"
-    e["disco"] = (agora, conf, f"agendador em uso: {nome_ag}" + ("" if tipo in ("HD", "Virtual") else ", TRIM semanal" if agora else ""))
+    e["disco"] = (agora, conf, f"agendador em uso: {nome_ag}")      # o TRIM tem interruptor próprio, abaixo
     # ---- 1.9: boot, kernel e vídeo
     initrd = f"/boot/initrd.img-{os.uname().release}"
     dep = bool(re.search(r"^MODULES=dep", ler_arq("/etc/initramfs-tools/initramfs.conf"), re.M))
@@ -1563,7 +1624,7 @@ def estado_ajustes(perfil, sis):
         else:
             e["wifi"] = (wifi_off and guarda, os.path.exists(WIFI_NM),
                          "economia de energia: " + ("desligada" if wifi_off else "ligada")
-                         + (" · guarda ativo" if guarda else ""))
+                         + (" · conferida em cada conexão" if guarda else ""))
     dns_manual, servs = False, []
     usados = dns_em_uso()
     for uuid, _t, dev in conexoes_ativas():
@@ -1747,7 +1808,7 @@ MODOS_CPU = [
      "O processador sobe ao máximo na hora e o turbo fica livre. Programas, compilação e jogos respondem "
      "mais rápido. Parado, ele ainda descansa (em Intel e AMD modernos), sem esquentar à toa."),
     ("equilibrado", "Equilibrado",
-     "O padrão bom para o dia a dia: acelera quando precisa e desacelera parado. Turbo ligado."),
+     "Meio-termo fixo: acelera um pouco menos rápido que o Automático e gasta menos energia. Turbo ligado."),
     ("economia", "Economia",
      "Prefere frequências baixas e desliga o turbo. Mais silencioso, frio e com bateria durando mais."),
 ]
@@ -2348,7 +2409,7 @@ class Janela(Gtk.ApplicationWindow):
                                     f'fragmenta e fica lento. Veja Espaço em disco</span>')
             self.s_disco.set_line_wrap(True)
         self.v_lixo.set_text("calculando…")
-        self.s_lixo.set_text("caches, logs e lixeira\n(só o velho é apagado)")
+        self.s_lixo.set_text("cache sem uso há 30+ dias,\npacotes baixados e lixeira")
         threading.Thread(target=lambda: GLib.idle_add(self.v_lixo.set_text, humano(estimar_lixo())),
                          daemon=True).start()
         self._atualizar_status()
@@ -3628,14 +3689,14 @@ class Janela(Gtk.ApplicationWindow):
 
     # ================================================ boot (usado em várias abas)
     def _carregar_boot(self):
-        total, blame = analisar_boot()
-        GLib.idle_add(self._mostrar_boot, total, blame)
+        total, blame, depois = analisar_boot()
+        GLib.idle_add(self._mostrar_boot, total, blame, depois)
 
-    def _mostrar_boot(self, total, blame):
+    def _mostrar_boot(self, total, blame, depois=()):
         self.boot = (total, dict((u, t) for t, u in blame))
         self.v_boot.set_text(fmt_seg(total) if total else "—")
         lento = total > 45
-        self.s_boot.set_text(("Lento: veja a página Inicialização" if lento else "Boot rápido")
+        self.s_boot.set_text(("Lento: veja o que atrasa em Manutenção" if lento else "até a área de trabalho")
                              if total else "não foi possível medir")
         self.sis_boot_total.set_text(fmt_seg(total) if total else "—")
         for f in self.sis_boot_lista.get_children():
@@ -3651,6 +3712,13 @@ class Janela(Gtk.ApplicationWindow):
             caixa.pack_start(r, False, False, 0)
             row, _ = linha_lista(None, u.replace(".service", ""), self._explicar_unidade(u), caixa)
             self.sis_boot_lista.add(row)
+        grandes = [(t, u) for t, u in depois if t >= 5][:4]
+        if grandes:
+            self.sis_boot_lista.add(linha_lista(
+                "dialog-information-symbolic", "Depois que a área de trabalho ficou pronta (não atrasa você)",
+                "Rodaram em segundo plano: " + ", ".join(f"{u.replace('.service', '')} ({fmt_seg(t)})"
+                                                         for t, u in grandes)
+                + ". São tarefas de manutenção do sistema; elas não entram no tempo do boot.")[0])
         self.sis_boot_lista.show_all()
         self._ler_servicos()
         return False
@@ -6175,7 +6243,7 @@ class Janela(Gtk.ApplicationWindow):
                               "configurações do jogo.", caixa)[0])
         conteudo.pack_start(lista, False, False, 0)
         conteudo.pack_start(rotulo(
-            "Também ajudam nos jogos, em outras páginas: Memória sem travadinhas e Proteção contra travamento "
+            "Também ajudam nos jogos, em outras páginas: Memória sem travadinhas e Proteger o que você está usando "
             "(Memória), Resposta com o processador cheio (Processador e energia) e NVMe sem economia de energia "
             "(Disco). O cache de shaders nunca é apagado pela Limpeza.", "intro", wrap=True), False, False, 0)
         threading.Thread(target=self._ler_hardware_jogos, daemon=True).start()
@@ -6361,7 +6429,8 @@ class Janela(Gtk.ApplicationWindow):
         self.nav_psd_row.set_sensitive(bool(compat))
         if compat:
             self.nav_psd_desc.set_text(
-                f"{' e '.join(compat)} passa a rodar da memória ({humano(tam)}): abre e responde mais rápido "
+                f"{' e '.join(compat)} {'passam' if len(compat) > 1 else 'passa'} a rodar da memória "
+                f"({humano(tam)}): abre e responde mais rápido "
                 "num HD. É salvo no disco a cada hora e ao desligar; numa queda de energia perde no máximo "
                 "a última hora de histórico.")
         else:
@@ -6727,7 +6796,7 @@ class Janela(Gtk.ApplicationWindow):
         conteudo.pack_start(rotulo("Pacotes e fila", "secao"), False, False, 0)
         ajustes = nova_lista()
         for chave, liga, desliga, icone, nome, texto in (
-                ("rede", "rede", "redeoff", "network-transmit-receive-symbolic", "Controle de congestionamento BBR",
+                ("rede", "rede", "redeoff", "network-transmit-receive-symbolic", "Internet mais estável (BBR)",
                  "Decide quantos pacotes mandar sem esperar confirmação. O BBR mede a banda real em vez de esperar "
                  "perder pacote: menos atraso em Wi-Fi e conexões ruins. Junto vai a fila fq, que reparte a banda "
                  "entre as conexões."),
@@ -6804,8 +6873,10 @@ class Janela(Gtk.ApplicationWindow):
                     continue
                 vistos.add((vel, dup))
                 combo.append(f"{vel}:{dup.lower()}", f"{vel} Mb/s, {'full' if dup == 'Full' else 'half'} duplex")
-            combo.set_active_id("auto" if p.get("autoneg") != "off" else
-                                f"{p.get('velocidade')}:{p.get('duplex')}")
+            atual = f"{p.get('velocidade')}:{p.get('duplex')}"
+            if p.get("autoneg") == "off" and p.get("velocidade") and atual not in [f"{v}:{d.lower()}" for v, d in vistos]:
+                combo.append(atual, f"{p['velocidade']} Mb/s, {p.get('duplex') or '?'} duplex (fixo agora)")
+            combo.set_active_id("auto" if p.get("autoneg") != "off" else atual)
             if combo.get_active_id() is None:
                 combo.set_active_id("auto")
             b = classe(Gtk.Button(label="Aplicar"), "flat")
@@ -6814,8 +6885,14 @@ class Janela(Gtk.ApplicationWindow):
             caixa.pack_start(combo, False, False, 0)
             caixa.pack_start(b, False, False, 0)
             modos = ", ".join(f"{v} {d.lower()}" for v, d in p.get("modos", [])) or "?"
+            aviso = ""
+            if p.get("autoneg") == "off" and p.get("velocidade") == "1000":
+                aviso = (" A negociação automática está desligada nesta conexão, com 1000 Mb/s fixo. Em gigabit o "
+                         "certo é o automático (a norma exige): escolha “Automático (recomendado)” e aplique.")
+            elif p.get("autoneg") == "off":
+                aviso = " A negociação automática está desligada nesta conexão (velocidade fixa)."
             self.rede_eth.add(linha_lista("network-wired-symbolic", f"{p['nome']}: negociação",
-                                          f"A placa aceita: {modos}.", caixa)[0])
+                                          f"A placa aceita: {modos}." + aviso, caixa)[0])
         if not tem_eth:
             self.rede_eth.add(linha_lista(None, "Este computador não tem placa de rede cabeada", "")[0])
         self.rede_placas.show_all()
@@ -7095,6 +7172,8 @@ class App(Gtk.Application):
         prov.load_from_data(CSS)
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        if not SIMULAR and not CAPTURA:
+            renomear_atalhos_antigos()
         jan = Janela(self)
         jan.show_all()
         if "--pagina" in sys.argv:
@@ -7216,8 +7295,22 @@ def avisar_discos():
         pass
 
 
+def renomear_atalhos_antigos():
+    """Os atalhos de login criados antes da troca de nome ainda diziam "Otimizador Mint"."""
+    pasta = os.path.join(CASA, ".config/autostart")
+    for f in glob.glob(os.path.join(pasta, "otimizador-*.desktop")):
+        try:
+            t = open(f).read()
+            if "Name=Otimizador Mint" in t:
+                open(f, "w").write(t.replace("Name=Otimizador Mint", "Name=Control Center FH"))
+        except OSError:
+            pass
+
+
 def verificar_no_login():
     """Roda sem janela, 1 minuto depois do login: reaplica o que é do usuário e avisa do resto."""
+    if not SIMULAR:
+        renomear_atalhos_antigos()
     sis = detectar()
     ativados = ler_ativados()
     perfil = perfil_aplicado(ativados, sis["mem_total"])

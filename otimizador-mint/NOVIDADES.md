@@ -1,5 +1,16 @@
 # Novidades do Control Center FH
 
+## 1.34
+Revisão geral das funções e dos textos:
+- Tempo de boot correto: o app contava até a última tarefa de manutenção terminar (o e2scrub e o fstrim, que a "Manutenção fora do boot" empurra para depois de propósito) e dizia "10 min, lento" num boot de 24 segundos. Agora conta até a área de trabalho ficar pronta, e a Manutenção mostra à parte o que rodou depois, em segundo plano
+- "Lixo encontrado" mostra só o que a limpeza apaga de verdade (cache sem uso há 30+ dias, pacotes baixados e lixeira); antes somava o cache inteiro
+- Disco: o TRIM semanal fica só no interruptor dele ("Otimizar o disco" não diz mais que liga o TRIM, para os dois não se contradizerem)
+- Memória: cada função com um papel só. O MGLRU virou "Proteger o que você está usando" (quem fecha o app pesado quando a RAM acaba é o earlyoom); o preload explica que é automático e aponta para "Apps pré-carregados na RAM", onde você escolhe; o ajuste de memória virtual explica o que faz em vez de só "swappiness 80"
+- Processador: o Equilibrado deixou de dizer "o padrão bom para o dia a dia", que era o papel do Automático
+- Rede: o ajuste BBR tem o mesmo nome em todo lugar; a placa cabeada mostra a velocidade fixa quando a negociação automática está desligada (antes a lista dizia "Automático" mesmo assim) e avisa que, em gigabit, o certo é o automático
+- Limpeza: com o ~/.cache na RAM, avisa que a limpeza do cache quase não encontra nada
+- Atalho de login "Otimizador Mint: apps na RAM" renomeado para Control Center FH; "Google Chrome e Firefox passam" com o plural certo
+
 ## 1.33
 - Processador: um lugar só para escolher o modo. O antigo "Processador em modo desempenho" virou o modo **Automático (recomendado)**, junto com os outros, e a explicação muda conforme o PC: no notebook, rápido na tomada e econômico na bateria; no PC de mesa, acelera na hora e descansa parado
 - PC de mesa: "Desempenho máximo" agora é de verdade o clock sempre alto (antes ficava igual ao Automático); no notebook continua dinâmico, valendo também na bateria

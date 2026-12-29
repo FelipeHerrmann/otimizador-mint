@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.33"
+VERSAO="1.34"
 APP="Control Center FH"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -2566,7 +2566,7 @@ otim_hwpboostoff() {
 }
 MGLRU_TTL="/sys/kernel/mm/lru_gen/min_ttl_ms"
 otim_mglru() {
-    titulo "Proteção contra travamento quando a RAM acaba (MGLRU, 1 s)"
+    titulo "Proteger o que você está usando (MGLRU: o usado no último segundo fica na memória)"
     [ -e "$MGLRU_TTL" ] || { log "  este kernel não tem o MGLRU"; return 0; }
     echo "w $MGLRU_TTL - - - - 1000" | grava_root "$TMPF/otimizador-mglru.conf"
     root sh -c "echo 1000 > $MGLRU_TTL"
