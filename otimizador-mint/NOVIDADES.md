@@ -1,5 +1,12 @@
 # Novidades do Control Center FH
 
+## 1.35
+- Navegador: o Harpy aparece em "Seus navegadores", com a RAM que está usando, o perfil e o cache
+- "Perfil dos navegadores na RAM" agora leva também o Harpy e o Brave (o app cria a definição deles para o profile-sync-daemon) e você escolhe, em caixinhas com o tamanho de cada um, quais navegadores vão para a RAM. A linha mostra quais estão na RAM agora
+- Com 8 GB ou mais, se os perfis escolhidos não couberem na pasta de memória do usuário (10% da RAM por padrão), ela passa para 20% (8 GB) ou 25% (16 GB); só ocupa o que os perfis usarem. Os perfis que já estão na RAM passam a ser medidos certo
+- "Harpy sempre na RAM" virou "Programa do Harpy na RAM", logo abaixo do perfil, com a diferença explicada: um guarda os arquivos do programa (abre na hora), o outro o histórico e as abas; os dois podem ficar ligados
+- "Feche o navegador antes" vale também para o Harpy
+
 ## 1.34
 Revisão geral das funções e dos textos:
 - Tempo de boot correto: o app contava até a última tarefa de manutenção terminar (o e2scrub e o fstrim, que a "Manutenção fora do boot" empurra para depois de propósito) e dizia "10 min, lento" num boot de 24 segundos. Agora conta até a área de trabalho ficar pronta, e a Manutenção mostra à parte o que rodou depois, em segundo plano

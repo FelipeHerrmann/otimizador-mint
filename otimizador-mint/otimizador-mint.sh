@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.34"
+VERSAO="1.35"
 APP="Control Center FH"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -582,39 +582,95 @@ servicos() {
 }
 
 # ======================= NAVEGADOR =======================
-navegador_aberto() { pgrep -x chrome >/dev/null || pgrep -x chromium >/dev/null || pgrep -x firefox >/dev/null || pgrep -x brave >/dev/null; }
+navegador_aberto() { pgrep -x chrome >/dev/null || pgrep -x chromium >/dev/null || pgrep -x firefox >/dev/null || pgrep -x brave >/dev/null || pgrep -x navegador-leve >/dev/null; }
+
+# o profile-sync-daemon não traz definição para o Brave nem para o Harpy: o app cria (nome -> pasta do perfil, processo)
+PSD_EXTRAS="brave:BraveSoftware/Brave-Browser:brave navegador-leve:navegador-leve:navegador-leve"
+psd_definicoes() {
+    local def nome pasta proc
+    for def in $PSD_EXTRAS; do
+        IFS=: read -r nome pasta proc <<<"$def"
+        [ -d "$HOME/.config/$pasta" ] || continue
+        [ -f "/usr/share/psd/browsers/$nome" ] && grep -q "Gerado pelo" "/usr/share/psd/browsers/$nome" 2>/dev/null \
+            && continue
+        [ -f "/usr/share/psd/browsers/$nome" ] && continue          # o pacote já trouxe uma: fica a dele
+        grava_root "/usr/share/psd/browsers/$nome" <<EOF
+# Gerado pelo $APP: perfil do $( [ "$nome" = brave ] && echo Brave || echo Harpy ) no profile-sync-daemon
+DIRArr[0]="\$XDG_CONFIG_HOME/$pasta"
+PSNAME="$proc"
+EOF
+    done
+}
 
 # navegadores que o profile-sync-daemon sabe levar para a RAM
 psd_navegadores() {
     local l=()
     [ -d "$HOME/.config/google-chrome" ] && l+=(google-chrome)
     [ -d "$HOME/.config/chromium" ] && l+=(chromium)
+    [ -d "$HOME/.config/BraveSoftware/Brave-Browser" ] && l+=(brave)
     [ -f "$HOME/.mozilla/firefox/profiles.ini" ] && l+=(firefox)
+    [ -d "$HOME/.config/navegador-leve" ] && l+=(navegador-leve)
     echo "${l[*]}"
 }
 
-otim_psd() {
-    titulo "Levando o perfil do navegador para a RAM (profile-sync-daemon)"
-    local navs tam limite d
-    navs=$(psd_navegadores)
-    [ -z "$navs" ] && { aviso "Nenhum navegador compatível encontrado (Chrome, Chromium ou Firefox em ~/.mozilla)."; return 0; }
-    tam=0
-    for d in "$HOME/.config/google-chrome" "$HOME/.config/chromium" "$HOME/.mozilla/firefox"; do
-        [ -d "$d" ] && tam=$(( tam + $(du -sm "$d" 2>/dev/null | cut -f1) ))
-    done
-    limite=2000; [ "$PERFIL" = "4gb" ] && limite=500; [ "$PERFIL" = "16gb" ] && limite=4000
-    # o psd guarda o perfil em /run/user (RAM): deixa 30% dele livre
-    local livre; livre=$(df -m --output=avail "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" 2>/dev/null | tail -1)
-    [ -n "$livre" ] && [ $(( livre * 7 / 10 )) -lt "$limite" ] && limite=$(( livre * 7 / 10 ))
-    log "  navegadores: $navs (perfis somam $tam MB; limite do perfil $PERFIL: $limite MB)"
-    if [ "$tam" -gt "$limite" ]; then
-        aviso "Perfis grandes demais para a RAM deste PC: pulando."; falhou "perfil de $tam MB passa do limite"; return 1
+PSD_LOGIND="/etc/systemd/logind.conf.d/otimizador-psd.conf"
+psd_pasta() {   # pasta do perfil de cada navegador do psd
+    case "$1" in
+        google-chrome) echo "$HOME/.config/google-chrome" ;; chromium) echo "$HOME/.config/chromium" ;;
+        brave) echo "$HOME/.config/BraveSoftware/Brave-Browser" ;; firefox) echo "$HOME/.mozilla/firefox" ;;
+        navegador-leve) echo "$HOME/.config/navegador-leve" ;;
+    esac
+}
+psd_tam() {     # MB do perfil; com o psd ligado a pasta vira um atalho para a RAM: mede o destino
+    local d; d=$(psd_pasta "$1")
+    [ -e "$d" ] || { echo 0; return; }
+    du -sm "$(readlink -f "$d")" 2>/dev/null | cut -f1
+}
+
+otim_psd() {    # otim_psd [nav1,nav2,...]  (sem lista: todos os compatíveis)
+    titulo "Levando o perfil dos navegadores para a RAM (profile-sync-daemon)"
+    local todos navs="" n tam=0 run total usado psd_usado cap pct novo
+    todos=" $(psd_navegadores) "
+    if [ -n "${1:-}" ]; then
+        for n in ${1//,/ }; do [[ "$todos" == *" $n "* ]] && navs+="$n "; done
+    else
+        navs=$todos
+    fi
+    navs=$(echo $navs)
+    [ -z "$navs" ] && { aviso "Nenhum navegador compatível encontrado (Chrome, Chromium, Brave, Firefox ou Harpy)."; return 0; }
+    for n in $navs; do tam=$(( tam + $(psd_tam "$n") )); done
+    # o psd guarda o perfil em /run/user (RAM, 10% dela por padrão). O que ele já ocupa volta a ficar livre na
+    # troca; deixa 30% da pasta para o resto do sistema.
+    run="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    read -r total usado <<<"$(df -m --output=size,used "$run" 2>/dev/null | tail -1)"
+    psd_usado=$(du -sm "$run/psd" 2>/dev/null | cut -f1)
+    total=${total:-0}; usado=${usado:-0}; psd_usado=${psd_usado:-0}
+    cap=$(( total * 7 / 10 - (usado - psd_usado) ))
+    log "  navegadores: $navs (perfis somam $tam MB; cabem $cap MB na pasta de memória do usuário)"
+    if [ "$tam" -gt "$cap" ] && [ "$MEM_KB" -ge 7000000 ]; then
+        pct=20; [ "$PERFIL" = 16gb ] && pct=25
+        novo=$(( MEM_KB / 1024 * pct / 100 ))
+        if [ $(( novo * 7 / 10 - (usado - psd_usado) )) -ge "$tam" ]; then
+            log "  aumentando a pasta de memória do usuário de $total MB para $novo MB ($pct% da RAM; só usa o que ocupar)"
+            grava_root "$PSD_LOGIND" <<EOF
+# Gerado pelo $APP: espaço para o perfil dos navegadores na RAM (o padrão é 10% da RAM)
+[Login]
+RuntimeDirectorySize=$pct%
+EOF
+            root mount -o remount,size="${novo}M" "$run"
+            cap=$(( novo * 7 / 10 - (usado - psd_usado) ))
+        fi
+    fi
+    if [ "$tam" -gt "$cap" ]; then
+        aviso "Os perfis escolhidos ($tam MB) não cabem na RAM deste PC ($cap MB): escolha menos navegadores."
+        falhou "perfis de $tam MB passam do espaço ($cap MB)"; return 1
     fi
     if navegador_aberto && [ "$SIMULAR" -eq 0 ]; then
-        falhou "feche o navegador antes de ativar (ele não pode estar aberto na troca)"; return 1
+        falhou "feche os navegadores antes (inclusive o Harpy): eles não podem estar abertos na troca"; return 1
     fi
     apt_update
     instalar profile-sync-daemon rsync
+    psd_definicoes
     if [ "$SIMULAR" -eq 1 ]; then log "  [simulação] gravaria ~/.config/psd/psd.conf com BROWSERS=($navs)"; else
         mkdir -p "$HOME/.config/psd"
         cat >"$HOME/.config/psd/psd.conf" <<EOF
@@ -626,12 +682,13 @@ BACKUP_LIMIT=3
 EOF
     fi
     run systemctl --user daemon-reload
-    run systemctl --user enable --now psd.service
-    [ "$SIMULAR" -eq 0 ] && log "  $(systemctl --user is-active psd.service 2>/dev/null): o perfil agora roda da RAM e é salvo no disco a cada hora e ao desligar"
+    run systemctl --user enable psd.service
+    run systemctl --user restart psd.service          # restart: troca a lista de navegadores se já estava ligado
+    [ "$SIMULAR" -eq 0 ] && log "  $(systemctl --user is-active psd.service 2>/dev/null): na RAM agora: $navs (salvo no disco a cada hora e ao desligar)"
 }
 
 otim_psdoff() {
-    titulo "Devolvendo o perfil do navegador para o disco"
+    titulo "Devolvendo o perfil dos navegadores para o disco"
     if navegador_aberto && [ "$SIMULAR" -eq 0 ]; then
         falhou "feche o navegador antes de desativar"; return 1
     fi
@@ -1832,7 +1889,7 @@ HARPY_PROG="$LOG_DIR/app/harpy-ram.py"
 HARPY_SERV="otimizador-harpy-ram.service"
 HARPY_UNIT="$HOME/.config/systemd/user/$HARPY_SERV"
 otim_harpyram() {
-    titulo "Harpy sempre na RAM (travado com mlock)"
+    titulo "Programa do Harpy na RAM (os arquivos do programa travados com mlock)"
     if [ ! -x "$HARPY_PASTA/app/navegador-leve" ]; then
         falhou "Harpy não encontrado em $HARPY_PASTA (o AppImage solto não serve: instale pelo próprio Harpy)"; return 1
     fi
@@ -3166,7 +3223,7 @@ executar() {
     antes=$(espaco_livre_mb)
     log "$APP $VERSAO - $(date) - perfil $PERFIL - simulação=$SIMULAR"
     local precisa_root=0 i
-    for i in $escolhas; do case "$i" in cache|lixeira|navegadores|compositor|compositoroff|animacoes|animacoesoff|psdoff|firefox|firefoxoff|videogpuoff|harpyram|harpyramoff|jogosgpu|jogosgpuoff) ;; videogpu) vainfo >/dev/null 2>&1 || precisa_root=1 ;; lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;; psd) dpkg-query -W -f='${Status}' profile-sync-daemon 2>/dev/null | grep -q " installed$" || precisa_root=1 ;; appsram) command -v vmtouch >/dev/null || precisa_root=1 ;; appsramoff) ;; *) precisa_root=1 ;; esac; done
+    for i in $escolhas; do case "$i" in cache|lixeira|navegadores|compositor|compositoroff|animacoes|animacoesoff|psdoff|firefox|firefoxoff|videogpuoff|harpyram|harpyramoff|jogosgpu|jogosgpuoff) ;; videogpu) vainfo >/dev/null 2>&1 || precisa_root=1 ;; lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;; psd|psd=*) precisa_root=1 ;; appsram) command -v vmtouch >/dev/null || precisa_root=1 ;; appsramoff) ;; *) precisa_root=1 ;; esac; done
     if [ "$SIMULAR" -eq 0 ] && [ "$precisa_root" -eq 1 ] && [ -z "${SUDO_VIVO:-}" ] && [ "$GUARDIAO" -eq 0 ]; then
         SUDO_VIVO=1
         pedir_senha || { echo "@@ERRO Senha não informada ou sem permissão de administrador."; exit 1; }
@@ -3214,6 +3271,7 @@ executar() {
             lazytime) otim_lazytime ;;
             lazytimeoff) otim_lazytimeoff ;;
             psd) otim_psd ;;
+            psd=*) otim_psd "${item#*=}" ;;
             psdoff) otim_psdoff ;;
             firefox) otim_firefox ;;
             firefoxoff) otim_firefoxoff ;;
@@ -3361,7 +3419,7 @@ menu_otimizar() {
     [ "$JG_HIBRIDO" -eq 1 ] && [ "$JG_PRINCIPAL" -eq 0 ] && \
         opcoes+=(jogosgpu "Jogos na placa dedicada (Steam, Lutris, Heroic)" "$pj")
 
-    [ -x "$HARPY_PASTA/app/navegador-leve" ] && [ "$MEM_KB" -gt 6000000 ] && opcoes+=(harpyram "Harpy sempre na RAM (travado, abre sem ler o disco)" OFF)
+    [ -x "$HARPY_PASTA/app/navegador-leve" ] && [ "$MEM_KB" -gt 6000000 ] && opcoes+=(harpyram "Programa do Harpy na RAM (abre sem ler o disco)" OFF)
 
     local escolhas
     escolhas=$(whiptail --title "$APP - perfil $PERFIL" --separate-output --checklist \

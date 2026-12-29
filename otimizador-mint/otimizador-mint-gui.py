@@ -444,7 +444,9 @@ NAVEGADORES = [
     ("chromium", "Chromium", "chromium", "chromium", ".config/chromium", ".cache/chromium",
      "chromium", "chrome://settings/performance", "chrome://extensions", True),
     ("brave", "Brave", "brave-browser", "brave-browser", ".config/BraveSoftware/Brave-Browser",
-     ".cache/BraveSoftware", "/opt/brave.com/", "brave://settings/system", "brave://extensions", False),
+     ".cache/BraveSoftware", "/opt/brave.com/", "brave://settings/system", "brave://extensions", True),
+    ("harpy", "Harpy", "harpy-navegador", os.path.join(CASA, ".local/opt/navegador-leve/navegador-leve"),
+     ".config/navegador-leve", ".config/navegador-leve/Cache", "/navegador-leve/app/navegador-leve", None, None, True),
     ("firefox", "Firefox", "firefox", "firefox", None, ".cache/mozilla", "firefox",
      "about:preferences#general", "about:addons", True),
 ]
@@ -572,7 +574,20 @@ def psd_ligado():
 
 
 def navegador_aberto():
-    return any(sh("pgrep", "-x", n).strip() for n in ("chrome", "chromium", "firefox", "brave"))
+    return any(sh("pgrep", "-x", n).strip() for n in ("chrome", "chromium", "firefox", "brave", "navegador-leve"))
+
+
+# nome de cada navegador no profile-sync-daemon -> nome que a página mostra
+PSD_NOMES = {"google-chrome": "Google Chrome", "chromium": "Chromium", "firefox": "Firefox", "brave": "Brave",
+             "navegador-leve": "Harpy"}
+PSD_ID = {"chrome": "google-chrome", "chromium": "chromium", "firefox": "firefox", "brave": "brave",
+          "harpy": "navegador-leve"}
+
+
+def psd_configurados():
+    """Navegadores que o perfil na RAM está levando hoje (BROWSERS do ~/.config/psd/psd.conf)."""
+    m = re.search(r"^BROWSERS=\(([^)]*)\)", ler_arq(os.path.join(CASA, ".config/psd/psd.conf")), re.M)
+    return m.group(1).split() if m else []
 
 
 HARPY_EXE = os.path.join(CASA, ".local/opt/navegador-leve/app/navegador-leve")
@@ -747,9 +762,10 @@ ITENS = [
      "Um guardião confere no boot e a cada 20 minutos e reaplica sozinho, sem pedir senha, o que parou de valer "
      "(depois de uma atualização do sistema, por exemplo). Os ajustes do seu usuário são reaplicados no login",
      lambda p, s: True, SEMPRE),
-    ("harpyram", "desempenho", "media-flash-symbolic", "Harpy sempre na RAM",
-     "Trava o programa inteiro (cerca de 280 MB) na memória: o sistema não pode tirar, então ele abre sem ler o "
-     "disco. Continua se atualizando sozinho. Histórico, senhas e logins seguem salvos no disco",
+    ("harpyram", "desempenho", "media-flash-symbolic", "Programa do Harpy na RAM",
+     "Os arquivos do próprio programa (cerca de 280 MB) ficam travados na memória: o Harpy abre na hora, sem ler "
+     "o disco, e continua se atualizando sozinho. É diferente do “Perfil dos navegadores na RAM”, que guarda o "
+     "histórico e as abas; os dois podem ficar ligados juntos",
      lambda p, s: False, lambda s: harpy_instalado() and s["mem_total"] > 6000000),
     ("gamemode", "desempenho", "applications-games-symbolic", "GameMode sob medida",
      None, lambda p, s: bool(s.get("jg_lancadores")), lambda s: not s["vm"]),
@@ -780,7 +796,7 @@ NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinst
               "tmpram": "/tmp na RAM", "tmpramoff": "/tmp de volta ao disco",
               "cacheram": "Cache dos programas na RAM", "cacheramoff": "Cache dos programas de volta ao disco",
               "appsram": "Apps pré-carregados na RAM", "appsramoff": "Desligando os apps na RAM",
-              "harpyramoff": "Harpy na RAM: desligado",
+              "harpyramoff": "Programa do Harpy na RAM: desligado",
               "ventoinhas": "Ligando o controle das ventoinhas", "ventoinhasoff": "Ventoinhas de volta ao automático",
               "it87": "Instalando o driver das ventoinhas da placa-mãe",
               "it87off": "Removendo o driver das ventoinhas da placa-mãe",
@@ -791,7 +807,7 @@ NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinst
               "rgbenergiaoff": "RGB: luzes como estão ao desligar",
               "redeplus": "Ajustes de pacotes TCP", "redeplusoff": "Pacotes TCP de volta ao padrão",
               "redeoff": "BBR desligado", "cpufixooff": "Processador: modo fixo desligado", "servicos": "Aplicando mudanças nos serviços",
-              "psd": "Levando o perfil do navegador para a RAM", "psdoff": "Devolvendo o perfil para o disco",
+              "psd": "Levando o perfil dos navegadores para a RAM", "psdoff": "Devolvendo o perfil para o disco",
               "firefox": "Firefox: menos gravações no disco", "firefoxoff": "Firefox: voltando ao padrão",
               "wifioff": "Wi-Fi: economia de energia de volta", "dnsoff": "DNS de volta ao do roteador",
               "cpuoff": "Processador: modo padrão", "cpubatoff": "Bateria: economia de energia de volta",
@@ -968,6 +984,8 @@ scale highlight { background-color: #22c8f0; background-image: linear-gradient(9
 scale slider { background-color: white; }
 checkbutton check:checked, check:checked, radio:checked { background-color: #1fb5ea; border-color: #1fb5ea; color: white; }
 radiobutton radio, radio { background-image: none; }
+checkbutton check:checked, check:checked { background-image: none; background-color: #1fb5ea; border-color: #1fb5ea;
+    color: white; -gtk-icon-source: -gtk-icontheme("object-select-symbolic"); }
 radiobutton radio:checked, radio:checked { background-image: none; background-color: #1fb5ea; border-color: #1fb5ea;
     color: white; -gtk-icon-source: -gtk-icontheme("radio-checked-symbolic"); }
 spinbutton:focus, entry:focus { border-color: #22c8f0; }
@@ -2766,7 +2784,7 @@ class Janela(Gtk.ApplicationWindow):
             u = re.search(r"(\d+)", sh("du", "-sb", f"/run/user/{os.getuid()}/psd") or "")
             n = int(u.group(1)) if u else 0
             if n:
-                partes.append(f"perfil do navegador {humano(n)}")
+                partes.append(f"perfis dos navegadores {humano(n)}")
                 soma += n
         if est.get("harpyram", (0, 0, ""))[1]:
             n = tamanho_dir(os.path.dirname(HARPY_EXE))
@@ -3119,7 +3137,7 @@ class Janela(Gtk.ApplicationWindow):
         conteudo.pack_start(self.apps_status, False, False, 0)
         self.ram_teto = rotulo("", "intro", wrap=True)
         conteudo.pack_start(self.ram_teto, False, False, 0)
-        conteudo.pack_start(rotulo("O perfil do navegador na RAM fica na página Navegador.", "intro"),
+        conteudo.pack_start(rotulo("O perfil dos navegadores na RAM e o programa do Harpy na RAM ficam na página Navegador.", "intro"),
                             False, False, 0)
         self.apps_checks = {}
         return pagina_rolavel(conteudo)
@@ -6349,12 +6367,27 @@ class Janela(Gtk.ApplicationWindow):
         conteudo.pack_start(rotulo("Ajustes", "secao"), False, False, 0)
         ajustes = nova_lista()
         self.nav_psd = Gtk.Switch()
-        row, self.nav_psd_desc = linha_lista("media-flash-symbolic", "Perfil do navegador na RAM", "", self.nav_psd,
+        row, self.nav_psd_desc = linha_lista("media-flash-symbolic", "Perfil dos navegadores na RAM", "", self.nav_psd,
                                              ("maior ganho no HD",) if self.sis.get("hd") else ())
         ajustes.add(row)
         self.nav_psd_row = row
+        if any(i[0] == "harpyram" and i[6](self.sis) for i in ITENS):
+            self.nav_harpy_row = self._linha_ajuste("harpyram")
         self.nav_psd_status = rotulo("", "linha-sub")
         self.nav_psd_desc.get_parent().pack_start(self.nav_psd_status, False, False, 0)
+        # quais navegadores vão para a RAM (o espaço é limitado: o usuário escolhe)
+        self.nav_psd_escolha = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4,
+                                           column_spacing=12, row_spacing=4)
+        self.nav_psd_desc.get_parent().pack_start(self.nav_psd_escolha, False, False, 2)
+        linha_ap = Gtk.Box(spacing=8)
+        self.nav_psd_aplicar = Gtk.Button(label="Aplicar a escolha")
+        self.nav_psd_aplicar.set_no_show_all(True)
+        self.nav_psd_aplicar.connect("clicked", self._aplicar_escolha_psd)
+        linha_ap.pack_start(self.nav_psd_aplicar, False, False, 0)
+        self.nav_psd_desc.get_parent().pack_start(linha_ap, False, False, 0)
+        self.nav_psd_checks = {}
+        if getattr(self, "nav_harpy_row", None):
+            ajustes.add(self.nav_harpy_row)
         self.nav_ff = Gtk.Switch()
         row, ff_desc = linha_lista("firefox-symbolic", "Firefox: menos gravações no disco",
                              "Salva a sessão a cada 1 minuto em vez de 15 segundos e guarda o cache na RAM. "
@@ -6369,8 +6402,6 @@ class Janela(Gtk.ApplicationWindow):
                                                "Apaga só o cache sem uso há 30+ dias e compacta histórico e "
                                                "favoritos. Feche o navegador antes, senão ele é pulado.", b)
         ajustes.add(row)
-        if any(i[0] == "harpyram" and i[6](self.sis) for i in ITENS):
-            ajustes.add(self._linha_ajuste("harpyram"))
         conteudo.pack_start(ajustes, False, False, 0)
         self.nav_psd.connect("notify::active", self._alternar_psd)
         self.nav_ff.connect("notify::active", self._alternar_ff)
@@ -6399,13 +6430,15 @@ class Janela(Gtk.ApplicationWindow):
             botoes = Gtk.Box(spacing=4)
             if n["instalado"]:
                 for rot, url in (("Desempenho", n["desempenho"]), ("Extensões", n["ext_url"])):
+                    if not url:
+                        continue
                     b = classe(Gtk.Button(label=rot), "flat")
                     b.connect("clicked", lambda _b, c=n["cmd"], u=url: lancar([c, u]))
                     botoes.pack_start(b, False, False, 0)
             aberto = n["ram"] > 0
             sub = (f"Usando cerca de {humano(n['ram'])} de RAM agora" if aberto else "Fechado") + \
                 f" · perfil {humano(n['perfil'])} · cache {humano(n['cache'])}"
-            if n["id"] in ("chrome", "chromium", "brave"):
+            if n["id"] in ("chrome", "chromium", "brave") and n["instalado"]:
                 sub += "\nEm “Desempenho”, ligue a Economia de memória: as abas paradas liberam RAM."
             self.nav_lista.add(linha_lista(n["icone"], n["nome"], sub, botoes,
                                            ("aberto" if aberto else "",))[0])
@@ -6421,7 +6454,6 @@ class Janela(Gtk.ApplicationWindow):
             self.nav_ext.add(linha_lista(None, "Nenhuma extensão instalada", "Ótimo para o desempenho!")[0])
 
         compat = [n["nome"] for n in navs if n["psd"]]
-        tam = sum(n["perfil"] for n in navs if n["psd"])
         self.nav_lendo = True
         self.nav_psd.set_active(psd_on)
         self.nav_ff.set_active(ff_on)
@@ -6429,13 +6461,34 @@ class Janela(Gtk.ApplicationWindow):
         self.nav_psd_row.set_sensitive(bool(compat))
         if compat:
             self.nav_psd_desc.set_text(
-                f"{' e '.join(compat)} {'passam' if len(compat) > 1 else 'passa'} a rodar da memória "
-                f"({humano(tam)}): abre e responde mais rápido "
-                "num HD. É salvo no disco a cada hora e ao desligar; numa queda de energia perde no máximo "
-                "a última hora de histórico.")
+                "Os dados dos navegadores marcados abaixo (histórico, abas abertas, cookies e cache) ficam na "
+                "memória enquanto o PC está ligado: abrir sites e trocar de aba fica mais rápido, principalmente "
+                "num HD. É salvo no disco a cada hora e ao desligar; numa queda de energia perde no máximo a última "
+                "hora de histórico. Não é o programa do navegador: para o Harpy abrir na hora, use “Programa do "
+                "Harpy na RAM”, abaixo. Para mudar a escolha, feche os navegadores (inclusive o Harpy).")
         else:
-            self.nav_psd_desc.set_text("Nenhum navegador compatível (Chrome, Chromium ou Firefox em ~/.mozilla).")
-        self.nav_psd_status.set_markup(texto_status("psd", (psd_on, psd_on, ""), self.ativados))
+            self.nav_psd_desc.set_text("Nenhum navegador compatível (Chrome, Chromium, Brave, Firefox ou Harpy).")
+        status = texto_status("psd", (psd_on, psd_on, ""), self.ativados)
+        if psd_on:
+            na_ram = [PSD_NOMES.get(x, x) for x in psd_configurados()]
+            status += f" · na RAM agora: {', '.join(na_ram) if na_ram else 'nenhum'}"
+        self.nav_psd_status.set_markup(status)
+        # caixinhas: quais navegadores vão para a RAM
+        for w in self.nav_psd_escolha.get_children():
+            self.nav_psd_escolha.remove(w)
+        self.nav_psd_checks = {}
+        configurados = psd_configurados()
+        for n in navs:
+            pid = PSD_ID.get(n["id"])
+            if not n["psd"] or not pid:
+                continue
+            ck = Gtk.CheckButton(label=f"{n['nome']} ({humano(n['perfil'])})")
+            ck.set_active(pid in configurados if psd_on else True)
+            ck.connect("toggled", lambda *_: self._escolha_psd_mudou())
+            self.nav_psd_checks[pid] = ck
+            self.nav_psd_escolha.add(ck)
+        self.nav_psd_escolha.show_all()
+        self._escolha_psd_mudou()
         self.nav_ff_status.set_markup(texto_status("firefox", (ff_on, ff_on, ""), self.ativados))
         self.nav_lista.show_all()
         self.nav_ext.show_all()
@@ -6447,8 +6500,8 @@ class Janela(Gtk.ApplicationWindow):
             return False
         d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.INFO,
                               buttons=Gtk.ButtonsType.OK, text="Feche o navegador primeiro")
-        d.format_secondary_text("O perfil não pode ser movido com o navegador aberto. "
-                                "Feche todas as janelas dele e tente de novo.")
+        d.format_secondary_text("O perfil não pode ser movido com um navegador aberto (inclusive o Harpy). "
+                                "Feche todas as janelas deles e tente de novo.")
         d.run()
         d.destroy()
         self.nav_lendo = True
@@ -6456,13 +6509,28 @@ class Janela(Gtk.ApplicationWindow):
         self.nav_lendo = False
         return True
 
+    def _escolha_psd(self):
+        return [pid for pid, ck in self.nav_psd_checks.items() if ck.get_active()]
+
+    def _escolha_psd_mudou(self):
+        mudou = self.nav_psd.get_active() and sorted(self._escolha_psd()) != sorted(psd_configurados())
+        self.nav_psd_aplicar.set_visible(bool(mudou) and bool(self._escolha_psd()))
+
+    def _aplicar_escolha_psd(self, *_):
+        if not SIMULAR and navegador_aberto():
+            self._avisar("Feche os navegadores primeiro", "O perfil não pode ser movido com um navegador aberto "
+                         "(inclusive o Harpy). Feche todas as janelas deles e clique de novo.")
+            return
+        self.iniciar([f"psd={','.join(self._escolha_psd())}"])
+
     def _alternar_psd(self, sw, _p):
         if self.nav_lendo:
             return
         quero = sw.get_active()
         if self._precisa_fechar(sw, quero):
             return
-        self.iniciar(["psd" if quero else "psdoff"])
+        escolha = self._escolha_psd()
+        self.iniciar([f"psd={','.join(escolha)}" if quero and escolha else "psd" if quero else "psdoff"])
 
     def _alternar_ff(self, sw, _p):
         if self.nav_lendo:
