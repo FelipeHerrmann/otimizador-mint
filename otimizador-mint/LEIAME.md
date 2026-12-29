@@ -1,11 +1,11 @@
-# Otimizador Mint XFCE
+# Control Center FH
 
 Limpa lixo/cache e otimiza o Linux Mint 22.x XFCE, com perfis para **4 GB**, **8 GB** e **16 GB** de RAM,
 e ajustes próprios para **HD**, **SSD SATA** e **SSD NVMe**.
 
 ## Como usar
 ```
-bash instalar.sh                         # coloca "Otimizador Mint" no menu
+bash instalar.sh                         # coloca "Control Center FH" no menu
 ./otimizador-mint-gui.py                 # janela gráfica
 ./otimizador-mint-gui.py --simular       # janela gráfica sem mudar nada
 ./otimizador-mint.sh --perfil 8gb        # versão de terminal (ou 4gb)
@@ -118,7 +118,7 @@ Página **Ferramentas → Ventoinhas e RGB**:
 Menu → "Desfazer otimizações". Backups ficam em `/var/backups/otimizador-mint`, logs em `~/.local/share/otimizador-mint`.
 
 ## Desinstalar
-Aba **Sistema → Desinstalar** (ou menu do terminal → "Desinstalar o Otimizador").
+Aba **Sistema → Desinstalar** (ou menu do terminal → "Desinstalar o Control Center FH").
 Você escolhe entre desfazer as otimizações (padrão) ou mantê-las. Também pelo terminal:
 ```
 otimizador-mint --desinstalar [--purgar] [--manter-ajustes]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Otimizador Mint - interface gráfica (GTK 3) para o otimizador-mint.sh."""
+"""Control Center FH - interface gráfica (GTK 3) para o otimizador-mint.sh."""
 import os
 import re
 import glob
@@ -719,7 +719,7 @@ NOMES.update({"ap-ponto": "Criar o ponto de restauração", "ap-fechar": "Fechar
               "ap-snap": "Remover os snaps", "ap-programas": "Remover programas instalados à mão",
               "ap-restos": "Apagar configurações, cache e atalhos", "ap-registros": "Limpar registros",
               "ap-conferir": "Conferir se saiu tudo"})
-NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinstalando o Otimizador Mint", 
+NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinstalando o Control Center FH", 
               "fraganalise": "Analisando a fragmentação do HD", "desfrag": "Desfragmentando o HD",
               "desfragsemanal": "Desfragmentação automática toda semana",
               "desfragmensal": "Desfragmentação automática todo mês",
@@ -1621,7 +1621,7 @@ def jogosgpu_onde():
 def estado_jogos(sis):
     e = {}
     ini = ler_arq(GAMEMODE_INI)
-    conf = "Gerado pelo Otimizador Mint" in ini
+    conf = "Gerado pelo Otimizador Mint" in ini or "Gerado pelo Control Center FH" in ini
     placa = sis.get("jg_placa")
     ok = conf and bool(shutil.which("gamemoded")) and os.path.exists(JG_AJUDANTE)
     det = f"placa dos jogos: {placa['card']} ({placa['fab']})" if conf and placa else ""
@@ -2383,7 +2383,7 @@ class Janela(Gtk.ApplicationWindow):
 
     # ------------------------------------------------ cabeçalho e menu lateral
     def _montar_cabecalho(self):
-        self.hb = Gtk.HeaderBar(show_close_button=True, title="Otimizador Mint")
+        self.hb = Gtk.HeaderBar(show_close_button=True, title="Control Center FH")
         self.set_titlebar(self.hb)
         if SIMULAR:
             self.hb.pack_start(classe(Gtk.Label(label="SIMULAÇÃO"), "aviso-sim"))
@@ -2395,7 +2395,7 @@ class Janela(Gtk.ApplicationWindow):
                                                                  self._procurar_atualizacao(manual=True))),
                             ("Desfazer todas as otimizações…", self._desfazer),
                             ("Abrir a pasta de logs", lambda *_: abrir(LOG_DIR)),
-                            ("Sobre o Otimizador Mint", self._sobre)):
+                            ("Sobre o Control Center FH", self._sobre)):
             b = Gtk.ModelButton(text=texto)
             b.connect("clicked", acao)
             caixa.pack_start(b, False, False, 0)
@@ -2405,7 +2405,7 @@ class Janela(Gtk.ApplicationWindow):
         self.hb.pack_end(menu)
 
     def _sobre(self, *_):
-        d = Gtk.AboutDialog(transient_for=self, modal=True, program_name="Otimizador Mint",
+        d = Gtk.AboutDialog(transient_for=self, modal=True, program_name="Control Center FH",
                             version=versao_local(), license_type=Gtk.License.MIT_X11,
                             comments="Limpeza e ajustes para o Linux Mint XFCE, com desfazer e confirmação.",
                             website="https://otimizador-mint.onrender.com", website_label="Site e download")
@@ -3134,7 +3134,7 @@ class Janela(Gtk.ApplicationWindow):
         self.atu_b_atualizar.set_no_show_all(True)
         caixa.pack_start(self.atu_b_atualizar, False, False, 0)
         row, self.atu_desc = linha_lista("software-update-available-symbolic",
-                                         f"Otimizador Mint {versao_local()}",
+                                         f"Control Center FH {versao_local()}",
                                          f"Procura a versão nova em {SITE.split('//')[-1]} (ou no GitHub). "
                                          "Atualizar não pede senha e mantém todos os seus ajustes.", caixa)
         lista.add(row)
@@ -3206,7 +3206,7 @@ class Janela(Gtk.ApplicationWindow):
         if nov:
             self.atu_novidades.set_text("O que tem de novo:\n" + nov)
             self.atu_novidades.show()
-        self.info_atu_txt.set_text(f"A versão {info['versao']} do Otimizador Mint está disponível "
+        self.info_atu_txt.set_text(f"A versão {info['versao']} do Control Center FH está disponível "
                                    f"(você tem a {atual}).")
         self.info_atu.set_reveal_child(True)
         return False
@@ -3441,7 +3441,7 @@ class Janela(Gtk.ApplicationWindow):
             self._apagar_plano()
         if self.modo == "desinstalar" and codigo in (0, 2) and not SIMULAR:
             self.desinstalado = True
-            self.p_titulo.set_text("Otimizador Mint desinstalado" + ("" if ok else " (com avisos)"))
+            self.p_titulo.set_text("Control Center FH desinstalado" + ("" if ok else " (com avisos)"))
             self.p_voltar.set_label("Fechar")
         if getattr(self, "reiniciar_depois", False):
             self.reiniciar_depois = False
@@ -3503,7 +3503,7 @@ class Janela(Gtk.ApplicationWindow):
 
     def _desinstalar(self, *_):
         d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
-                              buttons=Gtk.ButtonsType.NONE, text="Desinstalar o Otimizador Mint?")
+                              buttons=Gtk.ButtonsType.NONE, text="Desinstalar o Control Center FH?")
         d.format_secondary_text("O programa sai do computador e do menu, junto com os logs e o histórico.")
         area = d.get_message_area()
         desfazer = Gtk.RadioButton.new_with_label(None, "Desfazer as otimizações (volta tudo ao padrão do Mint)")
@@ -4394,7 +4394,7 @@ class Janela(Gtk.ApplicationWindow):
         dicas.append(("system-shutdown-symbolic", "Desligue pelo menu",
                       "Desligar no botão ou faltar luz no meio de uma gravação pode corromper arquivos. Um nobreak "
                       "protege contra quedas de energia."))
-        dicas.append(("alarm-symbolic", "O Otimizador avisa sozinho",
+        dicas.append(("alarm-symbolic", "O Control Center FH avisa sozinho",
                       "Um minuto depois do login o app confere os discos e os componentes e mostra uma notificação "
                       "se aparecer um problema novo (setores ruins, desgaste alto, erros de hardware do processador, "
                       "da placa de vídeo ou da memória, bateria gasta)."))
@@ -5031,7 +5031,7 @@ class Janela(Gtk.ApplicationWindow):
             caixa = self._faixa(
                 "preferences-color-symbolic", "Ativar o controle do RGB",
                 "O app usa por baixo o OpenRGB, o programa livre que conversa com o RGB da placa-mãe, de coolers, "
-                "fitas de LED, teclados e mouses de quase todas as marcas. Ele fica embutido no Otimizador: o app "
+                "fitas de LED, teclados e mouses de quase todas as marcas. Ele fica embutido no Control Center FH: o app "
                 f"baixa a versão oficial ({rgb.VERSAO}, 37 MB) para dentro da pasta dele, confere o arquivo e libera "
                 "o acesso só pelo USB (pede a senha de administrador uma vez). Não aparece no menu nem abre janela.")
             b = Gtk.Button(label="Ativar o RGB")
@@ -5072,7 +5072,7 @@ class Janela(Gtk.ApplicationWindow):
                 "só se a sua memória ou a placa de vídeo tem luzes RGB.") and self.iniciar(["openrgbsmbus"]))
         rodape.pack_start(b, False, False, 0)
         b = Gtk.Button(label="Remover o OpenRGB")
-        b.connect("clicked", lambda *_: self._confirmar("Remover o OpenRGB do Otimizador?", "O RGB fica como está até "
+        b.connect("clicked", lambda *_: self._confirmar("Remover o OpenRGB do Control Center FH?", "O RGB fica como está até "
                                                         "o PC ficar sem energia; depois volta ao padrão da placa.")
                   and (rgb.parar_servidor(), self.iniciar(["openrgboff"])))
         rodape.pack_end(b, False, False, 0)
@@ -5923,7 +5923,7 @@ class Janela(Gtk.ApplicationWindow):
         desin = nova_lista()
         b_desin = classe(Gtk.Button(label="Desinstalar"), "destructive-action")
         b_desin.connect("clicked", self._desinstalar)
-        row, _d = linha_lista("user-trash-symbolic", "Remover o Otimizador Mint",
+        row, _d = linha_lista("user-trash-symbolic", "Remover o Control Center FH",
                               "Tira o programa do computador. Você escolhe se as otimizações ficam ou são desfeitas.",
                               b_desin)
         desin.add(row)
@@ -5989,11 +5989,11 @@ class Janela(Gtk.ApplicationWindow):
         if sw.get_active():
             os.makedirs(TIMER_DIR, exist_ok=True)
             with open(os.path.join(TIMER_DIR, servico), "w") as f:
-                f.write("[Unit]\nDescription=Otimizador Mint - limpeza semanal do cache velho\n\n"
+                f.write("[Unit]\nDescription=Control Center FH - limpeza semanal do cache velho\n\n"
                         f"[Service]\nType=oneshot\nNice=10\nIOSchedulingClass=idle\n"
                         f'ExecStart="{script}" --executar "cache navegadores" --automatico\n')
             with open(os.path.join(TIMER_DIR, TIMER), "w") as f:
-                f.write("[Unit]\nDescription=Otimizador Mint - limpeza semanal\n\n"
+                f.write("[Unit]\nDescription=Control Center FH - limpeza semanal\n\n"
                         "[Timer]\nOnCalendar=weekly\nPersistent=true\nRandomizedDelaySec=1h\n\n"
                         "[Install]\nWantedBy=timers.target\n")
             sh("systemctl", "--user", "daemon-reload")
@@ -7060,7 +7060,7 @@ def avisar_discos():
     print(titulo, "|", texto)
     if SIMULAR:
         return
-    base = ["notify-send", "-i", "drive-harddisk" if so_disco else "computer", "-a", "Otimizador Mint",
+    base = ["notify-send", "-i", "drive-harddisk" if so_disco else "computer", "-a", "Control Center FH",
             "-u", "critical" if critico else "normal", titulo, texto]
     try:
         r = subprocess.run(base + ["-A", "abrir=Ver a saúde do PC", "--wait"], capture_output=True, text=True,
@@ -7095,7 +7095,7 @@ def verificar_no_login():
     avisar_discos()
     try:                       # o RGB volta ao padrão da placa quando o PC fica sem energia: aplica de novo
         import rgb
-        r = rgb.reaplicar()
+        r = None if SIMULAR else rgb.reaplicar()
         if r is not None:
             print("RGB:", "aplicado de novo" if r[0] else f"não deu ({r[1]})")
     except Exception as e:     # noqa: BLE001
@@ -7108,7 +7108,7 @@ def verificar_no_login():
     if SIMULAR:
         return
     texto = f"{nomes}. Abra o app para aplicar de novo."
-    base = ["notify-send", "-i", "otimizador-mint", "-a", "Otimizador Mint",
+    base = ["notify-send", "-i", "otimizador-mint", "-a", "Control Center FH",
             "Um ajuste parou de valer" if len(problemas) == 1 else f"{len(problemas)} ajustes pararam de valer", texto]
     try:
         r = subprocess.run(base + ["-A", "abrir=Abrir e corrigir", "--wait"], capture_output=True, text=True,

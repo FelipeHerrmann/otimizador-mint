@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Instala o Otimizador Mint no menu de aplicativos (só para o seu usuário)
+# Instala o Control Center FH no menu de aplicativos (só para o seu usuário)
 set -e
 cd "$(dirname "$0")"
 DEST=~/.local/share/otimizador-mint/app
@@ -12,18 +12,20 @@ mkdir -p ~/.local/share/icons/hicolor/scalable/apps
 install -m 644 otimizador-mint.svg ~/.local/share/icons/hicolor/scalable/apps/otimizador-mint.svg
 ln -sf "$DEST/otimizador-mint.sh" ~/.local/bin/otimizador-mint
 ln -sf "$DEST/otimizador-mint-gui.py" ~/.local/bin/otimizador-mint-gui
+ln -sf "$DEST/otimizador-mint-gui.py" ~/.local/bin/control-center-fh      # o nome novo abre a janela
 rm -f ~/.local/share/applications/otimizador-mint-{4gb,8gb}.desktop   # atalhos da versão antiga
 
 cat > ~/.local/share/applications/otimizador-mint.desktop <<DESK
 [Desktop Entry]
 Type=Application
-Name=Otimizador Mint
-Comment=Limpa o lixo e deixa o Linux Mint mais rápido
+Name=Control Center FH
+GenericName=Central de controle do PC
+Comment=Otimiza o Linux Mint e cuida da saúde do PC, das ventoinhas e do RGB
 Exec=$DEST/otimizador-mint-gui.py
 Icon=otimizador-mint
 Terminal=false
 Categories=System;Settings;
-Keywords=limpeza;otimizar;cache;zram;desempenho;
+Keywords=limpeza;otimizar;cache;zram;desempenho;saude;ventoinha;fan;rgb;jogos;otimizador;control;center;
 Actions=Terminal;
 
 [Desktop Action Terminal]
@@ -35,7 +37,7 @@ mkdir -p ~/.config/autostart
 cat > ~/.config/autostart/otimizador-mint-verificar.desktop <<AUTO
 [Desktop Entry]
 Type=Application
-Name=Otimizador Mint: verificar ajustes
+Name=Control Center FH: verificar ajustes
 Comment=Avisa se algum ajuste ligado parou de valer depois de reiniciar
 Exec=sh -c "sleep 60; $DEST/otimizador-mint-gui.py --verificar"
 NoDisplay=true
@@ -44,4 +46,4 @@ AUTO
 update-desktop-database ~/.local/share/applications 2>/dev/null || true
 gtk-update-icon-cache -f -t ~/.local/share/icons/hicolor 2>/dev/null || true
 touch ~/.local/share/icons/hicolor ~/.local/share/applications
-echo "Instalado! Procure por 'Otimizador Mint' no menu."
+echo "Instalado! Procure por 'Control Center FH' no menu."

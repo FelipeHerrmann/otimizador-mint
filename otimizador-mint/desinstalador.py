@@ -555,7 +555,7 @@ def achar_restos(sel, todos, pac, saindo):
                     juntar(app, b, True, "comando que aponta para o programa")
             if p == f"{CASA}/.local/opt/navegador-leve":
                 juntar(app, f"{CASA}/.config/systemd/user/otimizador-harpy-ram.service", True,
-                       "ajuste do Otimizador: Harpy na RAM")
+                       "ajuste do Control Center FH: Harpy na RAM")
                 juntar(app, f"{CASA}/.config/navegador-leve", True, "perfil do Harpy")
         # instaladores baixados: só sugestão
         for base in ("Downloads",):

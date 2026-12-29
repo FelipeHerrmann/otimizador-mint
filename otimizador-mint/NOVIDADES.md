@@ -1,4 +1,9 @@
-# Novidades do Otimizador Mint
+# Novidades do Control Center FH
+
+## 1.26
+- O Otimizador Mint agora se chama **Control Center FH**: ele já faz bem mais que otimizar (saúde dos componentes, ventoinhas, RGB, jogos)
+- O nome novo aparece na janela, no menu de aplicativos, nas notificações, nos textos e no site. Também dá para abrir pelo comando `control-center-fh`
+- Nada muda no que já está instalado: as pastas, os serviços e o comando `otimizador-mint` continuam com o nome antigo, para os ajustes ligados seguirem valendo
 
 ## 1.25
 - RGB: a cor por zona agora manda as cores direto para o servidor do OpenRGB, esperando a entrega (pela linha de comando o modo trocava, mas as cores se perdiam)
@@ -16,7 +21,7 @@
 - Testado nas ventoinhas RGB ligadas no D_LED1 e no D_LED2 da Gigabyte B550M DS3H AC
 
 ## 1.22
-- O OpenRGB agora fica embutido no Otimizador: o app baixa a versão oficial (1.1, do Codeberg do projeto) para dentro da pasta dele e confere o arquivo pelo sha256. Não instala Flatpak, não aparece no menu e não abre janela
+- O OpenRGB agora fica embutido no Control Center FH: o app baixa a versão oficial (1.1, do Codeberg do projeto) para dentro da pasta dele e confere o arquivo pelo sha256. Não instala Flatpak, não aparece no menu e não abre janela
 - Enquanto a página Ventoinhas e RGB está aberta, o OpenRGB roda escondido como servidor e cada mudança de cor ou efeito leva uns 0,2 segundo; ele fecha junto com o app
 - Acesso só pelo USB por padrão: as regras de permissão são as oficiais menos o SMBus, o acesso direto ao Super I/O (o mesmo chip das ventoinhas) e os chmod de notebooks ASUS. Os detectores de SMBus também ficam desligados na configuração do OpenRGB
 - RGB de memória e de placa de vídeo (SMBus) é uma opção separada, com aviso

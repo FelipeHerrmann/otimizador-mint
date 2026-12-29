@@ -1,4 +1,4 @@
-# Regras de acesso do OpenRGB 1.1 (commit 8e16de2), só USB e HID: geradas pelo Otimizador Mint
+# Regras de acesso do OpenRGB 1.1 (commit 8e16de2), só USB e HID: geradas pelo Control Center FH
 # a partir do 60-openrgb.rules oficial (GPL-2.0, https://codeberg.org/OpenRGB/OpenRGB).
 # Tirados de propósito: SMBus (i2c), Super I/O (/dev/port) e os chmod de notebooks ASUS.
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", TAG+="uaccess"

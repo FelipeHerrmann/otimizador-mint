@@ -1,4 +1,4 @@
-"""Site de apresentação e download do Otimizador Mint.
+"""Site de apresentação e download do Control Center FH.
 
 Rodar localmente:   python site/app.py              (abre em http://localhost:5000)
 Produção:           gunicorn --chdir site app:app
@@ -226,12 +226,12 @@ def script_instalacao():
     """Script que o comando de uma linha executa: baixa o .zip, extrai e roda o instalar.sh."""
     base = url_base()
     script = f"""#!/usr/bin/env bash
-# Instalador do Otimizador Mint - {base}
+# Instalador do Control Center FH - {base}
 set -e
 if [ "$(id -u)" -eq 0 ]; then echo "Rode sem sudo (como seu usuário)."; exit 1; fi
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-echo "Baixando o Otimizador Mint..."
+echo "Baixando o Control Center FH..."
 wget -q -O "$TMP/{NOME_ZIP}" "{base}/baixar/{NOME_ZIP}"
 python3 -m zipfile -e "$TMP/{NOME_ZIP}" "$TMP/"
 chmod +x "$TMP/{PASTA_NO_ZIP}/"*.sh "$TMP/{PASTA_NO_ZIP}/"*.py

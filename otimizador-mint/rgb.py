@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""RGB pelo OpenRGB embutido no Otimizador.
+"""RGB pelo OpenRGB embutido no Control Center FH.
 
 O OpenRGB (software livre, GPL-2.0, https://codeberg.org/OpenRGB/OpenRGB) fica dentro da pasta do app,
 em ~/.local/share/otimizador-mint/openrgb (o script baixa a versão oficial e confere o sha256), com a
@@ -362,7 +362,7 @@ def cores_por_zona(indice, cores, contagem):
         return False, "o servidor do OpenRGB não abriu"
     try:
         with socket.create_connection(("127.0.0.1", PORTA), timeout=3) as c:
-            c.sendall(_pacote(0, PKT_NOME_CLIENTE, b"Otimizador Mint\0"))
+            c.sendall(_pacote(0, PKT_NOME_CLIENTE, b"Control Center FH\0"))
             c.sendall(_pacote(indice, PKT_MODO_DIRETO))
             for z, hexa in sorted(cores.items(), key=lambda x: int(x[0])):
                 n = max(1, int(contagem.get(int(z), 1)))

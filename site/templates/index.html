@@ -23,9 +23,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Otimizador Mint: limpe e acelere o Linux Mint XFCE</title>
+  <title>Control Center FH: otimize o Linux Mint XFCE e controle o seu PC</title>
   <meta name="description" content="App gratuito que limpa o lixo e deixa o Linux Mint XFCE mais rápido: zram, earlyoom, limpeza segura de cache, monitor e mais.">
-  <meta property="og:title" content="Otimizador Mint">
+  <meta property="og:title" content="Control Center FH">
   <meta property="og:description" content="Limpe o lixo e deixe o Linux Mint XFCE mais rápido, com segurança.">
   <meta property="og:image" content="{{ url_for('static', filename='tela.png', _external=True) }}">
   <link rel="icon" href="{{ url_for('static', filename='icone.svg') }}" type="image/svg+xml">
@@ -37,7 +37,7 @@
   <div class="container topo-in">
     <a class="marca" href="#">
       <img src="{{ url_for('static', filename='icone.svg') }}" alt="" width="28" height="28">
-      Otimizador Mint
+      Control Center FH
     </a>
     <nav>
       <a href="#recursos">Recursos</a>
@@ -72,8 +72,8 @@
 
     <div class="container">
       <figure class="janela">
-        <div class="janela-barra"><i></i><i></i><i></i><span>Otimizador Mint</span></div>
-        <img src="{{ url_for('static', filename='tela.png') }}" alt="Janela do Otimizador Mint: cartões de memória, disco, lixo encontrado e tempo de boot, com as listas de Limpeza e Desempenho" width="1040" height="764">
+        <div class="janela-barra"><i></i><i></i><i></i><span>Control Center FH</span></div>
+        <img src="{{ url_for('static', filename='tela.png') }}" alt="Janela do Control Center FH: cartões de memória, disco, lixo encontrado e tempo de boot, com as listas de Limpeza e Desempenho" width="1040" height="764">
       </figure>
     </div>
   </section>
@@ -168,7 +168,7 @@
         <div class="passo">
           <span class="num">3</span>
           <h3>Abra pelo menu</h3>
-          <p>Procure por <strong>Otimizador Mint</strong> no menu de aplicativos.</p>
+          <p>Procure por <strong>Control Center FH</strong> no menu de aplicativos.</p>
         </div>
       </div>
 
@@ -213,7 +213,7 @@
 
 <footer class="rodape">
   <div class="container">
-    <p>Otimizador Mint v{{ pacote.versao }}{% if pacote.atualizado %} · atualizado em {{ pacote.atualizado.strftime('%d/%m/%Y') }}{% endif %}</p>
+    <p>Control Center FH v{{ pacote.versao }}{% if pacote.atualizado %} · atualizado em {{ pacote.atualizado.strftime('%d/%m/%Y') }}{% endif %}</p>
     <p class="mini">Projeto independente, sem ligação oficial com o Linux Mint. Use por sua conta e risco. Recomendamos criar um ponto de restauração no Timeshift antes.</p>
   </div>
 </footer>
