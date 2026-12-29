@@ -1,5 +1,8 @@
 # Novidades do Control Center FH
 
+## 1.42
+- O app nunca configura o Timeshift sozinho: o ponto de restauração antes das atualizações só aparece se você já configurou o Timeshift (escolhendo o disco dele). Antes, só abrir a página Atualizações já criava a configuração
+
 ## 1.41
 - **Ícone na bandeja**, perto do relógio: a temperatura do processador no próprio ícone e, no menu, a da placa de vídeo e o consumo dela. Troca com um clique o modo do processador, o perfil das ventoinhas, o RGB e o brilho do monitor
 - **Modo jogo** (no menu da bandeja ou pelo atalho **Ctrl+Alt+J**): processador no máximo, ventoinhas em Desempenho e placa de vídeo sem limite de energia. Desligando, tudo volta exatamente como estava

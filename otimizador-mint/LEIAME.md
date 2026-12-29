@@ -108,7 +108,8 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
   Wine/Proton.
 - **Atualizações**: apt (pelo `mintupdate-cli`), Flatpak, firmware (`fwupdmgr`) e a versão do driver da NVIDIA, com o
   histórico do apt e do Flatpak. Ponto de restauração do Timeshift antes, marcado sozinho quando a atualização é
-  grande (kernel, driver ou 25 pacotes ou mais).
+  grande (kernel, driver ou 25 pacotes ou mais), só se o Timeshift já estiver configurado por você: o app nunca
+  escolhe o disco dos pontos.
 - **Firewall e conexões**: `ufw` (bloqueia o que chega, deixa sair tudo), os programas escutando portas (`ss`) e o uso de
   rede por programa (`nethogs`, instalado na primeira medida).
 - **Relatório do PC**: HTML e PDF (pelo WebKit) em `~/Documentos`, com os números de série escondidos por padrão.

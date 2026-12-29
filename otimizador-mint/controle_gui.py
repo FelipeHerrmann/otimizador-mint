@@ -696,18 +696,19 @@ class ControleMixin:
             b.connect("clicked", lambda *_: subprocess.Popen(["timeshift-launcher"], start_new_session=True))
             ult = ts["ultimo"]
             self.at_lista.add(g.linha_lista("document-revert-symbolic", "Pontos de restauração (Timeshift)",
-                                            (f"Último: {ult[8:10]}/{ult[5:7]}/{ult[:4]} às {ult[11:13]}:{ult[14:16]}"
-                                             if ult else "Nenhum ponto ainda.")
-                                            + ("" if ts["configurado"] else " O primeiro pode levar uns minutos e "
-                                               "ocupar alguns GB."), b)[0])
+                                            ((f"Último: {ult[8:10]}/{ult[5:7]}/{ult[:4]} às {ult[11:13]}:{ult[14:16]}"
+                                              if ult else "Nenhum ponto ainda.") if ts["configurado"] else
+                                             "O Timeshift não está configurado: o app não cria pontos sem você "
+                                             "escolher o disco dele. Se quiser, configure pelo botão."), b)[0])
         self.at_lista.show_all()
         grande = bool(kern or drv or len(apt) >= 25)
-        self.at_ponto.set_visible(ts["instalado"])
-        self.at_ponto.set_active(ts["instalado"] and grande)
+        # só com o Timeshift já configurado por você: o app nunca escolhe o disco dos pontos sozinho
+        self.at_ponto.set_visible(ts["configurado"])
+        self.at_ponto.set_active(ts["configurado"] and grande)
         pend = bool(apt or fp or fw)
         self.at_b_tudo.set_sensitive(pend)
-        self.at_msg.set_text("Há atualizações." + (" Esta é grande: o ponto de restauração vem marcado." if grande
-                                                   else "") if pend else "Tudo em dia.")
+        self.at_msg.set_text("Há atualizações." + (" Esta é grande: o ponto de restauração vem marcado."
+                                                   if grande and ts["configurado"] else "") if pend else "Tudo em dia.")
         _limpar(self.at_hist)
         for h in d["hist"]:
             q = h["quando"]

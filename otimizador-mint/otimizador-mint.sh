@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.41"
+VERSAO="1.42"
 APP="Control Center FH"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -3205,6 +3205,9 @@ otim_nethogs() {
 otim_pontorestauracao() {
     titulo "Ponto de restauração do sistema (Timeshift)"
     command -v timeshift >/dev/null || { falhou "o Timeshift não está instalado"; return 1; }
+    # só com o Timeshift já configurado (disco escolhido por você): sem isso ele mesmo se configuraria sozinho
+    grep -q '"backup_device_uuid" *: *"[^"]' /etc/timeshift/timeshift.json 2>/dev/null \
+        || { falhou "o Timeshift não está configurado: configure pelo próprio Timeshift se quiser pontos de restauração"; return 1; }
     log "  pode levar alguns minutos na primeira vez (ele copia o sistema; das próximas, só o que mudou)"
     root timeshift --create --comments "Control Center FH: antes de atualizar" --tags O
 }

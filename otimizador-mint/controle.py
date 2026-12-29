@@ -524,17 +524,20 @@ def driver_nvidia():
 
 
 def timeshift():
-    """{instalado, configurado, ultimo} do Timeshift."""
+    """{instalado, configurado, ultimo} do Timeshift. Configurado = alguém escolheu o disco dos pontos no próprio
+    Timeshift. Não roda "timeshift --list" sem isso: na primeira vez ele cria a configuração sozinho."""
     if not shutil.which("timeshift"):
         return {"instalado": False, "configurado": False, "ultimo": ""}
-    conf = os.path.exists("/etc/timeshift/timeshift.json") or os.path.exists("/etc/timeshift.json")
+    conf = _ler("/etc/timeshift/timeshift.json")
+    disco = re.search(r'"backup_device_uuid"\s*:\s*"([^"]+)"', conf)
+    configurado = bool(disco) and '"do_first_run" : "true"' not in conf
     ultimo = ""
-    if conf:
+    if configurado:
         s = _sh("timeshift", "--list", root=True, tempo=60)
         datas = re.findall(r"\d+\s+>\s+(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})", s)
         if datas:
             ultimo = datas[-1]
-    return {"instalado": True, "configurado": conf, "ultimo": ultimo}
+    return {"instalado": True, "configurado": configurado, "ultimo": ultimo}
 
 
 def historico_apt(maximo=40):
