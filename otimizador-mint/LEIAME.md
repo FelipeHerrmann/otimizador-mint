@@ -239,7 +239,7 @@ o jogo roda na placa certa. A página **Jogos** detecta as placas de vídeo e aj
 - **Processador**: "Acelerar depois de ler o disco" (hwp_dynamic_boost=1) e "Resposta com o processador cheio"
   (preempt=full no GRUB, vale no próximo boot).
 - **Memória**: proteção contra travamento do MGLRU (min_ttl_ms=1000), memória sem travadinhas
-  (watermark_scale_factor=125, compaction_proactiveness=0) e KSM desligado.
+  (watermark_scale_factor=125, compaction_proactiveness=0).
 - **Vídeo pela GPU**: atalhos do Chrome/Chromium/Brave com a decodificação VA-API ligada e hwdec=auto-safe no
   mpv/Celluloid. GPUs Intel antes de 2020 não decodificam AV1: a extensão enhanced-h264ify resolve no YouTube.
 - Tudo com status, confirmação e desligar individual; o "Desfazer tudo" remove junto.

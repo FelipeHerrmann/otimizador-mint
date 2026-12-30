@@ -1,5 +1,8 @@
 # Novidades do Control Center FH
 
+## 1.49
+- Saiu a opção **"Desligar o KSM"**. O KSM só junta memória de máquinas virtuais; sem elas ele fica parado e desligar não mudava nada. Em quem tinha ligado, o app desfaz sozinho.
+
 ## 1.48
 - Monitor de jogo: menu **"Atualiza"** no topo para escolher a velocidade: **tempo real** (5 vezes por segundo), 0,5 s, 1 s, 2 s ou 5 s. A escolha fica salva, os gráficos continuam mostrando os últimos 2 minutos em qualquer velocidade, e o topo mostra quanto o próprio monitor usa do processador (uns 3 % de um núcleo no tempo real)
 

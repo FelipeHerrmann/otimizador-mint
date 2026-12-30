@@ -789,9 +789,6 @@ ITENS = [
     ("memfluida", "desempenho", "media-flash-symbolic", "Memória sem travadinhas",
      "O kernel libera memória com antecedência, em segundo plano, e para de reorganizá-la à toa",
      lambda p, s: True, SEMPRE),
-    ("ksm", "desempenho", "edit-find-symbolic", "Desligar o KSM",
-     "O KSM procura páginas repetidas na memória o tempo todo. Só ajuda com máquinas virtuais",
-     lambda p, s: True, lambda s: os.path.exists("/sys/kernel/mm/ksm/run")),
     ("videogpu", "desempenho", "video-x-generic-symbolic", "Vídeo pela GPU",
      "Chrome/Chromium/Brave e o Celluloid (mpv) decodificam vídeo na placa de vídeo: o processador fica livre "
      "e o computador esquenta e gasta menos. Instala o driver de vídeo certo para Intel ou AMD",
@@ -1709,8 +1706,7 @@ def estado_ajustes(perfil, sis):
     e["manutencao"] = (bool(dropins), bool(dropins), f"{len(dropins)} tarefas esperando 10 min" if dropins else "")
     for chave, arq, valor, sysfs in (
             ("hwpboost", "otimizador-hwpboost.conf", "1", "/sys/devices/system/cpu/intel_pstate/hwp_dynamic_boost"),
-            ("mglru", "otimizador-mglru.conf", "1000", "/sys/kernel/mm/lru_gen/min_ttl_ms"),
-            ("ksm", "otimizador-ksm.conf", "0", "/sys/kernel/mm/ksm/run")):
+            ("mglru", "otimizador-mglru.conf", "1000", "/sys/kernel/mm/lru_gen/min_ttl_ms")):
         conf = os.path.exists(f"/etc/tmpfiles.d/{arq}")
         e[chave] = (conf and ler_arq(sysfs) == valor, conf, "")
     conf = os.path.exists("/etc/sysctl.d/99-zz-otimizador-reclaim.conf")
@@ -2357,7 +2353,7 @@ PAGINA_DO_AJUSTE = {
     "bandeja": "sistema", "atalhojogo": "sistema",
     "bootlimpo": "inicializacao", "manutencao": "inicializacao", "initramfs": "inicializacao",
     "hwpboost": "processador", "preempt": "processador", "videogpu": "processador",
-    "mglru": "memoria", "memfluida": "memoria", "ksm": "memoria",
+    "mglru": "memoria", "memfluida": "memoria",
     "gamemode": "jogos", "shadercache": "jogos", "ntsync": "jogos", "jogosgpu": "jogos", "mangohud": "jogos",
 }
 
@@ -3280,7 +3276,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
         self._secao_ajustes(conteudo, "Memória e swap", ["zram", "zswap", "memoria", "earlyoom", "preload"],
                             "Use o zram ou o zswap, não os dois: ligar um desliga o outro. Com swap no disco e "
                             "8 GB ou mais, o zswap é o melhor; com 4 GB ou sem swap no disco, o zram.")
-        self._secao_ajustes(conteudo, "Ajustes finos da memória", ["mglru", "memfluida", "ksm"],
+        self._secao_ajustes(conteudo, "Ajustes finos da memória", ["mglru", "memfluida"],
                             "Recursos do kernel que deixam a memória mais previsível: sem congelar quando ela acaba e "
                             "sem trabalho à toa em segundo plano.")
         self._secao_ajustes(conteudo, "Pastas na memória RAM", ["tmpram", "cacheram"],
@@ -7958,9 +7954,11 @@ def comando_corrigir(chave, estados, ativados):
 # o guardião (root) só reaplica o que é do sistema; o que é do usuário o login reaplica sem senha
 GUARDIAO_REAPLICA = {"zram", "zswap", "memoria", "earlyoom", "preload", "disco", "tlp", "cpu", "cpubat", "cpufixo",
                      "wifi", "rede", "redeplus", "dns", "bootlimpo", "manutencao", "hwpboost", "mglru", "memfluida",
-                     "ksm", "trimauto", "desfragauto", "aptrapido", "nvmeapst", "gamemode", "ntsync"}
+                     "trimauto", "desfragauto", "aptrapido", "nvmeapst", "gamemode", "ntsync"}
 USUARIO_REAPLICA = {"animacoes", "videogpu", "firefox", "compositor", "harpyram", "jogosgpu"}
 GUARDIAO_ESTADO = "/var/lib/otimizador-mint/guardiao.json"
+# ajustes que saíram do app: o guardião desfaz em quem ainda tem o arquivo deles
+RETIRADOS = {"ksmoff": "/etc/tmpfiles.d/otimizador-ksm.conf"}
 GUARDIAO_TIMER = "/etc/systemd/system/otimizador-mint-guardiao.timer"
 
 
@@ -7985,6 +7983,10 @@ def rodar_guardiao():
     alvo = [k for k, v in est.items() if k in GUARDIAO_REAPLICA and precisa_corrigir(k, v)
             and not espera_boot(k, v) and k not in estado["tentados"]]
     estado["ultima"] = int(time.time())
+    retirar = [c for c, arq in RETIRADOS.items() if os.path.exists(arq)]
+    if retirar:
+        subprocess.run([SCRIPT, "--perfil", perfil, "--guardiao", "--executar", " ".join(retirar)],
+                       stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
     if alvo:
         cmds = [comando_corrigir(k, est, ativados) for k in alvo]
         r = subprocess.run([SCRIPT, "--perfil", perfil, "--guardiao", "--executar", " ".join(cmds)],

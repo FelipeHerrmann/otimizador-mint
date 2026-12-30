@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.48"
+VERSAO="1.49"
 APP="Control Center"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -2695,13 +2695,7 @@ otim_memfluidaoff() {
     root sysctl -w vm.watermark_scale_factor=10 vm.compaction_proactiveness=20
 }
 KSM_RUN="/sys/kernel/mm/ksm/run"
-otim_ksm() {
-    titulo "KSM desligado (procurava páginas repetidas na memória à toa)"
-    [ -e "$KSM_RUN" ] || { log "  este kernel não tem KSM"; return 0; }
-    log "  páginas compartilhadas hoje: $(cat /sys/kernel/mm/ksm/pages_sharing 2>/dev/null) (útil só com máquinas virtuais)"
-    echo "w $KSM_RUN - - - - 0" | grava_root "$TMPF/otimizador-ksm.conf"
-    root sh -c "echo 0 > $KSM_RUN"
-}
+# o "Desligar o KSM" saiu do app na 1.49 (o KSM só age com máquinas virtuais); fica o desfazer
 otim_ksmoff() {
     [ -f "$TMPF/otimizador-ksm.conf" ] || return 0
     titulo "KSM de volta ao padrão"
@@ -3703,7 +3697,6 @@ executar() {
             mglruoff) otim_mglruoff ;;
             memfluida) otim_memfluida ;;
             memfluidaoff) otim_memfluidaoff ;;
-            ksm) otim_ksm ;;
             ksmoff) otim_ksmoff ;;
             preempt) otim_preempt ;;
             preemptoff) otim_preemptoff ;;
