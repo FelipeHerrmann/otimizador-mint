@@ -29,15 +29,20 @@ PERMITIDOS = {
     "saude_componentes.py": "Saúde dos componentes (processador, placa de vídeo, RAM, placa-mãe, bateria)",
     "ventoinhas.py": "Controle das ventoinhas (curvas e serviço)",
     "rgb.py": "RGB pelo OpenRGB embutido",
+    "ferramentas.py": "Ferramentas e testes (histórico, benchmark, brilho)",
+    "ferramentas_gui.py": "Janelas das ferramentas e dos testes",
+    "controle.py": "Placa de vídeo, processos, atualizações, firewall e relatório",
+    "controle_gui.py": "Páginas do controle",
+    "bandeja.py": "Ícone na bandeja e modo jogo",
+    "painel_jogo.py": "Monitor de jogo em tela cheia",
+    "tema.py": "Cores e aparência",
     "openrgb-usb.rules": "Permissões do OpenRGB só pelo USB (derivadas das regras oficiais, GPL-2.0)",
     "instalar.sh": "Instalador (coloca no menu)",
     "otimizador-mint.svg": "Ícone",
     "LEIAME.md": "Manual",
     "NOVIDADES.md": "O que mudou em cada versão",
 }
-EXECUTAVEIS = {"otimizador-mint.sh", "otimizador-mint-gui.py", "harpy-ram.py", "desinstalador.py", "saude_discos.py",
-               "saude_componentes.py", "ventoinhas.py", "rgb.py",
-               "instalar.sh"}
+EXECUTAVEIS = {n for n in PERMITIDOS if n.endswith((".py", ".sh"))}
 
 app = Flask(__name__)
 

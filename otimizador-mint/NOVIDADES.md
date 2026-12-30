@@ -1,5 +1,8 @@
 # Novidades do Control Center FH
 
+## 1.52
+- Corrigido: o pacote do site saía **sem 7 arquivos do app**, então instalar ou atualizar por ele parava no meio e a janela não abria mais. Quem ficou com a instalação incompleta resolve instalando de novo pelo comando do site.
+
 ## 1.51
 - **Menu reorganizado** em grupos pelo que você quer fazer:
   - **Desempenho:** Processador e energia, Placa de vídeo, Memória, Disco, Rede, Navegador, Jogos e Inicialização.
