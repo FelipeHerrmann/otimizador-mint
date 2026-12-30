@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.49"
+VERSAO="1.50"
 APP="Control Center"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -1525,6 +1525,10 @@ ppd_perfil() {   # ppd_perfil performance|balanced|power-saver
     root powerprofilesctl set "$1"
 }
 
+# O power-profiles-daemon é dado como iniciado antes de gravar o perfil salvo no processador: no boot ele
+# gravava o dele por cima do nosso. Os serviços do modo do processador esperam ele terminar (sem segurar o boot).
+PPD_ESPERA='if systemctl is-enabled -q power-profiles-daemon 2>/dev/null; then i=0; while [ $$i -lt 30 ] && ! systemctl is-active -q power-profiles-daemon; do sleep 1; i=$$((i+1)); done; sleep 4; fi; '
+
 otim_cpu() {
     if [ -f "$CPU_FIXO_TLP" ] || [ -f "$CPU_FIXO_SERV" ]; then
         titulo "Processador: já controlado pelo \"Modo do processador\""
@@ -1542,15 +1546,15 @@ EOF
         root tlp start
     else
         titulo "Processador: modo automático (acelera na hora e descansa parado)"
-        grava_root "$CPU_SERV" <<'EOF'
+        grava_root "$CPU_SERV" <<EOF
 [Unit]
-Description=Control Center - processador no modo automático (acelera na hora, descansa parado)
+Description=$APP - processador no modo automático (acelera na hora, descansa parado)
 # depois do power-profiles-daemon: senão ele volta a preferência para "equilibrado" no boot
 After=power-profiles-daemon.service tlp.service
 
 [Service]
-Type=oneshot
-ExecStart=/bin/sh -c 'for c in /sys/devices/system/cpu/cpu[0-9]*/cpufreq; do if [ -w $$c/energy_performance_preference ]; then echo powersave > $$c/scaling_governor; echo performance > $$c/energy_performance_preference; else echo performance > $$c/scaling_governor; fi; done 2>/dev/null; true'
+Type=simple
+ExecStart=/bin/sh -c '${PPD_ESPERA}for c in /sys/devices/system/cpu/cpu[0-9]*/cpufreq; do if [ -w \$\$c/energy_performance_preference ]; then echo powersave > \$\$c/scaling_governor; echo performance > \$\$c/energy_performance_preference; else echo performance > \$\$c/scaling_governor; fi; done 2>/dev/null; true'
 
 [Install]
 WantedBy=multi-user.target
@@ -1560,7 +1564,8 @@ EOF
         # e o nosso serviço (que roda depois dele) acerta a preferência
         ppd_perfil balanced
         root systemctl enable otimizador-cpu.service
-        root systemctl restart otimizador-cpu.service
+        # o serviço espera o power-profiles-daemon (é para o boot); agora já vale direto
+        root sh -c 'for c in /sys/devices/system/cpu/cpu[0-9]*/cpufreq; do if [ -w $c/energy_performance_preference ]; then echo powersave > $c/scaling_governor; echo performance > $c/energy_performance_preference; else echo performance > $c/scaling_governor; fi; done 2>/dev/null; true'
     fi
     if [ "$SIMULAR" -eq 0 ]; then
         local e g
@@ -1748,12 +1753,12 @@ EOF
     else
         grava_root "$CPU_FIXO_SERV" <<EOF
 [Unit]
-Description=Control Center - processador no modo $1
+Description=$APP - processador no modo $1
 After=multi-user.target power-profiles-daemon.service
 
 [Service]
-Type=oneshot
-ExecStart=/bin/sh -c '$(cpu_script | sed 's/\$/$$/g')'
+Type=simple
+ExecStart=/bin/sh -c '${PPD_ESPERA}$(cpu_script | sed 's/\$/$$/g')'
 
 [Install]
 WantedBy=multi-user.target

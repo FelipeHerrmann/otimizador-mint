@@ -1,5 +1,8 @@
 # Novidades do Control Center FH
 
+## 1.50
+- **Modo do processador depois de reiniciar:** o power-profiles-daemon do sistema gravava o perfil dele por cima do modo escolhido logo depois do boot, e o Automático (e os outros modos) parava de valer. Agora o app espera ele terminar e aplica o modo em seguida, sem atrasar o boot.
+
 ## 1.49
 - Saiu a opção **"Desligar o KSM"**. O KSM só junta memória de máquinas virtuais; sem elas ele fica parado e desligar não mudava nada. Em quem tinha ligado, o app desfaz sozinho.
 
