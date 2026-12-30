@@ -1,4 +1,4 @@
-"""Control Center: a cor de destaque do tema, escolhida pelo usuário (Manutenção > Aparência).
+"""Control Center: a cor de destaque do tema, escolhida pelo usuário (Configurações > Aparência).
 
 Todas as janelas (a principal, o monitor de jogo, as ferramentas e a bandeja) leem a cor daqui, e o ícone do app é
 redesenhado com ela.

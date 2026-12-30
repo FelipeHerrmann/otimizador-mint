@@ -38,8 +38,10 @@ com segurança e botão de desfazer. (Antes se chamava Otimizador Mint.)
 - **Status real:** cada ajuste mostra se está ativo agora e desde quando, e é conferido depois de aplicar.
 - **Permanente:** tudo continua depois de reiniciar, até você desligar. O DNS vale em redes novas, e 1 minuto
   depois do login o app confere os ajustes e avisa se algum parou de valer.
-- **Interface organizada:** menu lateral com 20 páginas (Início, Limpeza, Memória, Processador e energia, Disco,
-  Rede, Navegador, Jogos, Inicialização, Desinstalar programas, Saúde dos componentes, Ventoinhas e RGB, Placa de vídeo, Processos, Monitor, Espaço em disco, Atualizações, Firewall e conexões, Relatório do PC e Manutenção). Os interruptores mostram o estado real;
+- **Interface organizada:** menu lateral com 20 páginas em 6 grupos: Visão geral, Desempenho (processador, placa de
+  vídeo, memória, disco, rede, navegador, jogos, inicialização), Hardware (saúde dos componentes, ventoinhas e RGB, uso
+  agora), Programas e espaço (processos, desinstalar, limpeza, espaço em disco), Sistema (atualizações, firewall,
+  relatório do PC) e Control Center (configurações do app). Os interruptores mostram o estado real;
   mudar marca para aplicar, e a barra “Aplicar” faz tudo de uma vez.
 - **Desfazer:** backups em `/var/backups/otimizador-mint` e modo `--simular`, que mostra o que seria feito sem mudar nada.
 - **Desinstalar com um clique:** na aba Sistema. Você escolhe se as otimizações ficam ou são desfeitas.

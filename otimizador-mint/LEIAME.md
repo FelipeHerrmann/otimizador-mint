@@ -42,7 +42,7 @@ Iguais em todos: limpeza do APT/Flatpak/caches/temporários, agendador de disco,
 - Para o SSD durar mais: lazytime, /tmp e cache na RAM e logs limitados reduzem as gravações.
 
 ## Saúde dos componentes (versão 1.20)
-Página **Ferramentas → Saúde dos componentes**, sem senha. Um cartão por componente, com a situação geral e os números
+Página **Hardware → Saúde dos componentes**, sem senha. Um cartão por componente, com a situação geral e os números
 principais atualizando a cada 2 segundos enquanto a página está aberta:
 - **Processador:** temperatura (com o limite em que ele freia), uso, clock, núcleos, turbo, controle de frequência, erros
   de hardware (Machine Check) e avisos de calor dos últimos 30 dias. **Teste de carga (1 minuto):** todos os núcleos a
@@ -92,12 +92,12 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
   Shift esquerdo + F2 grava o frametime em `~/MangoHud`. Na Steam: `mangohud gamemoderun %command%`.
 
 ### Aparência (versão 1.47)
-- **Cor de destaque** em Manutenção > Aparência (oito prontas ou qualquer outra). Fica em `~/.config/otimizador-mint.json`
+- **Cor de destaque** em Configurações > Aparência (oito prontas ou qualquer outra). Fica em `~/.config/otimizador-mint.json`
   (`destaque`) e é lida pelo `tema.py`: a janela recarrega o CSS na hora, o monitor de jogo e a bandeja usam ao abrir
   (a bandeja reabre sozinha), e o ícone instalado em `~/.local/share/icons` é redesenhado com a cor.
 
 ### Controle (versão 1.41)
-- **Ícone na bandeja** (Manutenção > Controle rápido): temperatura do processador no ícone; no menu, a da placa de vídeo,
+- **Ícone na bandeja** (Configurações > Controle rápido): temperatura do processador no ícone; no menu, a da placa de vídeo,
   o modo do processador, o perfil das ventoinhas, o RGB, o brilho (modos Dia, Noite e Jogo) e o modo jogo. Abre sozinho
   no login (`~/.config/autostart/control-center-fh-bandeja.desktop`).
 - **Modo jogo** (bandeja ou **Ctrl+Alt+J**, atalho do XFCE): processador em Desempenho máximo, ventoinhas em Desempenho e
@@ -124,7 +124,7 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
   (o serviço das ventoinhas segue em até 2 s). `--monitor N` escolhe a tela; `--janela` abre sem tela cheia. O menu
   "Atualiza" vai do tempo real (0,2 s; as ventoinhas são lidas a cada 1 s) a 5 s e fica em `painel_intervalo`. Com
   "Abrir o monitor de jogo sozinho", a bandeja o abre quando percebe um jogo.
-- **Serviços em segundo plano** (Manutenção): ventoinhas, histórico de temperaturas, bandeja, guardião, regras, Wi-Fi e
+- **Serviços do app em segundo plano** (Configurações): ventoinhas, histórico de temperaturas, bandeja, guardião, regras, Wi-Fi e
   perfil dos navegadores, com a RAM e o processador de cada um e o botão de desligar. **Pausar durante os jogos**: o
   histórico (a cada 30 s) e a bandeja (a cada 15 s, se o histórico estiver desligado) procuram um jogo aberto e criam
   `/run/user/UID/ccfh-pausa-jogo`; com ele, o histórico não grava, a bandeja para de ler e o guardião e a verificação do
@@ -162,7 +162,7 @@ Na mesma página, sem senha (SMART pelo UDisks, o mesmo do app Discos):
 - Pelo terminal: `python3 ~/.local/share/otimizador-mint/app/saude_discos.py`.
 
 ## Ventoinhas e RGB (versão 1.21)
-Página **Ferramentas → Ventoinhas e RGB**:
+Página **Hardware → Ventoinhas e RGB**:
 - **Perfis:** Automático (o BIOS e o driver decidem, como sem o app), Silencioso, Equilibrado, Desempenho, Máximo e
   Personalizado.
 - **Por ventoinha:** automático, velocidade fixa ou curva. A curva segue a temperatura do processador, da placa de vídeo,
@@ -247,7 +247,7 @@ o jogo roda na placa certa. A página **Jogos** detecta as placas de vídeo e aj
 ## Atualizações (versão 1.7)
 - Ao abrir, o app pergunta ao site (otimizador-mint.onrender.com/versao) qual é a versão mais nova. Se houver,
   aparece uma faixa verde no topo com **Ver novidades** e **Atualizar agora**. Dá para desligar essa busca em
-  Manutenção → Atualizações.
+  Configurações → Atualização do Control Center.
 - Atualizar baixa o .zip, confere o SHA-256 com o do site, instala na sua pasta de usuário (sem senha) e reabre
   o app. Seus ajustes continuam como estão. Nunca instala uma versão mais antiga que a atual.
 - Se o site estiver fora do ar, usa o GitHub (por HTTPS).
@@ -271,9 +271,11 @@ Tudo foi conferido para funcionar ligado ao mesmo tempo, sem um ajuste desfazer 
   "Otimizar o disco" mostra um aviso.
 
 ## Como a janela funciona (versão 1.4)
-- **Menu lateral** com 20 páginas, em 4 grupos: Visão geral (Início), Otimizar (Limpeza, Memória, Processador e
-  energia, Disco, Rede, Navegador, Jogos, Inicialização), Ferramentas (Desinstalar programas, Saúde dos componentes, Ventoinhas e RGB, Placa de vídeo, Processos, Monitor,
-  Espaço em disco) e Sistema (Atualizações, Firewall e conexões, Relatório do PC, Manutenção).
+- **Menu lateral** com 20 páginas, em 6 grupos: Visão geral (Início); Desempenho (Processador e energia, Placa de
+  vídeo, Memória, Disco, Rede, Navegador, Jogos, Inicialização); Hardware (Saúde dos componentes, Ventoinhas e RGB,
+  Uso agora); Programas e espaço (Processos, Desinstalar programas, Limpeza, Espaço em disco); Sistema
+  (Atualizações, Firewall e conexões, Relatório do PC); e Control Center (Configurações: atualizar o app,
+  aparência, bandeja, serviços do app, histórico e desinstalar).
   Um número amarelo no menu indica ajustes que precisam de atenção naquela página.
 - **Início**: cartões de memória/disco/lixo/boot, a otimização recomendada (só liga o que ainda falta) e
   "Seus ajustes", com o botão **Corrigir** para o que estiver ligado mas sem efeito.
@@ -292,7 +294,7 @@ Tudo foi conferido para funcionar ligado ao mesmo tempo, sem um ajuste desfazer 
 ## Abas da janela (versões anteriores)
 - **Otimizar**: limpeza e ajustes de desempenho (perfil 4 GB / 8 GB), incluindo lazytime (menos gravações no disco, com cópia e verificação do fstab), BBR (internet), Wi-Fi sem economia de energia (menos picos de latência), DNS rápido na conexão atual, processador em modo desempenho na tomada, apt mais rápido e compactação dos bancos dos navegadores.
 - **Navegador**: perfil do Chrome/Firefox na RAM (profile-sync-daemon), Firefox com menos gravações no disco, atalhos para a Economia de memória e lista das extensões.
-- **Monitor**: CPU, temperatura, RAM, zram, saúde do disco (SMART) e programas que mais usam memória, ao vivo.
+- **Uso agora**: CPU, temperatura, RAM, zram, saúde do disco (SMART) e programas que mais usam memória, ao vivo.
 - **Inicialização**: liga/desliga programas que abrem com o sistema (sem senha, vale no próximo login).
 - **Serviços**: desliga serviços que você não usa (Bluetooth, impressora, modem...), mostrando quanto cada um atrasa o boot.
 - **Espaço**: maiores pastas, arquivos grandes, cache de cada programa e kernels instalados.

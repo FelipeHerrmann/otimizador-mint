@@ -83,6 +83,7 @@ class ControleMixin:
         self.pv_caixa = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         self.pv_caixa.pack_start(g.rotulo("Lendo a placa de vídeo…", "intro"), False, False, 0)
         conteudo.pack_start(self.pv_caixa, False, False, 0)
+        self._secao_video_aparencia(conteudo)
         self.pv_w = {}
         threading.Thread(target=lambda: GLib.idle_add(self._pv_montar, ct.gpus()), daemon=True).start()
         GLib.timeout_add_seconds(2, self._pv_tique)
@@ -503,9 +504,9 @@ class ControleMixin:
 
     # ================================================================ serviços em segundo plano
     def _secao_servicos_fundo(self, conteudo):
-        """Na Manutenção: o que o app deixa rodando, quanto gasta, e os botões para desligar."""
+        """Em Configurações: o que o app deixa rodando, quanto gasta, e os botões para desligar."""
         topo = Gtk.Box(spacing=10)
-        topo.pack_start(g.rotulo("Serviços em segundo plano", "secao"), False, False, 0)
+        topo.pack_start(g.rotulo("Serviços do app em segundo plano", "secao"), False, False, 0)
         self.sf_total = g.rotulo("", "status")
         topo.pack_end(self.sf_total, False, False, 0)
         conteudo.pack_start(topo, False, False, 0)
@@ -726,6 +727,7 @@ class ControleMixin:
         conteudo.pack_start(g.rotulo("Histórico", "secao"), False, False, 0)
         self.at_hist = g.nova_lista()
         conteudo.pack_start(self.at_hist, False, False, 0)
+        self._secao_ajustes(conteudo, "Downloads das atualizações", ["aptrapido"])
         self.at_dados = {}
         GLib.idle_add(self._at_ler)
         return g.pagina_rolavel(conteudo)

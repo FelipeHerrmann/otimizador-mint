@@ -190,7 +190,7 @@ class Bandeja:
         abrir = Gtk.MenuItem(label=f"Abrir o {APP}")
         abrir.connect("activate", lambda *_: subprocess.Popen([sys.executable, GUI], start_new_session=True))
         self.menu.append(abrir)
-        sair = Gtk.MenuItem(label="Esconder o ícone (volta em Manutenção)")
+        sair = Gtk.MenuItem(label="Esconder o ícone (volta em Configurações)")
         sair.connect("activate", self._esconder)
         self.menu.append(sair)
         self.menu.show_all()

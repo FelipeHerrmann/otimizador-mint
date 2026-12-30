@@ -2302,40 +2302,46 @@ PAGINAS = [
     ("Visão geral", [
         ("inicio", "Início", "go-home-symbolic", "Resumo do computador e otimização em um clique"),
     ]),
-    ("Otimizar", [
-        ("limpeza", "Limpeza", "edit-clear-all-symbolic", "Apaga só o que é lixo de verdade"),
-        ("memoria", "Memória", "media-flash-symbolic", "RAM, zram e o que roda direto na memória"),
+    ("Desempenho", [
         ("processador", "Processador e energia", "power-profile-performance-symbolic",
-         "Modo de desempenho, bateria, vídeo pela GPU e efeitos visuais"),
-        ("disco", "Disco", "drive-harddisk-symbolic", "Agendador, desfragmentação e TRIM"),
-        ("rede", "Rede", "network-wireless-symbolic", "Análise, DNS mais rápido e ajustes de pacotes"),
-        ("navegador", "Navegador", "web-browser-symbolic", "Perfil na RAM, extensões e cache"),
-        ("jogos", "Jogos", "applications-games-symbolic",
-         "Frametime estável e o jogo na placa certa, de acordo com o seu hardware"),
-        ("inicializacao", "Inicialização", "system-run-symbolic", "Boot, programas e serviços que abrem com o sistema"),
-    ]),
-    ("Ferramentas", [
-        ("programas", "Desinstalar programas", "edit-delete-symbolic",
-         "Remove o programa e tudo que ele deixou, sem mexer no que os outros usam"),
-        ("saude", "Saúde dos componentes", "computer-symbolic",
-         "Processador, placa de vídeo, memória, placa-mãe, bateria e discos: temperatura, erros e testes"),
-        ("ventoinhas", "Ventoinhas e RGB", "weather-windy-symbolic",
-         "Curva de cada ventoinha, perfis prontos e o RGB da placa-mãe, memória e periféricos"),
+         "Modo do processador, energia e bateria"),
         ("placavideo", "Placa de vídeo", "video-display-symbolic",
-         "Limite de energia (mais fria e silenciosa) e overclock leve com teste de estabilidade"),
+         "Limite de energia, overclock leve, vídeo pela placa e efeitos da tela"),
+        ("memoria", "Memória", "media-flash-symbolic", "RAM, zram e o que roda direto na memória"),
+        ("disco", "Disco", "drive-harddisk-symbolic", "Desempenho, desfragmentação e TRIM"),
+        ("rede", "Rede", "network-wireless-symbolic", "Análise, DNS mais rápido e ajustes de pacotes"),
+        ("navegador", "Navegador", "web-browser-symbolic", "Perfil na RAM, extensões, cache e chaveiro"),
+        ("jogos", "Jogos", "applications-games-symbolic",
+         "Frametime estável, o jogo na placa certa e o monitor de jogo"),
+        ("inicializacao", "Inicialização", "system-run-symbolic",
+         "Boot, o que mais atrasa, programas e serviços que abrem com o sistema"),
+    ]),
+    ("Hardware", [
+        ("saude", "Saúde dos componentes", "computer-symbolic",
+         "Processador, placa de vídeo, memória, placa-mãe, bateria, discos e periféricos: temperatura, erros e testes"),
+        ("ventoinhas", "Ventoinhas e RGB", "weather-windy-symbolic",
+         "Curva de cada ventoinha, perfis prontos e o RGB"),
+        ("monitor", "Uso agora", "utilities-system-monitor-symbolic", "Processador, RAM, temperatura e disco ao vivo"),
+    ]),
+    ("Programas e espaço", [
         ("processos", "Processos", "system-run-symbolic",
          "O que está pesando agora, fechar ou baixar a prioridade, e regras durante os jogos"),
-        ("monitor", "Monitor", "utilities-system-monitor-symbolic", "CPU, RAM, temperatura e disco ao vivo"),
+        ("programas", "Desinstalar programas", "edit-delete-symbolic",
+         "Remove o programa e tudo que ele deixou, sem mexer no que os outros usam"),
+        ("limpeza", "Limpeza", "edit-clear-all-symbolic", "Apaga só o que é lixo de verdade, na hora ou toda semana"),
         ("espaco", "Espaço em disco", "folder-symbolic", "O que está ocupando o disco"),
     ]),
     ("Sistema", [
         ("atualizacoes", "Atualizações", "system-software-update-symbolic",
-         "Sistema, Flatpaks, driver de vídeo e firmware, com ponto de restauração"),
+         "Sistema, Flatpaks, driver de vídeo e firmware"),
         ("firewall", "Firewall e conexões", "security-high-symbolic",
          "Firewall num botão, quem recebe conexões e quanto cada programa usa de rede"),
         ("relatorio", "Relatório do PC", "x-office-document-symbolic",
          "Um PDF com as peças, a saúde, as temperaturas e os benchmarks"),
-        ("sistema", "Manutenção", "emblem-system-symbolic", "Ajustes do sistema, histórico e desinstalar"),
+    ]),
+    ("Control Center", [
+        ("sistema", "Configurações", "emblem-system-symbolic",
+         "Atualizar o app, aparência, ícone na bandeja, serviços do app, histórico e desinstalar"),
     ]),
 ]
 TITULOS = {n: (t, d) for _g, ps in PAGINAS for n, t, _i, d in ps}
@@ -2345,14 +2351,14 @@ PAGINA_DO_AJUSTE = {
     "zram": "memoria", "zswap": "memoria", "memoria": "memoria", "earlyoom": "memoria", "preload": "memoria",
     "tmpram": "memoria", "cacheram": "memoria", "appsram": "memoria",
     "cpufixo": "processador", "tlp": "processador", "cpu": "processador", "cpubat": "processador",
-    "compositor": "processador", "animacoes": "processador",
+    "compositor": "placavideo", "animacoes": "placavideo",
     "disco": "disco", "lazytime": "disco", "nvmeapst": "disco", "desfragauto": "disco", "trimauto": "disco",
     "rede": "rede", "redeplus": "rede", "wifi": "rede", "dns": "rede",
     "psd": "navegador", "firefox": "navegador", "harpyram": "navegador",
-    "grub": "inicializacao", "aptrapido": "sistema", "guardiao": "sistema", "apps": "sistema",
+    "grub": "inicializacao", "aptrapido": "atualizacoes", "guardiao": "sistema", "apps": "sistema",
     "bandeja": "sistema", "atalhojogo": "sistema",
     "bootlimpo": "inicializacao", "manutencao": "inicializacao", "initramfs": "inicializacao",
-    "hwpboost": "processador", "preempt": "processador", "videogpu": "processador",
+    "hwpboost": "processador", "preempt": "processador", "videogpu": "placavideo",
     "mglru": "memoria", "memfluida": "memoria",
     "gamemode": "jogos", "shadercache": "jogos", "ntsync": "jogos", "jogosgpu": "jogos", "mangohud": "jogos",
 }
@@ -2859,7 +2865,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
         self.rec_timeshift = Gtk.CheckButton(label="Criar um ponto de restauração no Timeshift antes")
         self.rec_timeshift.set_sensitive(self.sis["timeshift"])
         if not self.sis["timeshift"]:
-            self.rec_timeshift.set_tooltip_text("Configure o Timeshift primeiro (Manutenção → Ferramentas)")
+            self.rec_timeshift.set_tooltip_text("Configure o Timeshift primeiro (Configurações → Ferramentas do sistema)")
         rodape.pack_start(self.rec_timeshift, False, False, 0)
         otimizar = classe(Gtk.Button(), "botao-principal")
         cb = Gtk.Box(spacing=8)
@@ -3023,6 +3029,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
         b.connect("clicked", lambda *_: self.iniciar([i for i, ck in self.limpa_checks.items() if ck.get_active()]))
         rodape.pack_end(b, False, False, 0)
         raiz.pack_start(rodape, False, False, 6)
+        self._secao_limpeza_auto(raiz)
         return pagina_rolavel(raiz)
 
     # ================================================ ajustes com interruptor (todas as páginas)
@@ -3364,17 +3371,6 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
 
         self._secao_ajustes(conteudo, "Energia", ["tlp", "cpubat"])      # o "cpu" é o modo Automático acima
         self._secao_ajustes(conteudo, "Ajustes finos do processador", ["hwpboost", "preempt"])
-        lista = self._secao_ajustes(conteudo, "Vídeo e aparência", ["videogpu", "animacoes", "compositor"],
-                                    "A placa de vídeo tem um circuito só para vídeo: decodificar por ele gasta uma "
-                                    "fração do processador. Ela não acelera o resto do computador.")
-        if lista is not None:
-            b = classe(Gtk.Button(label="Abrir a extensão"), "flat")
-            b.connect("clicked", lambda *_: abrir(
-                "https://chromewebstore.google.com/detail/enhanced-h264ify/omkfmpieigblcllmkgbflkikinpkodlk"))
-            lista.add(linha_lista("dialog-information-symbolic", "Vídeos em AV1 no YouTube",
-                                  "GPUs Intel anteriores a 2020 não decodificam AV1, e o YouTube manda muito vídeo "
-                                  "nesse formato: aí o processador faz tudo. A extensão “enhanced-h264ify” pede "
-                                  "o vídeo em VP9/H.264, que a GPU decodifica.", b)[0])
         return pagina_rolavel(conteudo)
 
     def _mostrar_cpuram(self, cpu, apps, escolhidos, mem):
@@ -3423,8 +3419,8 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
         conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
         self._secao_ajustes(conteudo, "Ligar mais rápido", ["bootlimpo", "manutencao", "initramfs", "grub"],
                             "Num HD, o boot é quase todo espera de disco: quanto menos coisa ele lê e quanto menos "
-                            "tarefas disputam o disco, mais rápido o PC fica pronto. O tempo do último boot e o que "
-                            "mais atrasou ficam em Manutenção.")
+                            "tarefas disputam o disco, mais rápido o PC fica pronto.")
+        self._secao_boot_lento(conteudo)
         return pagina_rolavel(conteudo)
 
     def _pagina_inicializacao_completa(self):
@@ -3471,7 +3467,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
 
     # ================================================ atualizações do app
     def _secao_atualizacao(self, conteudo):
-        conteudo.pack_start(rotulo("Atualizações", "secao"), False, False, 0)
+        conteudo.pack_start(rotulo("Atualização do Control Center", "secao"), False, False, 0)
         lista = nova_lista()
         caixa = Gtk.Box(spacing=6)
         self.atu_spin = Gtk.Spinner()
@@ -4010,7 +4006,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
         self.boot = (total, dict((u, t) for t, u in blame))
         self.v_boot.set_text(fmt_seg(total) if total else "—")
         lento = total > 45
-        self.s_boot.set_text(("Lento: veja o que atrasa em Manutenção" if lento else "até a área de trabalho")
+        self.s_boot.set_text(("Lento: veja o que atrasa em Inicialização" if lento else "até a área de trabalho")
                              if total else "não foi possível medir")
         self.sis_boot_total.set_text(fmt_seg(total) if total else "—")
         for f in self.sis_boot_lista.get_children():
@@ -4157,7 +4153,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
     # ================================================ ABA SERVIÇOS
     def _pagina_servicos(self):
         raiz = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22)
-        raiz.pack_start(rotulo("Serviços em segundo plano", "secao"), False, False, 0)
+        raiz.pack_start(rotulo("Serviços do sistema", "secao"), False, False, 0)
         raiz.pack_start(rotulo("Só aparecem aqui serviços que podem ser desligados com segurança. "
                                "Desligue os que você não usa: o boot fica mais rápido e sobra RAM. "
                                "Dá para religar a qualquer momento.", "intro", wrap=True), False, False, 0)
@@ -6726,54 +6722,44 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def _pagina_sistema(self):
+        """Configurações do próprio Control Center (o que é do sistema fica nas páginas dele)."""
         conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
         self._secao_atualizacao(conteudo)
         self._secao_aparencia(conteudo)
         self._secao_ajustes(conteudo, "Controle rápido", ["bandeja", "atalhojogo"])
         if hasattr(self, "_secao_servicos_fundo"):
             self._secao_servicos_fundo(conteudo)
-        lista = self._secao_ajustes(conteudo, "Ajustes do sistema", ["guardiao", "aptrapido"])
+        self._secao_ajustes(conteudo, "Conferência automática", ["guardiao"])
+
+        conteudo.pack_start(rotulo("Histórico de otimizações", "secao"), False, False, 0)
+        self.hist_lista = nova_lista()
+        conteudo.pack_start(self.hist_lista, False, False, 0)
+
+        self._secao_ferramentas_sistema(conteudo)
+
+        conteudo.pack_start(rotulo("Desinstalar", "secao"), False, False, 0)
+        desin = nova_lista()
+        b_desin = classe(Gtk.Button(label="Desinstalar"), "destructive-action")
+        b_desin.connect("clicked", self._desinstalar)
+        row, _d = linha_lista("user-trash-symbolic", "Remover o Control Center",
+                              "Tira o programa do computador. Você escolhe se as otimizações ficam ou são desfeitas.",
+                              b_desin)
+        desin.add(row)
+        conteudo.pack_start(desin, False, False, 0)
+        return pagina_rolavel(conteudo)
+
+    def _secao_ferramentas_sistema(self, conteudo):
+        conteudo.pack_start(rotulo("Ferramentas do sistema", "secao"), False, False, 0)
+        conteudo.pack_start(rotulo("Atalhos para os programas do Mint que cuidam do que o Control Center não mexe.",
+                                   "intro", wrap=True), False, False, 0)
+        lista = nova_lista()
         b = classe(Gtk.Button(label="Instalar"), "flat")
         b.connect("clicked", lambda *_: self.iniciar(["apps"]))
         row, d = linha_lista("utilities-system-monitor-symbolic", "Ferramentas extras",
                              descricao("apps", self.perfil, self.sis), b)
         self._status_label("apps", d)
         lista.add(row)
-        conteudo.pack_start(rotulo("Manutenção automática", "secao"), False, False, 0)
-        auto = nova_lista()
-        self.auto_sw = Gtk.Switch(active=os.path.exists(os.path.join(TIMER_DIR, TIMER)))
-        row, self.auto_desc = linha_lista("alarm-symbolic", "Limpeza automática toda semana",
-                                          "", self.auto_sw)
-        auto.add(row)
-        self.auto_sw.connect("notify::active", self._alternar_auto)
-        conteudo.pack_start(auto, False, False, 0)
-        self._descrever_auto()
-        topo = Gtk.Box(spacing=12)
-        topo.pack_start(rotulo("O que mais atrasa o seu boot", "secao"), False, False, 0)
-        self.sis_boot_total = rotulo("…", "cartao-valor")
-        topo.pack_end(self.sis_boot_total, False, False, 0)
-        topo.pack_end(rotulo("Último boot:", "intro"), False, False, 0)
-        conteudo.pack_start(topo, False, False, 0)
-        self.sis_boot_lista = nova_lista()
-        conteudo.pack_start(self.sis_boot_lista, False, False, 0)
-
-        conteudo.pack_start(rotulo("Chaveiro (senhas salvas)", "secao"), False, False, 0)
-        chav = nova_lista()
-        caixa_b = Gtk.Box(spacing=4)
-        b_abrir = classe(Gtk.Button(label="Abrir Senhas e chaves"), "flat")
-        b_abrir.connect("clicked", lambda *_: lancar(["seahorse"]))
-        b_ver = classe(Gtk.Button(label="Verificar"), "flat")
-        b_ver.connect("clicked", lambda *_: self._mostrar_chaveiro())
-        caixa_b.pack_start(b_ver, False, False, 0)
-        caixa_b.pack_start(b_abrir, False, False, 0)
-        row, self.chav_desc = linha_lista("dialog-password-symbolic", "Pedido de senha ao abrir o navegador",
-                                          "", caixa_b)
-        self.chav_titulo = row.get_child().get_children()[1].get_children()[0].get_children()[0]
-        chav.add(row)
-        conteudo.pack_start(chav, False, False, 0)
-        self._mostrar_chaveiro()
-
-        conteudo.pack_start(rotulo("Ferramentas do sistema", "secao"), False, False, 0)
+        conteudo.pack_start(lista, False, False, 0)
         grade = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, column_spacing=10, row_spacing=10,
                             min_children_per_line=2, max_children_per_line=4, homogeneous=True)
         for cmd, icone, nome, desc in FERRAMENTAS:
@@ -6794,20 +6780,56 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
             grade.add(b)
         conteudo.pack_start(grade, False, False, 0)
 
-        conteudo.pack_start(rotulo("Histórico de otimizações", "secao"), False, False, 0)
-        self.hist_lista = nova_lista()
-        conteudo.pack_start(self.hist_lista, False, False, 0)
+    def _secao_limpeza_auto(self, conteudo):
+        conteudo.pack_start(rotulo("Limpeza automática", "secao"), False, False, 0)
+        auto = nova_lista()
+        self.auto_sw = Gtk.Switch(active=os.path.exists(os.path.join(TIMER_DIR, TIMER)))
+        row, self.auto_desc = linha_lista("alarm-symbolic", "Limpeza automática toda semana",
+                                          "", self.auto_sw)
+        auto.add(row)
+        self.auto_sw.connect("notify::active", self._alternar_auto)
+        conteudo.pack_start(auto, False, False, 0)
+        self._descrever_auto()
 
-        conteudo.pack_start(rotulo("Desinstalar", "secao"), False, False, 0)
-        desin = nova_lista()
-        b_desin = classe(Gtk.Button(label="Desinstalar"), "destructive-action")
-        b_desin.connect("clicked", self._desinstalar)
-        row, _d = linha_lista("user-trash-symbolic", "Remover o Control Center",
-                              "Tira o programa do computador. Você escolhe se as otimizações ficam ou são desfeitas.",
-                              b_desin)
-        desin.add(row)
-        conteudo.pack_start(desin, False, False, 0)
-        return pagina_rolavel(conteudo)
+    def _secao_boot_lento(self, conteudo):
+        topo = Gtk.Box(spacing=12)
+        topo.pack_start(rotulo("O que mais atrasa o seu boot", "secao"), False, False, 0)
+        self.sis_boot_total = rotulo("…", "cartao-valor")
+        topo.pack_end(self.sis_boot_total, False, False, 0)
+        topo.pack_end(rotulo("Último boot:", "intro"), False, False, 0)
+        conteudo.pack_start(topo, False, False, 0)
+        self.sis_boot_lista = nova_lista()
+        conteudo.pack_start(self.sis_boot_lista, False, False, 0)
+
+    def _secao_chaveiro(self, conteudo):
+        conteudo.pack_start(rotulo("Chaveiro (senhas salvas)", "secao"), False, False, 0)
+        chav = nova_lista()
+        caixa_b = Gtk.Box(spacing=4)
+        b_abrir = classe(Gtk.Button(label="Abrir Senhas e chaves"), "flat")
+        b_abrir.connect("clicked", lambda *_: lancar(["seahorse"]))
+        b_ver = classe(Gtk.Button(label="Verificar"), "flat")
+        b_ver.connect("clicked", lambda *_: self._mostrar_chaveiro())
+        caixa_b.pack_start(b_ver, False, False, 0)
+        caixa_b.pack_start(b_abrir, False, False, 0)
+        row, self.chav_desc = linha_lista("dialog-password-symbolic", "Pedido de senha ao abrir o navegador",
+                                          "", caixa_b)
+        self.chav_titulo = row.get_child().get_children()[1].get_children()[0].get_children()[0]
+        chav.add(row)
+        conteudo.pack_start(chav, False, False, 0)
+        self._mostrar_chaveiro()
+
+    def _secao_video_aparencia(self, conteudo):
+        lista = self._secao_ajustes(conteudo, "Vídeo e efeitos da tela", ["videogpu", "animacoes", "compositor"],
+                                    "A placa de vídeo tem um circuito só para vídeo: decodificar por ele gasta uma "
+                                    "fração do processador. Ela não acelera o resto do computador.")
+        if lista is not None:
+            b = classe(Gtk.Button(label="Abrir a extensão"), "flat")
+            b.connect("clicked", lambda *_: abrir(
+                "https://chromewebstore.google.com/detail/enhanced-h264ify/omkfmpieigblcllmkgbflkikinpkodlk"))
+            lista.add(linha_lista("dialog-information-symbolic", "Vídeos em AV1 no YouTube",
+                                  "GPUs Intel anteriores a 2020 não decodificam AV1, e o YouTube manda muito vídeo "
+                                  "nesse formato: aí o processador faz tudo. A extensão “enhanced-h264ify” pede "
+                                  "o vídeo em VP9/H.264, que a GPU decodifica.", b)[0])
 
     def _mostrar_chaveiro(self):
         info = chaveiro_padrao()
@@ -7091,6 +7113,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
                                    "intro", wrap=True), False, False, 0)
         self.nav_ext = nova_lista()
         conteudo.pack_start(self.nav_ext, False, False, 0)
+        self._secao_chaveiro(conteudo)
         return pagina_rolavel(conteudo)
 
     def _ler_navegadores(self):

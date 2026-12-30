@@ -179,7 +179,7 @@ PERGUNTAS = [
      "Não. Ele só mexe em cache, logs, temporários e pacotes sem uso. Senhas, histórico e cookies do navegador "
      "não são tocados, e o navegador aberto é pulado. A lixeira só é esvaziada se você marcar essa opção."),
     ("Como desinstalar?",
-     "Na página Manutenção, no fim, clique em “Desinstalar”. Você escolhe se as otimizações são desfeitas "
+     "Na página Configurações, no fim, clique em “Desinstalar”. Você escolhe se as otimizações são desfeitas "
      "ou continuam aplicadas. Pelo terminal: otimizador-mint --desinstalar."),
     ("Preciso desfragmentar o Linux?",
      "Num HD, às vezes: o ext4 evita a fragmentação, mas ela cresce com o disco cheio. A aba Disco mede e diz "

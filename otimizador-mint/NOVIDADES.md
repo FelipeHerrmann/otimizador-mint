@@ -1,5 +1,16 @@
 # Novidades do Control Center FH
 
+## 1.51
+- **Menu reorganizado** em grupos pelo que você quer fazer:
+  - **Desempenho:** Processador e energia, Placa de vídeo, Memória, Disco, Rede, Navegador, Jogos e Inicialização.
+  - **Hardware:** Saúde dos componentes, Ventoinhas e RGB e **Uso agora** (o antigo "Monitor", para não confundir com a tela nem com o monitor de jogo).
+  - **Programas e espaço:** Processos, Desinstalar programas, Limpeza e Espaço em disco.
+  - **Sistema:** Atualizações, Firewall e conexões e Relatório do PC.
+  - **Control Center:** **Configurações**, que substitui a antiga Manutenção e agora tem só o que é do próprio app: atualizar o app, aparência, ícone na bandeja, serviços do app, conferência automática, histórico e desinstalar.
+- O que estava na Manutenção foi para a página do assunto: **o que mais atrasa o boot** em Inicialização, a **limpeza automática toda semana** em Limpeza, o **chaveiro** em Navegador e o **apt update mais rápido** em Atualizações.
+- **Vídeo pela placa, animações e compositor** saíram de Processador e foram para Placa de vídeo.
+- Nomes que se repetiam: "Serviços do sistema" (em Inicialização) e "Serviços do app em segundo plano" (em Configurações); "Atualização do Control Center" (em Configurações) e "Atualizações" do sistema.
+
 ## 1.50
 - **Modo do processador depois de reiniciar:** o power-profiles-daemon do sistema gravava o perfil dele por cima do modo escolhido logo depois do boot, e o Automático (e os outros modos) parava de valer. Agora o app espera ele terminar e aplica o modo em seguida, sem atrasar o boot.
 
