@@ -1,23 +1,9 @@
 {% macro icone(nome) -%}
 <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-{%- if nome == "broom" -%}<path d="M14 4l6 6M4 20l7-7M9 11l4 4-3 5H4v-6z"/>
-{%- elif nome == "bolt" -%}<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>
-{%- elif nome == "globe" -%}<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>
-{%- elif nome == "pulse" -%}<path d="M3 12h4l3-7 4 14 3-7h4"/>
-{%- elif nome == "rocket" -%}<path d="M5 15c-1 2-1 4-1 4s2 0 4-1M9 15l-3-3c2-6 7-9 13-9 0 6-3 11-9 13z"/><circle cx="15" cy="9" r="1.5"/>
-{%- elif nome == "gear" -%}<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>
-{%- elif nome == "disk" -%}<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="11" r="4"/><path d="M8 18h.01"/>
-{%- elif nome == "shield" -%}<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>
-{%- elif nome == "chip" -%}<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>
-{%- elif nome == "wifi" -%}<path d="M2 9a15 15 0 0120 0M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0"/><circle cx="12" cy="19.5" r="1"/>
-{%- elif nome == "undo" -%}<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>
+{%- if nome == "undo" -%}<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>
 {%- elif nome == "eye" -%}<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>
 {%- elif nome == "lock" -%}<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/>
 {%- elif nome == "download" -%}<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>
-{%- elif nome == "fan" -%}<circle cx="12" cy="12" r="2"/><path d="M12 10c0-4 1-7 4-7 2 0 3 2 2 4-1 1.5-3 2.5-6 3M14 12c4 0 7 1 7 4 0 2-2 3-4 2-1.5-1-2.5-3-3-6M12 14c0 4-1 7-4 7-2 0-3-2-2-4 1-1.5 3-2.5 6-3M10 12c-4 0-7-1-7-4 0-2 2-3 4-2 1.5 1 2.5 3 3 6"/>
-{%- elif nome == "palette" -%}<path d="M12 3a9 9 0 100 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4A4.6 4.6 0 0021 9.8C21 6 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15.5" cy="7.5" r="1.2"/>
-{%- elif nome == "heart" -%}<path d="M12 20s-7-4.5-9-9c-1.3-3 .7-6 3.8-6 2 0 3.4 1.2 4.2 2.5C11.8 6.2 13.2 5 15.2 5c3.1 0 5.1 3 3.8 6-2 4.5-7 9-7 9z"/><path d="M7 12h2.5l1.5-2.5 2 4 1.5-1.5H17"/>
-{%- elif nome == "game" -%}<path d="M7 9h10a4 4 0 014 4v2a3 3 0 01-5.3 1.9L14 15h-4l-1.7 1.9A3 3 0 013 15v-2a4 4 0 014-4z"/><path d="M8 11v3M6.5 12.5h3M15.5 12h.01M17.5 13.5h.01"/>
 {%- elif nome == "copy" -%}<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/>
 {%- endif -%}
 </svg>
@@ -29,202 +15,248 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Control Center: otimize o Linux Mint XFCE e controle o seu PC</title>
   <meta name="description" content="Central de controle gratuita para o Linux Mint XFCE: otimiza o sistema, mostra a saúde de cada peça do PC, controla as ventoinhas e o RGB e ajusta os jogos para o seu hardware.">
-  <meta property="og:title" content="Control Center">
   <meta name="author" content="Felipe Herrmann">
+  <meta name="theme-color" content="#0e0f11">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Control Center">
   <meta property="og:description" content="Otimize o Linux Mint XFCE e controle o PC inteiro: saúde dos componentes, ventoinhas, RGB e jogos.">
   <meta property="og:image" content="{{ url_for('static', filename='tela.png', _external=True) }}">
   <link rel="icon" href="{{ url_for('static', filename='icone.svg') }}" type="image/svg+xml">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ubuntu+Sans:wght@400..800&amp;family=Ubuntu+Sans+Mono&amp;display=swap">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ pacote.versao }}">
+  <script>document.documentElement.classList.add("js")</script>
 </head>
 <body>
+<a class="pular" href="#conteudo">Pular para o conteúdo</a>
 
 <header class="topo">
-  <div class="container topo-in">
-    <a class="marca" href="#">
-      <img src="{{ url_for('static', filename='icone.svg') }}" alt="" width="32" height="32">
-      <span class="marca-txt">Control Center<small>By Felipe Herrmann</small></span>
+  <div class="faixa topo-in">
+    <a class="marca" href="#conteudo">
+      <img src="{{ url_for('static', filename='icone.svg') }}" alt="" width="34" height="34">
+      <span>Control Center<small>by Felipe Herrmann</small></span>
     </a>
-    <nav>
+    <button class="menu" type="button" aria-expanded="false" aria-controls="nav" aria-label="Menu"><i></i><i></i></button>
+    <nav id="nav">
       <a href="#recursos">Recursos</a>
+      <a href="#ventoinhas">Ventoinhas</a>
       <a href="#perfis">Perfis</a>
       <a href="#instalar">Instalar</a>
-      <a href="#perguntas">Dúvidas</a>
+      <a href="#duvidas">Dúvidas</a>
     </nav>
     <a class="btn btn-peq" href="{{ url_for('baixar_zip') }}">Baixar</a>
   </div>
 </header>
 
-<main>
-  <!-- ======================= HERÓI ======================= -->
+<main id="conteudo">
   <section class="heroi">
-    <div class="container heroi-in">
-      <span class="selo">Grátis · Código aberto · Versão {{ pacote.versao }}</span>
-      <h1>O seu PC inteiro,<br><em>sob controle</em>.</h1>
-      <p class="sub">
-        Deixa o Linux Mint XFCE mais leve, mostra a saúde de cada peça, controla as ventoinhas e o RGB
-        e ajusta os jogos para o seu hardware. Tudo com segurança e com botão de desfazer.
-      </p>
-      <div class="acoes">
-        <a class="btn" href="{{ url_for('baixar_zip') }}">{{ icone("download") }} Baixar .zip <small>{{ pacote.tamanho }}</small></a>
-        <a class="btn btn-sec" href="#instalar">Como instalar</a>
+    <div class="faixa heroi-in">
+      <div class="heroi-txt">
+        <h1>O seu PC inteiro, sob controle.</h1>
+        <p class="sub">Deixa o Linux Mint XFCE mais leve, mostra a saúde de cada peça, controla as ventoinhas e o RGB e ajusta os jogos para o seu hardware. Com botão de desfazer.</p>
+        <div class="acoes">
+          <a class="btn" href="{{ url_for('baixar_zip') }}">{{ icone("download") }} Baixar a versão {{ pacote.versao }}</a>
+          <a class="btn btn-sec" href="#instalar">Como instalar</a>
+        </div>
+        <p class="mini">Grátis e de código aberto. {{ pacote.tamanho }}, para o Linux Mint 22.x XFCE.</p>
       </div>
-      <div class="comando" data-copiar="{{ comando }}">
-        <code><span class="prompt">$</span> {{ comando }}</code>
-        <button type="button" aria-label="Copiar comando">{{ icone("copy") }}<span>Copiar</span></button>
-      </div>
-      <p class="mini">Instala para o seu usuário, sem sudo. Funciona no Linux Mint 22.x XFCE.</p>
-    </div>
-
-    <div class="container">
       <figure class="janela">
-        <div class="janela-barra"><i></i><i></i><i></i><span>Control Center</span></div>
-        <img src="{{ url_for('static', filename='tela.png') }}" alt="Janela do Control Center na página Saúde dos componentes: o estado de cada peça do PC e o cartão do processador com temperatura, uso, clock e o teste de carga" width="1040" height="706">
+        <div class="barra" aria-hidden="true"><span>Control Center</span><i></i><i></i><i></i></div>
+        <img src="{{ url_for('static', filename='telas/saude.webp') }}" alt="Página Saúde dos componentes: o estado de cada peça do PC e o cartão do processador com temperatura, uso, clock e núcleos" width="1120" height="712" fetchpriority="high">
       </figure>
     </div>
-  </section>
-
-  <!-- ======================= RECURSOS ======================= -->
-  <section id="recursos" class="secao">
-    <div class="container">
-      <h2>Tudo o que ele faz</h2>
-      <p class="secao-sub">20 páginas num menu lateral, do PC mais simples ao de jogos. Cada ajuste explica o que muda, mostra se está valendo e fica ligado depois de reiniciar, até você desligar.</p>
-      <div class="grade">
-        {% for ic, titulo, texto in recursos %}
-        <article class="cartao">
-          <div class="cartao-ic">{{ icone(ic) }}</div>
-          <h3>{{ titulo }}</h3>
-          <p>{{ texto }}</p>
-        </article>
+    <div class="faixa cores" role="group" aria-label="Cor de destaque">
+      <span>Escolha a cor de destaque, como no app:</span>
+      <div class="bolas">
+        {% for cor, nome in cores %}
+        <button type="button" data-cor="{{ cor }}" style="--c:{{ cor }}" aria-label="{{ nome }}" aria-pressed="{{ 'true' if loop.first else 'false' }}"></button>
         {% endfor %}
       </div>
     </div>
   </section>
 
-  <!-- ======================= PERFIS ======================= -->
-  <section id="perfis" class="secao secao-alt">
-    <div class="container duas-col">
-      <div>
-        <h2>Ajustado para a sua RAM</h2>
-        <p class="secao-sub">
-          O app detecta quanta memória o PC tem e escolhe o perfil certo. Dá para trocar no canto da janela.
-        </p>
-        <ul class="lista-ok">
-          <li><strong>2 e 4 GB</strong>: muita memória comprimida, menos efeitos visuais e o earlyoom agindo cedo.</li>
-          <li><strong>8 GB</strong>: equilíbrio entre velocidade e visual.</li>
-          <li><strong>16 e 32 GB ou mais</strong>: menos troca, mais cache e gravação em disco sem travadas.</li>
-          <li>Em todos: TRIM no SSD ou BFQ no HD, TLP no notebook e GRUB em 2 segundos.</li>
-        </ul>
-      </div>
-      <div class="tabela-box">
-        <table>
-          <thead><tr><th>Ajuste</th><th>2 GB</th><th>4 GB</th><th>8 GB</th><th>16 GB</th><th>32 GB+</th></tr></thead>
-          <tbody>
-          {% for ajuste, p2, p4, p8, p16, p32 in perfis %}
-            <tr><td>{{ ajuste }}</td><td>{{ p2 }}</td><td>{{ p4 }}</td><td>{{ p8 }}</td><td>{{ p16 }}</td><td>{{ p32 }}</td></tr>
+  <section id="recursos" class="secao">
+    <div class="faixa">
+      <h2 class="surge">Tudo o que ele faz</h2>
+      <p class="intro surge">São 20 páginas num menu lateral. Cada ajuste explica o que muda, mostra se está valendo e continua ligado depois de reiniciar, até você desligar.</p>
+      {% for grupo, frase, itens in recursos %}
+      <div class="grupo surge">
+        <div class="grupo-t"><h3>{{ grupo }}</h3><p>{{ frase }}</p></div>
+        <dl>
+          {% for titulo, texto in itens %}
+          <div><dt>{{ titulo }}</dt><dd>{{ texto }}</dd></div>
           {% endfor %}
-          </tbody>
-        </table>
+        </dl>
       </div>
-    </div>
-  </section>
-
-  <!-- ======================= SEGURANÇA ======================= -->
-  <section class="secao">
-    <div class="container">
-      <h2>Feito para não estragar nada</h2>
-      <div class="grade grade-3">
-        <article class="cartao cartao-plano">
-          <div class="cartao-ic">{{ icone("undo") }}</div>
-          <h3>Desfazer com um botão</h3>
-          <p>Antes de mudar qualquer arquivo, ele faz uma cópia. “Desfazer otimizações” volta tudo ao normal, e “Desinstalar” remove o app.</p>
-        </article>
-        <article class="cartao cartao-plano">
-          <div class="cartao-ic">{{ icone("eye") }}</div>
-          <h3>Modo simulação</h3>
-          <p>Use <code>--simular</code> para ver o que seria feito sem aplicar nada.</p>
-        </article>
-        <article class="cartao cartao-plano">
-          <div class="cartao-ic">{{ icone("lock") }}</div>
-          <h3>Seus dados ficam</h3>
-          <p>Senhas, histórico e cookies não são tocados. O cache nunca é apagado inteiro, e o navegador aberto é pulado.</p>
-        </article>
-      </div>
-    </div>
-  </section>
-
-  <!-- ======================= INSTALAR ======================= -->
-  <section id="instalar" class="secao secao-alt">
-    <div class="container">
-      <h2>Como instalar</h2>
-      <div class="passos">
-        <div class="passo">
-          <span class="num">1</span>
-          <h3>Abra o terminal</h3>
-          <p>Aperte <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd>.</p>
-        </div>
-        <div class="passo">
-          <span class="num">2</span>
-          <h3>Cole o comando</h3>
-          <div class="comando comando-peq" data-copiar="{{ comando }}">
-            <code>{{ comando }}</code>
-            <button type="button" aria-label="Copiar comando">{{ icone("copy") }}</button>
-          </div>
-        </div>
-        <div class="passo">
-          <span class="num">3</span>
-          <h3>Abra pelo menu</h3>
-          <p>Procure por <strong>Control Center</strong> no menu de aplicativos.</p>
-        </div>
-      </div>
-
-      <details class="manual">
-        <summary>Prefere instalar manualmente?</summary>
-        <ol>
-          <li>Baixe o <a href="{{ url_for('baixar_zip') }}">otimizador-mint.zip</a> e extraia.</li>
-          <li>No terminal, dentro da pasta: <code>bash instalar.sh</code></li>
-        </ol>
-        <p class="mini">SHA-256 do .zip:</p>
-        <code class="hash">{{ pacote.sha256 }}</code>
-        <p class="mini">Arquivos avulsos:</p>
-        <ul class="arquivos">
-          {% for nome, desc in arquivos %}
-          <li><a href="{{ url_for('baixar_arquivo', nome=nome) }}">{{ nome }}</a> <span>{{ desc }}</span></li>
-          {% endfor %}
-        </ul>
-      </details>
-    </div>
-  </section>
-
-  <!-- ======================= PERGUNTAS ======================= -->
-  <section id="perguntas" class="secao">
-    <div class="container estreito">
-      <h2>Dúvidas frequentes</h2>
-      {% for p, r in perguntas %}
-      <details class="faq">
-        <summary>{{ p }}</summary>
-        <p>{{ r }}</p>
-      </details>
       {% endfor %}
     </div>
   </section>
 
-  <section class="cta">
-    <div class="container">
-      <h2>Pronto para ter o PC sob controle?</h2>
-      <a class="btn" href="{{ url_for('baixar_zip') }}">{{ icone("download") }} Baixar agora</a>
+  <section class="secao claro" aria-labelledby="t-dentro">
+    <div class="faixa">
+      <h2 id="t-dentro" class="surge">Por dentro do app</h2>
+      <div class="abas surge" role="tablist" aria-label="Páginas do app">
+        {% for arq, nome, legenda in telas %}
+        <button type="button" role="tab" id="aba-{{ arq }}" aria-controls="tela-{{ arq }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ nome }}</button>
+        {% endfor %}
+      </div>
+      <div class="telas surge">
+        {% for arq, nome, legenda in telas %}
+        <figure id="tela-{{ arq }}" role="tabpanel" aria-labelledby="aba-{{ arq }}"{% if loop.first %} class="ativa"{% endif %}>
+          <img src="{{ url_for('static', filename='telas/' ~ arq ~ '.webp') }}" alt="Página {{ nome }} do Control Center" width="1120" height="712" loading="lazy">
+          <figcaption>{{ legenda }}</figcaption>
+        </figure>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <section id="ventoinhas" class="secao">
+    <div class="faixa fan">
+      <div class="surge">
+        <h2>Silêncio quando dá, vento quando precisa</h2>
+        <p class="intro">Escolha um perfil pronto ou arraste os pontos da curva de cada ventoinha. Com o processador a 90 °C, tudo vai a 100% em qualquer modo.</p>
+        <p class="mini">Arraste a temperatura para experimentar. As curvas são as mesmas do app, para o processador. Em notebook, quem controla as ventoinhas costuma ser o firmware, e só alguns modelos deixam mexer.</p>
+      </div>
+      <div class="painel surge">
+        <div class="seg" role="group" aria-label="Perfil da ventoinha">
+          <button type="button" data-perfil="silencioso" aria-pressed="false">Silencioso</button>
+          <button type="button" data-perfil="equilibrado" aria-pressed="true">Equilibrado</button>
+          <button type="button" data-perfil="desempenho" aria-pressed="false">Desempenho</button>
+          <button type="button" data-perfil="maximo" aria-pressed="false">Máximo</button>
+        </div>
+        <div class="leitura">
+          <svg class="helice" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47"/><g><path d="M50 44C44 30 48 12 64 12c12 0 13 14 4 20-6 4-12 7-18 12z"/><path d="M50 44C44 30 48 12 64 12c12 0 13 14 4 20-6 4-12 7-18 12z" transform="rotate(72 50 50)"/><path d="M50 44C44 30 48 12 64 12c12 0 13 14 4 20-6 4-12 7-18 12z" transform="rotate(144 50 50)"/><path d="M50 44C44 30 48 12 64 12c12 0 13 14 4 20-6 4-12 7-18 12z" transform="rotate(216 50 50)"/><path d="M50 44C44 30 48 12 64 12c12 0 13 14 4 20-6 4-12 7-18 12z" transform="rotate(288 50 50)"/></g><circle class="miolo" cx="50" cy="50" r="9"/></svg>
+          <p><output id="giro" for="temp">42%</output><span>da velocidade</span></p>
+          <p><output id="graus" for="temp">55 °C</output><span>no processador</span></p>
+        </div>
+        <div class="grafico" aria-hidden="true">
+          <svg viewBox="0 0 700 100" preserveAspectRatio="none"><path class="area"/><path class="linha"/></svg>
+          <i class="ponto"></i>
+        </div>
+        <input id="temp" type="range" min="30" max="100" value="55" aria-label="Temperatura do processador">
+        <div class="escala" aria-hidden="true"><span>30 °C</span><span>65 °C</span><span>100 °C</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="perfis" class="secao claro">
+    <div class="faixa">
+      <h2 class="surge">Ajustado para a sua RAM</h2>
+      <p class="intro surge">O app detecta quanta memória o PC tem e marca o perfil recomendado. Dá para trocar quando quiser.</p>
+      <div class="seg ram surge" role="group" aria-label="Memória do PC">
+        {% for r in ["2 GB", "4 GB", "8 GB", "16 GB", "32 GB+"] %}
+        <button type="button" data-col="{{ loop.index }}" aria-pressed="{{ 'true' if loop.index == 3 else 'false' }}">{{ r }}</button>
+        {% endfor %}
+      </div>
+      <div class="tabela surge">
+        <table data-col="3">
+          <thead><tr><th>Ajuste</th><th>2 GB</th><th>4 GB</th><th>8 GB</th><th>16 GB</th><th>32 GB+</th></tr></thead>
+          <tbody>
+          {% for ajuste, p2, p4, p8, p16, p32 in perfis %}
+            <tr><th scope="row">{{ ajuste }}</th><td>{{ p2 }}</td><td>{{ p4 }}</td><td>{{ p8 }}</td><td>{{ p16 }}</td><td>{{ p32 }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="mini">Em todos: TRIM no SSD ou BFQ no HD, TLP no notebook e GRUB em 2 segundos.</p>
+    </div>
+  </section>
+
+  <section class="secao">
+    <div class="faixa">
+      <h2 class="surge">Feito para não estragar nada</h2>
+      <div class="tres surge">
+        <div>{{ icone("undo") }}<h3>Desfazer com um botão</h3><p>Antes de mudar qualquer arquivo, ele faz uma cópia. “Desfazer otimizações” volta tudo ao normal.</p></div>
+        <div>{{ icone("eye") }}<h3>Modo simulação</h3><p>Com <code>--simular</code>, você vê o que seria feito sem aplicar nada.</p></div>
+        <div>{{ icone("lock") }}<h3>Seus dados ficam</h3><p>Senhas, histórico e cookies não são tocados. O cache nunca é apagado inteiro, e o navegador aberto é pulado.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="instalar" class="secao destaque">
+    <div class="faixa">
+      <h2 class="surge">Instale com um comando</h2>
+      <p class="intro surge">Abra o terminal com <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd>, cole o comando e aperte Enter. Depois, procure por <strong>Control Center</strong> no menu.</p>
+      <div class="comando surge" data-copiar="{{ comando }}">
+        <code>{{ comando }}</code>
+        <button type="button">{{ icone("copy") }}<span>Copiar</span></button>
+      </div>
+      <p class="mini">Instala para o seu usuário, sem sudo. O mesmo comando conserta uma instalação incompleta.</p>
+      <div class="outras surge">
+        <div>
+          <h3>Pelo .zip</h3>
+          <ol>
+            <li><a href="{{ url_for('baixar_zip') }}">Baixe o control-center.zip</a> e extraia.</li>
+            <li>Dentro da pasta, rode <code>bash instalar.sh</code></li>
+          </ol>
+        </div>
+        <div>
+          <h3>Se o site não responder</h3>
+          <p>Baixe o <a href="{{ zip_github }}">.zip do GitHub</a>, entre na pasta <code>otimizador-mint</code> e rode <code>bash instalar.sh</code></p>
+        </div>
+        <div>
+          <h3>Já tem o app?</h3>
+          <p>Ele avisa quando sai versão nova. Pelo terminal: <code>otimizador-mint --atualizar</code></p>
+        </div>
+      </div>
+      <details>
+        <summary>Conferir o arquivo e baixar partes avulsas</summary>
+        <div class="dentro">
+          <p>SHA-256 do .zip:</p>
+          <code class="hash">{{ pacote.sha256 }}</code>
+          <ul class="arquivos">
+            {% for nome, desc in arquivos %}
+            <li><a href="{{ url_for('baixar_arquivo', nome=nome) }}">{{ nome }}</a> <span>{{ desc }}</span></li>
+            {% endfor %}
+          </ul>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  {% if novidades %}
+  <section class="secao">
+    <div class="faixa">
+      <h2 class="surge">O que mudou nas últimas versões</h2>
+      <div class="tres novas surge">
+        {% for n in novidades %}
+        <div><h3>Versão {{ n.versao }}</h3><ul>{% for texto, sub in n.detalhes[:3] %}<li>{{ texto.replace("**", "").rstrip(":") }}</li>{% endfor %}</ul></div>
+        {% endfor %}
+      </div>
+      <p><a href="{{ url_for('baixar_arquivo', nome='NOVIDADES.md') }}">Baixar a lista completa</a></p>
+    </div>
+  </section>
+  {% endif %}
+
+  <section id="duvidas" class="secao claro">
+    <div class="faixa duv">
+      <h2 class="surge">Dúvidas frequentes</h2>
+      <div class="surge">
+        {% for p, r in perguntas %}
+        <details name="faq">
+          <summary>{{ p }}</summary>
+          <p class="dentro">{{ r }}</p>
+        </details>
+        {% endfor %}
+      </div>
     </div>
   </section>
 </main>
 
 <footer class="rodape">
-  <div class="container">
-    <p class="assinatura"><img src="{{ url_for('static', filename='icone.svg') }}" alt="">Control Center · by <b>Felipe Herrmann</b></p>
-    <p>Control Center v{{ pacote.versao }}{% if pacote.atualizado %} · atualizado em {{ pacote.atualizado.strftime('%d/%m/%Y') }}{% endif %}</p>
+  <div class="faixa">
+    <div class="marca">
+      <img src="{{ url_for('static', filename='icone.svg') }}" alt="" width="34" height="34">
+      <span>Control Center {{ pacote.versao }}<small>by Felipe Herrmann</small></span>
+    </div>
     <p class="mini">Projeto independente, sem ligação oficial com o Linux Mint. Use por sua conta e risco. Recomendamos criar um ponto de restauração no Timeshift antes.</p>
+    <p class="links"><a href="{{ github }}">Código no GitHub</a><a href="{{ url_for('baixar_zip') }}">Baixar</a></p>
   </div>
 </footer>
 
 <div class="aviso" role="status" aria-live="polite"></div>
-<script src="{{ url_for('static', filename='script.js') }}"></script>
+<script src="{{ url_for('static', filename='script.js') }}?v={{ pacote.versao }}"></script>
 </body>
 </html>

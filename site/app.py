@@ -17,7 +17,10 @@ AQUI = Path(__file__).resolve().parent
 # Pasta com os arquivos do app que o site distribui (no repositório: ../otimizador-mint)
 ARQUIVOS = Path(os.environ.get("ARQUIVOS_APP", AQUI.parent / "otimizador-mint")).resolve()
 PASTA_NO_ZIP = "otimizador-mint"
-NOME_ZIP = "otimizador-mint.zip"
+NOME_ZIP = "control-center.zip"
+NOME_ZIP_ANTIGO = "otimizador-mint.zip"      # links de antes da troca de nome: continuam valendo
+GITHUB = "https://github.com/FelipeHerrmann/otimizador-mint"
+ZIP_GITHUB = f"{GITHUB}/archive/refs/heads/main.zip"      # reserva, se o site não responder
 
 # Só esses arquivos podem ser baixados (nada de caminhos arbitrários)
 PERMITIDOS = {
@@ -106,62 +109,56 @@ def url_base():
 
 
 # ------------------------------------------------------------------ conteúdo
+# Os mesmos grupos do menu do app: (grupo, frase, [(título, texto)])
 RECURSOS = [
-    ("heart", "Saúde dos componentes",
-     "Processador, placa de vídeo, memória, placa-mãe, bateria e discos: temperatura ao vivo, erros de hardware, "
-     "cada pente de RAM e o canal, teste de carga do processador, teste completo da memória, SMART explicado, "
-     "autoteste e velocidade do disco e aviso no login quando surge um problema."),
-    ("pulse", "Ferramentas e testes",
-     "Histórico de temperaturas com aviso de calor, benchmark com comparação de antes e depois, brilho do monitor "
-     "pelo PC e testes de teclado (antighosting), clique, tela, caixas de som, microfone, webcam e controle de jogo."),
-    ("bolt", "Controle na bandeja",
-     "A temperatura no ícone perto do relógio, o modo jogo no Ctrl+Alt+J e trocas rápidas de processador, "
-     "ventoinhas, RGB e brilho. Mais: limite de energia e overclock leve da placa de vídeo, processos com regras "
-     "durante os jogos, firewall, atualizações com ponto de restauração e o relatório do PC em PDF."),
-    ("fan", "Ventoinhas",
-     "Perfis prontos ou a curva de cada ventoinha, arrastando os pontos, para a placa-mãe e as placas de vídeo "
-     "NVIDIA e AMD, com travas de segurança. Instala o driver das ventoinhas das placas Gigabyte em modo de teste."),
-    ("palette", "RGB",
-     "O OpenRGB embutido no app: efeito, cor, brilho e velocidade na hora, para placa-mãe, ventoinhas, fitas de "
-     "LED e periféricos. Só pelo USB por padrão e reaplicado em cada login."),
-    ("game", "Jogos",
-     "Detecta a placa de vídeo e ajusta para ela: GameMode, cache de shaders maior, ntsync para o Proton, MangoHud "
-     "(FPS e frametime na tela) e, em notebook com duas placas, os jogos na dedicada."),
-    ("broom", "Limpeza segura",
-     "APT, Flatpak, logs, temporários, lixeira e kernels antigos. Do cache, só sai o que não é usado há 30 dias ou "
-     "mais."),
-    ("bolt", "Desempenho",
-     "zram ou zswap (memória comprimida), ajuste de memória virtual, earlyoom contra travamentos, preload e o "
-     "agendador de disco certo para HD ou SSD."),
-    ("globe", "Navegador",
-     "Perfil do Chrome/Firefox na RAM, menos gravações no disco e atalhos para economizar memória."),
-    ("pulse", "Monitor ao vivo",
-     "CPU, temperatura, RAM, zram, saúde do disco (SMART) e os programas que mais usam memória."),
-    ("rocket", "Inicialização",
-     "Liga e desliga os programas que abrem com o sistema. Não pede senha."),
-    ("gear", "Serviços",
-     "Desliga Bluetooth, impressora e modem se você não usa, e mostra quanto cada um atrasa o boot."),
-    ("disk", "Desfragmentação e TRIM",
-     "Detecta se o disco é HD ou SSD. No HD mede e desfragmenta (ext4, XFS, Btrfs); no SSD roda o TRIM. "
-     "Os dois podem ser automáticos."),
-    ("chip", "CPU e RAM",
-     "Modo do processador (desempenho, equilibrado, economia) na hora ou fixo. /tmp, cache e apps "
-     "pré-carregados direto na RAM."),
-    ("wifi", "Central de rede",
-     "Mede latência, perda e MTU, acha o DNS mais rápido daqui, testa a velocidade e ajusta pacotes TCP "
-     "e o duplex da placa cabeada."),
-    ("rocket", "Boot e kernel",
-     "Boot sem serviços inúteis, manutenção do sistema depois de ligar, initramfs enxuto e ajustes finos "
-     "do kernel 7: proteção contra travamento, HWP boost e preempção completa."),
-    ("disk", "SSD e NVMe",
-     "Agendador certo para HD, SSD SATA e NVMe, TRIM semanal, NVMe sem economia de energia (APST) e a "
-     "saúde do disco: vida útil restante, quanto já gravou, horas ligado e temperatura."),
-    ("disk", "Espaço em disco",
-     "Maiores pastas, arquivos grandes, cache de cada programa e kernels instalados."),
-    ("shield", "Sistema",
-     "Limpeza semanal, histórico e desinstalação. Cada ajuste mostra se está ativo agora e desde quando, "
-     "e você aplica várias mudanças de uma vez, com uma senha só."),
+    ("Desempenho", "Mais leve no dia a dia, mais estável no jogo.", [
+        ("Memória", "zram ou zswap (memória comprimida), ajuste de memória virtual, earlyoom contra travamentos e "
+                    "apps pré-carregados na RAM."),
+        ("Processador", "Desempenho, equilibrado, economia ou automático, na hora ou fixo depois de reiniciar."),
+        ("Placa de vídeo", "Limite de energia e overclock leve com teste de estabilidade, que volta ao padrão se der "
+                           "erro."),
+        ("Jogos", "GameMode, cache de shaders maior, ntsync para o Proton, MangoHud e, em notebook com duas placas, "
+                  "os jogos na dedicada."),
+        ("Disco", "Agendador certo para HD, SSD e NVMe, TRIM no SSD e desfragmentação no HD, na hora ou automáticos."),
+        ("Rede", "Mede latência, perda e MTU, acha o DNS mais rápido daqui e testa a velocidade."),
+        ("Navegador", "Perfil do Chrome ou Firefox na RAM e menos gravações no disco."),
+        ("Inicialização", "Boot sem serviços inúteis, initramfs enxuto e o que mais atrasa o seu PC ao ligar."),
+    ]),
+    ("Hardware", "O estado de cada peça, lido direto dos sensores.", [
+        ("Saúde dos componentes", "Processador, placa de vídeo, cada pente de RAM, placa-mãe, bateria e discos, com "
+                                  "erros de hardware, SMART explicado e aviso no login quando surge um problema."),
+        ("Ventoinhas e RGB", "Curva de cada ventoinha com travas de segurança, e o OpenRGB embutido para cor, efeito e "
+                             "brilho."),
+        ("Monitor de jogo", "Tela cheia no segundo monitor com uso, temperaturas e ventoinhas ao vivo."),
+        ("Ferramentas e testes", "Benchmark, histórico de temperaturas e testes de teclado, tela, som, microfone, "
+                                 "webcam e controle."),
+    ]),
+    ("Programas e espaço", "Só sai o que é lixo de verdade.", [
+        ("Limpeza segura", "APT, Flatpak, logs, temporários e kernels antigos. Do cache, só o que está sem uso há 30 "
+                           "dias ou mais."),
+        ("Desinstalar programas", "Remove o programa e o que ele deixou, sem mexer no que os outros usam."),
+        ("Processos", "O que está pesando agora, somado por programa, com regras durante os jogos."),
+        ("Espaço em disco", "Maiores pastas, arquivos grandes, cache de cada programa e kernels instalados."),
+    ]),
+    ("Sistema", "Atualizar e proteger sem abrir cinco janelas.", [
+        ("Atualizações", "Sistema, Flatpaks, driver e firmware numa tela, com ponto de restauração do Timeshift."),
+        ("Firewall e conexões", "O firewall num botão e quais programas aceitam conexões de fora."),
+        ("Relatório do PC", "Um PDF com peças, saúde e benchmarks, com os números de série escondidos."),
+        ("Ícone na bandeja", "A temperatura perto do relógio, trocas rápidas e o modo jogo no Ctrl+Alt+J."),
+    ]),
 ]
+
+# Páginas do app mostradas em "Por dentro": (arquivo em static/telas, nome, legenda)
+TELAS = [
+    ("memoria", "Memória", "Cada ajuste explica o que faz e mostra desde quando está valendo."),
+    ("limpeza", "Limpeza", "Você marca o que sai. O que apaga de vez vem avisado e desmarcado."),
+    ("jogos", "Jogos", "O app detecta a placa de vídeo e só oferece o que serve para ela."),
+    ("inicializacao", "Inicialização", "O que mais atrasa o boot, medido no seu PC."),
+]
+
+# As cores de destaque do app (OPCOES, em tema.py)
+CORES = [("#5b8def", "Azul"), ("#3fb5a5", "Verde-água"), ("#4caf6e", "Verde"), ("#d6a23a", "Âmbar"),
+         ("#e0704a", "Cobre"), ("#e05d6f", "Rosa"), ("#9b7be8", "Lavanda"), ("#b0b4bd", "Grafite")]
 
 PERFIS = [
     ("Memória comprimida (zram)", "150%", "100%", "50%", "25%", "12%"),
@@ -229,6 +226,11 @@ def inicio():
         pacote=pacote,
         comando=f"wget -qO- {base}/instalar | bash",
         recursos=RECURSOS,
+        telas=TELAS,
+        cores=CORES,
+        novidades=ler_novidades(3),
+        github=GITHUB,
+        zip_github=ZIP_GITHUB,
         perfis=PERFIS,
         perguntas=PERGUNTAS,
         arquivos=[(n, d) for n, d in PERMITIDOS.items() if (ARQUIVOS / n).is_file()],
@@ -237,6 +239,7 @@ def inicio():
 
 
 @app.route(f"/baixar/{NOME_ZIP}")
+@app.route(f"/baixar/{NOME_ZIP_ANTIGO}")
 @app.route("/baixar")
 def baixar_zip():
     pacote.atualizar()
@@ -255,7 +258,10 @@ def baixar_arquivo(nome):
 
 @app.route("/instalar")
 def script_instalacao():
-    """Script que o comando de uma linha executa: baixa o .zip, extrai e roda o instalar.sh."""
+    """Script que o comando de uma linha executa: baixa o .zip, confere, extrai e roda o instalar.sh.
+
+    Se o site falhar no meio (ele dorme quando ninguém usa), baixa do GitHub."""
+    pacote.atualizar()
     base = url_base()
     script = f"""#!/usr/bin/env bash
 # Instalador do Control Center - {base}
@@ -263,11 +269,16 @@ set -e
 if [ "$(id -u)" -eq 0 ]; then echo "Rode sem sudo (como seu usuário)."; exit 1; fi
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-echo "Baixando o Control Center..."
-wget -q -O "$TMP/{NOME_ZIP}" "{base}/baixar/{NOME_ZIP}"
-python3 -m zipfile -e "$TMP/{NOME_ZIP}" "$TMP/"
-chmod +x "$TMP/{PASTA_NO_ZIP}/"*.sh "$TMP/{PASTA_NO_ZIP}/"*.py
-bash "$TMP/{PASTA_NO_ZIP}/instalar.sh"
+baixar() {{ wget -q --tries=3 --timeout=60 -O "$TMP/app.zip" "$1"; }}
+echo "Baixando o Control Center {pacote.versao}..."
+if ! baixar "{base}/baixar/{NOME_ZIP}" || ! echo "{pacote.sha256}  $TMP/app.zip" | sha256sum -c --status; then
+    echo "O site não entregou o arquivo certo; baixando do GitHub..."
+    baixar "{ZIP_GITHUB}" || {{ echo "Não consegui baixar. Confira a internet e tente de novo."; exit 1; }}
+fi
+python3 -m zipfile -e "$TMP/app.zip" "$TMP/x"
+INSTALADOR=$(find "$TMP/x" -path "*{PASTA_NO_ZIP}/instalar.sh" | head -n 1)
+[ -n "$INSTALADOR" ] || {{ echo "O pacote veio incompleto. Nada foi instalado."; exit 1; }}
+bash "$INSTALADOR"
 """
     return Response(script, mimetype="text/x-shellscript")
 

@@ -8,10 +8,11 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-  <main class="secao" style="text-align:center;min-height:70vh;display:grid;place-content:center">
-    <h1>404</h1>
-    <p class="secao-sub">Essa página não existe.</p>
-    <p><a class="btn" href="{{ url_for('inicio') }}">Voltar ao início</a></p>
+  <main class="erro">
+    <img src="{{ url_for('static', filename='icone.svg') }}" alt="" width="72" height="72">
+    <h1>Essa página não existe</h1>
+    <p class="intro">O link pode ser antigo. O download está na página inicial.</p>
+    <p class="acoes"><a class="btn" href="{{ url_for('baixar_zip') }}">Baixar o app</a><a class="btn btn-sec" href="{{ url_for('inicio') }}">Voltar ao início</a></p>
   </main>
 </body>
 </html>

@@ -52,19 +52,20 @@ Abra o terminal (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd>) e cole:
 wget -qO- https://otimizador-mint.onrender.com/instalar | bash
 ```
 Ou baixe o [.zip pelo site](https://otimizador-mint.onrender.com/baixar), extraia e rode `bash instalar.sh` dentro da pasta.
+Se o site não responder, o mesmo app está no [.zip do GitHub](https://github.com/FelipeHerrmann/otimizador-mint/archive/refs/heads/main.zip), na pasta `otimizador-mint`.
 
 Depois procure **Control Center** no menu. Rode como seu usuário (sem sudo): a senha é pedida quando precisa.
 
 ## Atualizar
 O app procura a versão nova ao abrir e mostra uma faixa com **Ver novidades** e **Atualizar agora**
-(também em Manutenção → Atualizações, ou no menu ☰). O download é conferido pelo SHA-256 e não precisa de senha.
+(também em Configurações → Atualização do Control Center, ou no menu ☰). O download é conferido pelo SHA-256 e não precisa de senha.
 Pelo terminal:
 ```bash
 otimizador-mint --atualizar
 ```
 
 ## Desinstalar
-Na janela: aba **Sistema → Desinstalar**. Pelo terminal:
+Na janela: **Configurações → Desinstalar**, no fim da página. Pelo terminal:
 ```bash
 otimizador-mint --desinstalar                    # desfaz as otimizações e remove o app
 otimizador-mint --desinstalar --purgar           # ...e remove também zram, earlyoom, preload e TLP
