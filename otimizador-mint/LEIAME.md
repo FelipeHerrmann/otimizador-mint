@@ -127,6 +127,8 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
   dele, Ctrl+B e Ctrl+R (relatórios).
   - **Gasto:** a leitura roda numa thread com nice 10. Minimizado ou coberto, o XRay não desenha e lê a cada 5 s (1 s se houver
     jogo para gravar); no relatório, a cada 1 s. As ventoinhas, a leitura mais cara, vão de 2 em 2 s.
+  - **Personalizar o modo jogo** (`modo_jogo_gui.py`; a escolha fica em `modo_jogo` no `~/.config/otimizador-mint.json`): as
+    partes são `MODO_PARTES`, no `controle.py`. O estado de antes de cada parte mudada é guardado antes de mudar a primeira.
   - **Modo jogo** com um interruptor e "Ligar sozinho com o jogo" (só liga se não precisar pedir a senha, e só desliga o
     que ele mesmo ligou).
   - **Navegador numa telinha** (`navegador_mini.py`): encaixa a janela do navegador da pessoa, com os logins dela, num

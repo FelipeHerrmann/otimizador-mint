@@ -842,8 +842,8 @@ ITENS = [
      "processador, o perfil das ventoinhas, o RGB, o brilho do monitor e o modo jogo, cada um com um clique",
      lambda p, s: False, SEMPRE),
     ("atalhojogo", "desempenho", "input-keyboard-symbolic", "Ctrl+Alt+J: modo jogo",
-     "Liga e desliga o modo jogo de qualquer lugar: processador no máximo, ventoinhas em Desempenho e placa de vídeo "
-     "sem limite de energia. Desligando, tudo volta como estava",
+     "Liga e desliga o modo jogo de qualquer lugar, com as partes que você escolheu na página Jogos. Desligando, tudo "
+     "volta como estava",
      lambda p, s: False, lambda s: s["xfce"]),
     ("priojogo", "desempenho", "go-top-symbolic", "Prioridade máxima para o jogo",
      "Assim que um jogo abre (Steam, Proton ou Wine), ele passa na frente dos outros programas. "
@@ -7188,10 +7188,22 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
         import controle as _ct
         mostrar()
         b_modo.connect("clicked", lambda b: self._alternar_modo_jogo(b, mostrar))
-        lista.add(linha_lista("power-profile-performance-symbolic", "Modo jogo",
-                              "Processador no máximo, ventoinhas em Desempenho e placa de vídeo sem limite de energia. "
-                              "Ao desligar, tudo volta como estava. O XRay também liga e desliga sozinho com o jogo, se "
-                              "você marcar lá.", b_modo)[0])
+        botoes = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
+        b_pers = classe(Gtk.Button(label="Personalizar"), "botao-secundario")
+        botoes.pack_start(b_pers, False, False, 0)
+        botoes.pack_start(b_modo, False, False, 0)
+        row, d_modo = linha_lista("power-profile-performance-symbolic", "Modo jogo", "", botoes)
+
+        def descrever(msg=""):
+            mostrar()
+            d_modo.set_text(f"{_ct.modo_jogo_resumo()}. Ao desligar, tudo volta como estava." + (f" {msg}" if msg else ""))
+        descrever()
+
+        def abrir_escolha(*_):
+            import modo_jogo_gui
+            modo_jogo_gui.personalizar(self, descrever, SIMULAR)
+        b_pers.connect("clicked", abrir_escolha)
+        lista.add(row)
         sw_painel = Gtk.Switch(active=ler_config().get("painel_auto", False), valign=Gtk.Align.CENTER)
         sw_painel.connect("notify::active", lambda sw, _p: gravar_config(painel_auto=sw.get_active()))
         lista.add(linha_lista("applications-games-symbolic", "Abrir o XRay sozinho",

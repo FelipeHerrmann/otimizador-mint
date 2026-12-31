@@ -21,7 +21,7 @@ PADRAO = ["xray", "modojogo", "jogatina", "limpezarapida", "saude", "processos",
 # (chave, nome, ícone, o que faz)
 ACOES = [
     ("xray", "XRay", "applications-games-symbolic", "A tela do modo de jogo, no segundo monitor"),
-    ("modojogo", "Modo jogo", "power-profile-performance-symbolic", "Liga e desliga: processador, ventoinhas e placa no máximo"),
+    ("modojogo", "Modo jogo", "power-profile-performance-symbolic", "Liga e desliga o que você escolheu em Jogos > Modo jogo"),
     ("jogatina", "Última jogatina", "x-office-document-symbolic", "O resumo da sessão, com o que dá para melhorar"),
     ("limpezarapida", "Limpeza rápida", "edit-clear-all-symbolic", "Pacotes, cache velho, logs e temporários"),
     ("limpezaprofunda", "Limpeza profunda", "user-trash-symbolic", "Mede todo o lixo e mostra o que sai"),

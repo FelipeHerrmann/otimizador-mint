@@ -1,5 +1,12 @@
 # Novidades do Control Center FH
 
+## 1.59
+- **Modo jogo do seu jeito:** o botão **Personalizar**, na página Jogos e no XRay, liga e desliga cada parte. Cada uma avisa quando não mudaria nada no seu PC.
+  - Já existiam: processador no máximo, ventoinhas (agora você escolhe o perfil) e placa de vídeo sem limite de energia.
+  - Novas, desligadas de início: silenciar as notificações, brilho do monitor no ajuste Jogo e abrir o XRay.
+- Ao desligar, volta só o que o modo jogo mudou. Se você mudar a escolha com ele ligado, vale na hora.
+- Corrigido: com curvas próprias nas ventoinhas, o modo jogo e a bandeja não conseguiam trocar o perfil. O modo jogo agora devolve as suas curvas no fim.
+
 ## 1.58
 - **Ventoinhas, modo Placa-mãe** (era o "Automático"): a configuração do seu BIOS, rodando no próprio chip da placa. É para onde voltar quando quiser desfazer qualquer mudança.
 - **A curva do BIOS agora aparece no app**, com a temperatura que ela segue, na página Ventoinhas e RGB e no XRay. Ao mexer nela, você parte exatamente do que a placa já fazia, e o botão **Placa-mãe** no editor traz a cópia de volta.

@@ -95,6 +95,8 @@ button:hover { background-color: #24262b; }
 .grande-2 { font-size: 21pt; font-weight: 700; color: #f4f4f6; }
 .medio-lista { font-size: 11.5pt; font-weight: 600; color: #f4f4f6; }
 .numero { font-size: 10.5pt; font-weight: 600; color: #e6e6e9; }
+dialog, dialog box, dialog decoration { background-color: #16171a; }
+.nota { font-size: 9.5pt; color: #d29922; }
 .fps { font-size: 32pt; font-weight: 700; color: DESTAQUE_CLARO; }
 list, list row, viewport, scrolledwindow { background-color: transparent; }
 undershoot, overshoot { background: none; box-shadow: none; }
@@ -629,8 +631,13 @@ class Painel(Gtk.Window):
         self.j_auto.connect("toggled", lambda b: gravar_cfg("xray_modo_auto", b.get_active()))
         m1.pack_start(self.j_auto, False, False, 6)
         modo.pack_start(m1, False, False, 0)
-        modo.pack_start(self._rot("Processador no máximo, ventoinhas em Desempenho e placa sem limite de energia", "sub"),
-                        False, False, 0)
+        b_pers = Gtk.Button(label="Personalizar")
+        b_pers.connect("clicked", lambda *_: self._personalizar_modo())
+        m1.pack_end(b_pers, False, False, 0)
+        self.j_resumo = self._rot(ct.modo_jogo_resumo(), "sub")
+        self.j_resumo.set_ellipsize(3)
+        self.j_resumo.set_max_width_chars(70)
+        modo.pack_start(self.j_resumo, False, False, 0)
         l.pack_end(modo, False, False, 0)
         self.j_fps = self._rot("", "fps", 1)
         self.j_fps.set_tooltip_text("Quadros por segundo agora, lidos do MangoHud")
@@ -650,6 +657,11 @@ class Painel(Gtk.Window):
         if texto:
             GLib.timeout_add_seconds(seg, lambda n=self._aviso_n: (n == self._aviso_n and self.j_msg.set_visible(False),
                                                                   False)[1])
+
+    def _personalizar_modo(self):
+        import modo_jogo_gui
+        modo_jogo_gui.personalizar(self, lambda msg: (self.j_resumo.set_text(ct.modo_jogo_resumo()), self._avisar(msg)),
+                                   "--simular" in sys.argv, ("medio-lista", "sub", "nota"))
 
     def _modo_jogo(self, ligar):
         if "--simular" in sys.argv:

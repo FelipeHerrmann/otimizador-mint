@@ -41,6 +41,7 @@ PERMITIDOS = {
     "sessao.py": "XRay: gravação e análise das sessões",
     "xray_relatorio.py": "XRay: relatório da sessão",
     "navegador_mini.py": "XRay: navegador numa telinha",
+    "modo_jogo_gui.py": "Personalizar o modo jogo",
     "inicio_gui.py": "Atalhos rápidos do Início",
     "tema.py": "Cores e aparência",
     "limpeza_profunda.py": "Limpeza profunda (todo o lixo, de qualquer idade)",

@@ -900,25 +900,88 @@ def itens_modo_cpu(modo):
     return [f"cpufixo={modo}"]
 
 
-def modo_jogo_plano(ligar):
-    """O que o modo jogo muda: (itens do script, perfil das ventoinhas, {gpu: watts}). Ao desligar, volta o de antes."""
-    if ligar:
-        antes = {"cpu": modo_cpu(), "ventoinhas": None, "gpu": {}}
-        try:
-            import ventoinhas as v
-            antes["ventoinhas"] = v.ler_config().get("perfil")
-        except Exception:      # noqa: BLE001
-            pass
-        for g in gpus():
-            if g.get("limite_w") and g.get("max_w") and g["limite_w"] < g["max_w"] - 0.5:
-                antes["gpu"][g["id"]] = g["limite_w"]
-        return antes, itens_modo_cpu("desempenho"), "desempenho", {gid: None for gid in antes["gpu"]}
+# (chave, nome, o que faz, ligada de fábrica?)
+MODO_PARTES = [
+    ("cpu", "Processador no máximo", "O clock fica alto o tempo todo, sem descansar entre uma cena e outra.", True),
+    ("ventoinhas", "Ventoinhas em outro perfil", "Troca o perfil enquanto você joga; as suas curvas voltam depois.", True),
+    ("gpu", "Placa de vídeo sem limite de energia", "Tira o limite que você tiver posto na página Placa de vídeo.", True),
+    ("notificacoes", "Silenciar as notificações", "Nenhum aviso aparece por cima do jogo.", False),
+    ("brilho", "Brilho do monitor no ajuste Jogo", "O ajuste é o de Saúde dos componentes > Monitores. Leva alguns "
+     "segundos.", False),
+    ("xray", "Abrir o XRay", "No segundo monitor, sem tirar o foco do jogo.", False),
+]
+CONFIG_APP = os.path.join(os.path.expanduser("~"), ".config", "otimizador-mint.json")
+
+
+def modo_jogo_config():
+    """O que a pessoa escolheu: {parte: ligada?, "perfil": perfil das ventoinhas}."""
+    try:
+        with open(CONFIG_APP) as f:
+            salvo = json.load(f).get("modo_jogo") or {}
+    except (OSError, ValueError, AttributeError):
+        salvo = {}
+    c = {k: bool(salvo.get(k, padrao)) for k, _n, _d, padrao in MODO_PARTES}
+    c["perfil"] = salvo.get("perfil") if salvo.get("perfil") in ("silencioso", "equilibrado", "desempenho", "maximo") \
+        else "desempenho"
+    return c
+
+
+def modo_jogo_salvar(c):
+    try:
+        with open(CONFIG_APP) as f:
+            cfg = json.load(f)
+    except (OSError, ValueError):
+        cfg = {}
+    cfg["modo_jogo"] = c
+    with open(CONFIG_APP, "w") as f:
+        json.dump(cfg, f)
+
+
+def servico_ventoinhas():
+    return os.path.exists("/etc/systemd/system/otimizador-mint-ventoinhas.service")
+
+
+def modo_jogo_resumo(c=None):
+    """O que o modo jogo faz com a escolha de agora, numa frase curta."""
+    c = c or modo_jogo_config()
+    perfil = {"silencioso": "Silencioso", "equilibrado": "Equilibrado", "desempenho": "Desempenho",
+              "maximo": "Máximo"}[c["perfil"]]
+    textos = {"cpu": "processador no máximo", "ventoinhas": f"ventoinhas em {perfil}",
+              "gpu": "placa sem limite de energia", "notificacoes": "sem notificações", "brilho": "brilho de jogo",
+              "xray": "XRay aberto"}
+    partes = [textos[k] for k, *_ in MODO_PARTES if c[k]]
+    if not partes:
+        return "Nada escolhido: clique em Personalizar"
+    t = ", ".join(partes[:-1]) + (" e " if len(partes) > 1 else "") + partes[-1]
+    return t[0].upper() + t[1:]
+
+
+def modo_jogo_situacao(chave):
+    """Por que uma parte não mudaria nada neste PC agora, ou ''."""
+    if chave == "ventoinhas" and not servico_ventoinhas():
+        return "Hoje não muda nada: o controle das ventoinhas está desligado (ligue na página Ventoinhas e RGB)."
+    if chave == "gpu":
+        ps = [g for g in gpus() if g.get("max_w")]
+        if not ps:
+            return "Hoje não muda nada: nenhuma placa com limite ajustável."
+        if all(g["limite_w"] >= g["max_w"] - 0.5 for g in ps):
+            return f"Hoje não muda nada: a sua placa já está no máximo ({ps[0]['max_w']:.0f} W)."
+    if chave == "cpu" and modo_cpu() == "desempenho":
+        return "Hoje não muda nada: o processador já está em Desempenho máximo."
+    if chave == "brilho" and not shutil.which("ddcutil"):
+        return "Precisa do ddcutil: abra o Brilho e contraste uma vez, no cartão dos monitores."
+    if chave == "notificacoes" and not shutil.which("xfconf-query"):
+        return "Só funciona no XFCE."
+    return ""
+
+
+def modo_jogo_antes():
+    """O estado guardado quando o modo jogo foi ligado."""
     try:
         with open(MODO_JOGO) as f:
-            antes = json.load(f)
+            return json.load(f)
     except (OSError, ValueError):
-        antes = {}
-    return antes, itens_modo_cpu(antes.get("cpu") or "automatico"), antes.get("ventoinhas"), antes.get("gpu", {})
+        return {"cpu": "automatico"}
 
 
 # ================================================================ relatório do PC

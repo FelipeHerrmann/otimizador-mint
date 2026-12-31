@@ -55,16 +55,14 @@ def script(itens):
     return r.returncode == 0 and "[falhou]" not in r.stdout
 
 
-def perfil_ventoinhas(perfil):
-    """Grava o perfil das ventoinhas (o serviço delas lê sozinho a mudança)."""
+def gravar_ventoinhas(cfg):
+    """Grava a configuração das ventoinhas (o serviço delas lê sozinho a mudança)."""
     try:
         import ventoinhas as v
     except ImportError:
         return False
-    if not os.path.exists("/etc/systemd/system/otimizador-mint-ventoinhas.service") or not liberar_sudo():
+    if not ct.servico_ventoinhas() or not liberar_sudo():
         return False
-    cfg = v.ler_config()
-    cfg["perfil"] = perfil
     os.makedirs(CACHE, exist_ok=True)
     tmp = os.path.join(CACHE, "ventoinhas.json")
     with open(tmp, "w") as f:
@@ -73,6 +71,11 @@ def perfil_ventoinhas(perfil):
                        capture_output=True)
     os.remove(tmp)
     return r.returncode == 0
+
+
+def perfil_ventoinhas(perfil):
+    """Um perfil pronto vale para todas: as curvas de cada ventoinha saem, senão elas passariam na frente dele."""
+    return gravar_ventoinhas({"perfil": perfil, "ventoinhas": {}})
 
 
 def gpu_watts(cfg):
@@ -87,37 +90,117 @@ def gpu_watts(cfg):
     return ok
 
 
-def modo_jogo(ligar=None):
-    """Liga ou desliga o modo jogo: processador no máximo, ventoinhas em Desempenho e placa de vídeo sem limite de
-    energia. Ao desligar, tudo volta como estava antes. Devolve o estado novo."""
+def _dnd(ligar=None):
+    """O "Não perturbe" do XFCE: lê, ou liga e desliga."""
+    base = ["xfconf-query", "-c", "xfce4-notifyd", "-p", "/do-not-disturb"]
+    try:
+        if ligar is None:
+            return subprocess.run(base, capture_output=True, text=True).stdout.strip() == "true"
+        subprocess.run(base + ["-n", "-t", "bool", "-s", "true" if ligar else "false"], capture_output=True)
+    except OSError:
+        pass
+    return False
+
+
+def _guardar(antes):
+    os.makedirs(os.path.dirname(ct.MODO_JOGO), exist_ok=True)
+    with open(ct.MODO_JOGO + ".tmp", "w") as f:
+        json.dump(antes, f)
+    os.replace(ct.MODO_JOGO + ".tmp", ct.MODO_JOGO)
+
+
+def modo_jogo(ligar=None, quieto=False):
+    """Liga ou desliga o modo jogo, com as partes que a pessoa escolheu. Guarda o estado de antes de cada parte que
+    mudou, e ao desligar devolve só essas. Devolve o estado novo."""
     if ligar is None:
         ligar = not ct.modo_jogo_ativo()
-    antes, itens, vent, gpu = ct.modo_jogo_plano(ligar)
-    if ligar:
-        maximos = {g["id"]: g["max_w"] for g in ct.gpus() if g["id"] in gpu and g.get("max_w")}
-        ok = script(itens)
-        if ok:
-            os.makedirs(os.path.dirname(ct.MODO_JOGO), exist_ok=True)
-            with open(ct.MODO_JOGO, "w") as f:
-                json.dump(antes, f)
-            perfil_ventoinhas("desempenho")
-            gpu_watts(maximos)
-            notificar("Modo jogo ligado", "Processador no máximo, ventoinhas em Desempenho e placa de vídeo sem "
-                      "limite de energia. Ctrl+Alt+J desliga.", "applications-games")
-        else:
-            notificar("Modo jogo", "Não deu para ligar: senha não informada.", "dialog-warning")
-        return ok
-    ok = script(itens)
-    if vent:
-        perfil_ventoinhas(vent)
-    gpu_watts({k: v for k, v in gpu.items() if v})
+    if not ligar:
+        _desligar_jogo(quieto)
+        return False
+    if ct.modo_jogo_ativo():
+        return True
+    c = ct.modo_jogo_config()
+    if not any(c[k] for k, *_ in ct.MODO_PARTES):
+        notificar("Modo jogo", "Nenhuma parte escolhida: clique em Personalizar, na página Jogos.", "dialog-warning")
+        return False
+    antes, falhou = {}, []
+    muda_cpu = c["cpu"] and ct.modo_cpu() != "desempenho"
+    muda_vent = c["ventoinhas"] and ct.servico_ventoinhas()
+    watts = {g["id"]: g for g in (ct.gpus() if c["gpu"] else []) if g.get("max_w") and g["limite_w"] < g["max_w"] - 0.5}
+    if (muda_cpu or muda_vent or watts) and not liberar_sudo():
+        notificar("Modo jogo", "Não deu para ligar: senha não informada.", "dialog-warning")
+        return False
+    # tudo anotado antes de mudar a primeira coisa: se algo cair no meio, dá para devolver
+    if muda_cpu:
+        antes["cpu"] = ct.modo_cpu()
+    if muda_vent:
+        import ventoinhas as v
+        antes["vent_cfg"] = v.ler_config()
+    if watts:
+        antes["gpu"] = {i: g["limite_w"] for i, g in watts.items()}
+    if c["notificacoes"]:
+        antes["dnd"] = _dnd()
+    _guardar(antes)
+    if muda_cpu and not script(ct.itens_modo_cpu("desempenho")):
+        falhou.append("o processador")
+    if muda_vent and not perfil_ventoinhas(c["perfil"]):
+        falhou.append("as ventoinhas")
+    if watts and not gpu_watts({i: g["max_w"] for i, g in watts.items()}):
+        falhou.append("a placa de vídeo")
+    if not quieto:
+        notificar("Modo jogo ligado", ct.modo_jogo_resumo(c) + ". Ctrl+Alt+J desliga."
+                  + (f" Não deu para mudar: {', '.join(falhou)}." if falhou else ""), "applications-games")
+    if c["notificacoes"]:
+        time.sleep(0 if quieto else 0.4)          # o aviso acima ainda precisa aparecer
+        _dnd(True)
+    if c["xray"]:
+        abrir_painel("--sozinho")
+    if c["brilho"]:
+        _brilho_jogo(antes)
+    return True
+
+
+def _brilho_jogo(antes):
+    p = fe.ler_presets().get("Jogo") or {}
+    mudar = [(0x10, p.get("brilho")), (0x12, p.get("contraste"))]
+    for m in fe.ddc_monitores():
+        for cod, valor in mudar if m["ok"] else []:
+            atual = fe.ddc_ler(m["bus"], cod) if valor is not None else None
+            if atual and atual[0] != valor and ct.modo_jogo_ativo():      # pode ter sido desligado enquanto isso
+                antes.setdefault("brilho", []).append([m["bus"], cod, atual[0]])
+                _guardar(antes)
+                fe.ddc_definir(m["bus"], cod, valor)
+
+
+def _desligar_jogo(quieto=False):
+    if not ct.modo_jogo_ativo():
+        return
+    a = ct.modo_jogo_antes()
     try:
         os.remove(ct.MODO_JOGO)
     except OSError:
         pass
-    notificar("Modo jogo desligado", "Processador, ventoinhas e placa de vídeo voltaram ao que estavam.",
-              "applications-games")
-    return False
+    if a.get("cpu"):
+        script(ct.itens_modo_cpu(a["cpu"]))
+    if a.get("vent_cfg"):
+        gravar_ventoinhas(a["vent_cfg"])
+    elif isinstance(a.get("ventoinhas"), str):       # ligado por uma versão anterior à 1.59
+        perfil_ventoinhas(a["ventoinhas"])
+    gpu_watts({k: v for k, v in (a.get("gpu") or {}).items() if v})
+    if "dnd" in a:
+        _dnd(a["dnd"])
+    if not quieto:
+        notificar("Modo jogo desligado", "Tudo que ele mudou voltou ao que estava.", "applications-games")
+    for bus, cod, valor in a.get("brilho") or []:
+        fe.ddc_definir(bus, cod, valor)
+
+
+def modo_jogo_refazer():
+    """A escolha mudou com o modo jogo ligado: devolve tudo e liga de novo só com o que ficou."""
+    if ct.modo_jogo_ativo():
+        _desligar_jogo(quieto=True)
+        if any(ct.modo_jogo_config()[k] for k, *_ in ct.MODO_PARTES):
+            modo_jogo(True, quieto=True)
 
 
 def icone_png(temp, nivel):
