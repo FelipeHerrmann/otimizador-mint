@@ -37,7 +37,7 @@ OC_MEM_MAX = 1000
 
 def _ler(caminho, padrao=""):
     try:
-        with open(caminho) as f:
+        with open(caminho, errors="replace") as f:
             return f.read().strip()
     except OSError:
         return padrao
@@ -318,9 +318,21 @@ def processos(amostra=1.0, quantos=30):
             g["exe"] = os.readlink(f"/proc/{g['pids'][0]}/exe")
         except OSError:
             g["exe"] = ""
-        g["explicacao"] = explicar(nome, g["exe"])
+        g["jogo"] = ""
+        if do_jogo(0, g["exe"]) and nome != "wineserver":
+            # o Wine dá ao processo o nome da linha principal do jogo ("GameThread"): mostra o do jogo
+            arg0 = _ler(f"/proc/{g['pids'][0]}/cmdline").split("\0")[0]
+            if not _AJUDANTES.search(arg0):
+                m = re.search(r"/steamapps/common/([^/]+)/", g["exe"])
+                g["jogo"] = m.group(1) if m and not _NAO_E_JOGO.match(m.group(1)) else nome_do_jogo(g["pids"][0], arg0)
+        g["explicacao"] = "É o jogo: normal ser o que mais usa." if g["jogo"] else explicar(nome, g["exe"])
         r.append(g)
     return r
+
+
+def jogo_aberto():
+    """Nome do jogo aberto, ou ''."""
+    return jogo_processo()[0]
 
 
 _JOGO = ("", 0, "")          # (nome, pid, executável) do último jogo visto
@@ -344,28 +356,58 @@ def jogo_processo():
     return nome, pid
 
 
+# programas do próprio Wine/Proton que ficam abertos junto com o jogo (o xalia é o controle de janelas pelo gamepad)
+_AJUDANTES = re.compile(r"(wineserver|services|explorer|winedevice|plugplay|rpcss|svchost|steam|conhost|tabtip|start"
+                        r"|winemenubuilder|steamwebhelper|xalia|wineboot|winedbg|iexplore|rundll32|regsvr32|msiexec|dxsetup"
+                        r"|\w*crash\w*|\w*redist\w*)\.exe$", re.I)
+_NAO_E_JOGO = re.compile(r"(Proton|Steamworks|SteamLinuxRuntime|Steam Linux Runtime)", re.I)
+
+
+def do_jogo(pid, exe=None):
+    """Este processo faz parte de um jogo (o próprio, ou o Wine/Proton que o roda)?"""
+    if exe is None:
+        try:
+            exe = os.readlink(f"/proc/{pid}/exe")
+        except OSError:
+            return False
+    return "/steamapps/common/" in exe or re.match(r"wine(server|64)?(-preloader)?$", os.path.basename(exe)) is not None
+
+
+def nome_do_jogo(pid, arg0=""):
+    """O nome da pasta do jogo na Steam, que o Proton recebe; sem ele, o do executável."""
+    amb = _ler(f"/proc/{pid}/environ")
+    m = re.search(r"(?:^|\0)STEAM_COMPAT_INSTALL_PATH=[^\0]*?/([^/\0]+)/?(?:\0|$)", amb) \
+        or re.search(r"steamapps[\\/]common[\\/]([^\\/]+)[\\/]", arg0)
+    if m and not _NAO_E_JOGO.match(m.group(1)):
+        return m.group(1)
+    return re.split(r"[\\/]", arg0)[-1]
+
+
 def _procurar_jogo():
     """Conta só o que é jogo de verdade: um executável dentro de steamapps/common (jogos nativos da Steam) ou um .exe
     rodando pelo Wine/Proton (o processo é o wine-preloader). Texto de comando com ".exe" no meio (um editor, um
-    terminal) não conta."""
-    sistema_wine = re.compile(r"(wineserver|services|explorer|winedevice|plugplay|rpcss|svchost|steam|conhost"
-                              r"|tabtip|start|winemenubuilder|steamwebhelper|crashhandler)\.exe$", re.I)
+    terminal) não conta. Entre vários (lançador, anticheat, jogo), vale o que ocupa mais memória."""
+    achados = []
     for d in glob.glob("/proc/[0-9]*"):
         try:
             exe = os.readlink(d + "/exe")
+            if not do_jogo(0, exe):
+                continue
             argv = open(d + "/cmdline", "rb").read().split(b"\0")
-        except OSError:
+            mem = int(open(d + "/statm").read().split()[1])
+        except (OSError, ValueError, IndexError):
             continue
-        arg0 = argv[0].decode(errors="replace") if argv and argv[0] else ""
+        pid, arg0 = int(d[6:]), argv[0].decode(errors="replace") if argv and argv[0] else ""
         m = re.search(r"/steamapps/common/([^/]+)/", exe)
-        if m and not re.match(r"(Proton|Steamworks|SteamLinuxRuntime|Steam Linux Runtime)", m.group(1)):
-            return m.group(1), int(d[6:])
-        if re.search(r"wine(64)?(-preloader)?$", os.path.basename(exe)) and arg0.lower().endswith(".exe") \
-                and not sistema_wine.search(arg0):
-            # pelo Proton, a pasta do jogo na Steam dá um nome melhor que o do executável
-            pasta = re.search(r"steamapps[\\/]common[\\/]([^\\/]+)[\\/]", arg0)
-            return (pasta.group(1) if pasta else re.split(r"[\\/]", arg0)[-1]), int(d[6:])
-    return "", 0
+        if m and not _NAO_E_JOGO.match(m.group(1)):
+            achados.append((mem, pid, m.group(1)))
+        elif re.search(r"wine(64)?(-preloader)?$", os.path.basename(exe)) and arg0.lower().endswith(".exe") \
+                and not _AJUDANTES.search(arg0):
+            achados.append((mem, pid, nome_do_jogo(pid, arg0)))
+    if not achados:
+        return "", 0
+    _mem, pid, nome = max(achados)
+    return nome, pid
 
 
 def ler_regras(caminho=REGRAS_CONF):
@@ -391,6 +433,11 @@ def _prioridade(pid, nice, io_idle):
                    stderr=subprocess.DEVNULL)
 
 
+# o nome que a pessoa conhece -> o nome do processo, quando são diferentes
+APELIDOS = {"harpy": "navegador-leve", "google chrome": "chrome", "vs code": "code", "vscode": "code",
+            "obs studio": "obs", "discord": "discord", "microsoft edge": "msedge"}
+
+
 def servico_regras():
     """(root) A cada 5 s: com um jogo aberto, os programas das regras ficam com prioridade baixa; sem jogo, voltam."""
     mexidos = {}       # pid -> nice de antes
@@ -410,10 +457,11 @@ def servico_regras():
         alvos = {}
         if jogo:
             nomes = {r["programa"].lower() for r in regras}
+            nomes |= {APELIDOS[n] for n in nomes if n in APELIDOS}
             for d in glob.glob("/proc/[0-9]*"):
                 nome = _ler(d + "/comm").lower()
-                if nome and any(nome == n or nome.startswith(n) for n in nomes):
-                    alvos[int(os.path.basename(d))] = nome
+                if nome and any(nome == n or nome.startswith(n) for n in nomes) and not do_jogo(int(d[6:])):
+                    alvos[int(d[6:])] = nome
         for pid in list(mexidos):
             if pid not in alvos:
                 if os.path.isdir(f"/proc/{pid}"):

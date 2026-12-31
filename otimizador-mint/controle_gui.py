@@ -368,7 +368,8 @@ class ControleMixin:
         eu = os.environ.get("USER", "")
         nomes = []
         for p in lista[:14]:
-            nomes.append(p["nome"])
+            if not p["jogo"]:
+                nomes.append(p["nome"])
             caixa = Gtk.Box(spacing=6)
             val = g.rotulo(f"{_v(p['cpu'])} %  ·  {_mb(p['mem'])}", "linha-titulo")
             val.set_width_chars(16)
@@ -394,7 +395,12 @@ class ControleMixin:
             if p["usuario"] and p["usuario"] != eu:
                 sub += f" · do usuário {p['usuario']}"
             tags = ("prioridade baixa",) if baixa else ()
-            self.pr_lista.add(g.linha_lista("application-x-executable-symbolic", p["nome"], sub, caixa, tags=tags)[0])
+            if p["jogo"]:
+                bp.set_sensitive(baixa)
+                bp.set_tooltip_text("É o jogo: baixar a prioridade dele deixaria o jogo mais lento")
+            self.pr_lista.add(g.linha_lista("applications-games-symbolic" if p["jogo"] else
+                                            "application-x-executable-symbolic", p["jogo"] or p["nome"], sub, caixa,
+                                            tags=tags)[0])
         self.pr_lista.show_all()
         modelo = self.pr_entrada.get_model()
         if modelo is not None and len(modelo) == 0:

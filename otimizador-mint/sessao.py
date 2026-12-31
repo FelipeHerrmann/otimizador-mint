@@ -14,6 +14,8 @@ import re
 import sys
 import time
 
+import controle
+
 CASA = os.path.expanduser("~")
 PASTA = os.path.join(CASA, ".local", "share", "otimizador-mint", "sessoes")
 MANGOHUD_LOGS = os.path.join(CASA, "MangoHud")
@@ -27,6 +29,7 @@ NOMES_PROG = {"navegador-leve": "Harpy", "chrome": "Google Chrome", "firefox": "
               "steamwebhelper": "Steam (janela)", "steam": "Steam", "spotify": "Spotify", "obs": "OBS Studio",
               "python3": "Programas em Python", "Xorg": "Tela do sistema (Xorg)",
               "code": "VS Code", "claude": "Claude", "claude-desktop": "Claude"}
+DO_JOGO = {"GameThread"}           # as sessões gravadas até a 1.55 contavam o próprio jogo como programa de fundo
 NAVEGADORES = {"Harpy", "Google Chrome", "Firefox", "Brave"}
 
 
@@ -78,7 +81,7 @@ class Programas:
             if not rss or pid in (pid_jogo, os.getpid()) or nome.lower().endswith(".exe") \
                     or nome.startswith(("wine", "pressure-vessel", "pv-", "reaper", "srt-bwrap")):
                 continue
-            if nome not in NOMES_PROG and "/steamapps/common/" in _exe(pid):
+            if controle.do_jogo(pid, _exe(pid)):          # pelo processo, não pelo nome: o Wine põe "GameThread" e afins
                 continue
             g = grupos.setdefault(NOMES_PROG.get(nome, nome), [0.0, 0])
             if dt < 600 and pid in self.antes:
@@ -396,6 +399,8 @@ def analisar(arq, anterior=True):
     prog = {}
     for lista in s["programas"]:
         for nome, cpu, mem in lista:
+            if nome in DO_JOGO:
+                continue
             p = prog.setdefault(nome, [0.0, 0])
             p[0] += cpu / len(s["programas"])
             p[1] = max(p[1], mem)

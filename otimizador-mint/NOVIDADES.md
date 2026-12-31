@@ -1,5 +1,11 @@
 # Novidades do Control Center FH
 
+## 1.56
+- **Relatório do XRay:** o próprio jogo aparecia como programa de fundo ("GameThread disputou o processador com o jogo"). Agora tudo que é do jogo, do Wine e do Proton fica fora dessa conta, e o nome do jogo sai certo (o Cyberpunk aparecia como "xalia.exe").
+- **Processos:** o jogo aparece com o nome dele, com o aviso de que é normal ser o que mais usa.
+- **Regras durante os jogos:** valem também com o nome que você conhece (Harpy, Google Chrome, VS Code) e nunca baixam a prioridade do próprio jogo.
+- Corrigido: na 1.55, o ícone na bandeja, o histórico de temperaturas e as regras instaladas nela não percebiam mais o jogo aberto e podiam parar.
+
 ## 1.55
 - **Muito mais leve durante o jogo.** O XRay gasta menos ao vivo e quase nada quando está minimizado, coberto por outra janela ou no relatório. A leitura dos sensores roda com prioridade baixa, então o jogo sempre passa na frente. Minimizado, ele continua gravando a sessão.
 - **Control Center parado não gasta mais nada:** um ícone de "carregando" escondido se redesenhava 60 vezes por segundo o tempo todo. As páginas ao vivo param com a janela minimizada e vão mais devagar quando você está em outro programa.
