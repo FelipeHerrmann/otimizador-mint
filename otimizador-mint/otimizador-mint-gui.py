@@ -5180,7 +5180,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
         conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=22, margin_top=14)
         conteudo.pack_start(rotulo(
             "Escolha um perfil ou monte a curva de cada ventoinha: quanto ela gira em cada temperatura. Quem aplica é "
-            "um serviço do sistema; se ele parar, as ventoinhas voltam sozinhas para o automático. Em qualquer modo, "
+            "um serviço do sistema; se ele parar, as ventoinhas voltam sozinhas para a configuração do BIOS. Em qualquer modo, "
             "com o processador a 90 °C ou a placa de vídeo perto do limite, elas vão a 100 %.", "intro", wrap=True,
             chars=80), False, False, 0)
         conteudo.pack_start(rotulo("Ventoinhas", "secao"), False, False, 0)
@@ -5191,12 +5191,13 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
         self.vt_perfis = {}
         grupo = classe(Gtk.Box(), "linked")
         for chave in ("auto", "silencioso", "equilibrado", "desempenho", "maximo", "personalizado"):
-            b = Gtk.ToggleButton(label="Automático" if chave == "auto" else ventoinhas_mod().NOME_PERFIL[chave])
+            b = Gtk.ToggleButton(label=ventoinhas_mod().nome_auto() if chave == "auto" else ventoinhas_mod().NOME_PERFIL[chave])
             b.connect("toggled", self._vt_perfil, chave)
             grupo.pack_start(b, False, False, 0)
             self.vt_perfis[chave] = b
         self.vt_perfis["personalizado"].set_tooltip_text("Ajuste cada ventoinha abaixo")
-        self.vt_perfis["auto"].set_tooltip_text("O BIOS e o driver da placa de vídeo decidem, como sem o app")
+        self.vt_perfis["auto"].set_tooltip_text("A configuração do seu BIOS, rodando no próprio chip da placa: o app não toca nas ventoinhas. A placa "
+                                                "de vídeo também fica no automático dela")
         linha.pack_start(grupo, False, False, 0)
         self.vt_status = rotulo("", "status", xalign=1, wrap=True, chars=36)
         linha.pack_end(self.vt_status, False, False, 0)
@@ -5394,13 +5395,26 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
         textos.pack_start(w["vivo"], False, False, 0)
         topo.pack_start(textos, True, True, 0)
         w["modo"] = Gtk.ComboBoxText()
-        for chave, nome in (("auto", "Automático"), ("fixo", "Velocidade fixa"), ("curva", "Curva")):
+        da_placa = v["tipo"] == "pwm" and v.get("chip") != "amdgpu"
+        for chave, nome in (("auto", "Placa-mãe" if da_placa else "Automático"), ("fixo", "Velocidade fixa"),
+                            ("curva", "Curva")):
             w["modo"].append(chave, nome)
         w["modo"].set_active_id(r["modo"])
         w["modo"].set_valign(Gtk.Align.CENTER)
         w["modo"].connect("changed", lambda *_: self._vt_mudou(w))
         topo.pack_end(w["modo"], False, False, 0)
         caixa.pack_start(topo, False, False, 0)
+        # a curva do BIOS, para saber o que a placa faz antes de mexer
+        bios = vt.curva_placa(v)
+        w["placa"] = rotulo("", "status", wrap=True, chars=90)
+        if bios:
+            pts = bios["curva"]
+            w["placa"].set_text(
+                f"Curva do BIOS, pelo {dict(fontes).get(bios['fonte'], 'sensor da placa').split(' (')[0].lower()}: "
+                f"{pts[0][1]:.0f} % até {pts[0][0]:.0f} °C"
+                + "".join(f" · {p:.0f} % a {t:.0f} °C" for t, p in pts[1:])
+                + ("" if bios.get("exata") else " (aproximada)") + ". Escolha “Curva” para mexer a partir dela.")
+        caixa.pack_start(w["placa"], False, False, 0)
         # fixo
         w["caixa_fixo"] = Gtk.Box(spacing=10)
         w["caixa_fixo"].pack_start(rotulo("Velocidade", "linha-sub"), False, False, 0)
@@ -5430,6 +5444,12 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
         w["caixa_curva"].pack_start(w["editor"], False, False, 0)
         base = Gtk.Box(spacing=6)
         base.pack_start(rotulo("Começar de:", "status"), False, False, 0)
+        if bios:
+            b = Gtk.Button(label="Placa-mãe")
+            b.set_tooltip_text("Volta à cópia da curva do BIOS")
+            b.connect("clicked", lambda *_: (w["editor"].definir(bios["curva"]), w["fonte"].set_active_id(bios["fonte"]),
+                                             self._vt_mudou(w)))
+            base.pack_start(b, False, False, 0)
         for p in ("silencioso", "equilibrado", "desempenho"):
             b = Gtk.Button(label=vt.NOME_PERFIL[p])
             b.connect("clicked", lambda _b, p=p: (w["editor"].definir(vt.PERFIS[p][1 if nv else 0]),
@@ -5444,6 +5464,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
 
     def _vt_mostrar_modo(self, w):
         modo = w["modo"].get_active_id()
+        w["placa"].set_visible(modo == "auto" and bool(w["placa"].get_text()))
         w["caixa_fixo"].set_visible(modo == "fixo")
         w["caixa_curva"].set_visible(modo == "curva")
 
@@ -5563,7 +5584,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
                     partes.append(f"{v['pct']} %")
             if t is not None:
                 curto = "processador" if f == "cpu" else "placa de vídeo" if f.startswith("gpu-") else \
-                    "placa-mãe" if f == "placa" else "o mais quente"
+                    "placa-mãe" if f == "placa" or f.startswith("sensor:") else "o mais quente"
                 partes.append(f"{curto} {t:.0f} °C")
             info = (estado or {}).get("ventoinhas", {}).get(i, {})
             if info.get("aviso"):

@@ -900,7 +900,7 @@ class Painel(Gtk.Window):
         topo = Gtk.Box(spacing=10)
         topo.pack_start(self._rot("VENTOINHAS", "titulo"), False, False, 0)
         self.f_perfis = {}
-        for chave, nome in (("auto", "Automático"), ("silencioso", "Silencioso"), ("equilibrado", "Equilibrado"),
+        for chave, nome in (("auto", vt.nome_auto()), ("silencioso", "Silencioso"), ("equilibrado", "Equilibrado"),
                             ("desempenho", "Desempenho"), ("maximo", "Máximo")):
             b = Gtk.ToggleButton(label=nome)
             b.connect("toggled", lambda b, k=chave: b.get_active() and not self.mexendo and self._perfil(k))
@@ -1153,13 +1153,16 @@ class Painel(Gtk.Window):
         pts = r.get("curva") or vt.PERFIS["equilibrado"][1 if v["tipo"] == "nvidia" else 0]
         self.curva.definir(pts, v.get("min", 0))
         if r["modo"] != "curva":
-            self.f_msg.set_text("Esta ventoinha está no automático: mexa na curva para ela passar a seguir a curva.")
+            self.f_msg.set_text("Esta é a curva do BIOS: a placa-mãe está no comando. Mexa num ponto para o app assumir a "
+                                "partir dela." if vt.curva_placa(v) else
+                                "Esta ventoinha está no automático: mexa na curva para ela passar a seguir a curva.")
 
     def _perfil(self, chave):
         self.cfg = {"perfil": chave, "ventoinhas": {}}
         if self.fan_sel:
             self._escolher(self.fan_sel)
-        self._salvar(f"Perfil {chave} aplicado.")
+        self._salvar(f"Modo {vt.nome_auto()}: a placa voltou ao comando." if chave == "auto" else
+                     f"Perfil {vt.NOME_PERFIL[chave]} aplicado.")
 
     def _curva_mudou(self, pontos):
         if not self.fan_sel or not self.ativo:
@@ -1201,8 +1204,7 @@ class Painel(Gtk.Window):
 
     def _salvo(self, erro, ok_txt):
         self.salvando = None
-        self.f_msg.set_text(f"Não deu: {erro}" if erro else f"{ok_txt} O serviço das ventoinhas segue a curva nova em "
-                            "até 2 segundos.")
+        self.f_msg.set_text(f"Não deu: {erro}" if erro else f"{ok_txt} Vale em até 2 segundos.")
         return False
 
     def _sudo(self):

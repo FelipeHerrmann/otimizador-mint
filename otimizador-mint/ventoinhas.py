@@ -29,6 +29,7 @@ import saude_componentes as sc     # noqa: E402
 
 CONFIG = "/etc/otimizador-mint/ventoinhas.json"
 ESTADO = "/run/otimizador-mint-ventoinhas.json"      # o que o serviço está fazendo agora (a janela lê)
+PLACA = "/etc/otimizador-mint/ventoinhas-placa.json"  # as curvas do BIOS, copiadas do chip antes de o app mexer
 ORIGINAL = "/run/otimizador-mint-ventoinhas-orig.json"
 MIN_PWM = 20
 CPU_EMERGENCIA = 90
@@ -188,6 +189,12 @@ def ventoinhas():
                       "nome": nome, "rpm": rpm, "pct": round((_int(p) or 0) * 100 / 255),
                       "modo_chip": _int(p + "_enable"), "min": 0 if amd else MIN_PWM,
                       "fonte_padrao": f"gpu-amd:{_id_hwmon(h)}" if amd else "cpu"})
+            if not amd and r[-1]["modo_chip"] == 2:
+                # com o BIOS no comando, o pwm do chip fica parado no valor inicial: a velocidade sai da curva dele
+                c = curva_placa(r[-1])
+                t = temperatura(c["fonte"])[0] if c else None
+                if t is not None:
+                    r[-1]["pct"] = round(na_curva(c["curva"], t))
     nv = nvml()
     for g in nv.placas():
         for f in range(g["fans"]):
@@ -198,9 +205,96 @@ def ventoinhas():
     return r
 
 
+# ================================================================ a curva do BIOS
+def nome_auto():
+    """Como chamar o modo em que o app não manda: com ventoinhas de placa-mãe, é a configuração do BIOS."""
+    tem = any(_ler(os.path.dirname(p) + "/name") != "amdgpu" for p in glob.glob("/sys/class/hwmon/hwmon*/pwm[0-9]_enable"))
+    return "Placa-mãe" if tem else "Automático"
+
+
+def _registros_placa(v):
+    """[temperatura inicial, temperatura de 100 %, pwm inicial, pwm por grau] do chip ITE, ou None."""
+    p = f"{v['hwmon']}/pwm{v['n']}_auto_"
+    t0, t1, ini, passo = (_int(p + x) for x in ("point2_temp", "point3_temp", "start", "slope"))
+    if None in (t0, t1, ini, passo) or not 0 <= t0 < t1 <= 127000 or passo <= 0:
+        return None
+    return [t0 // 1000, t1 // 1000, ini, passo]
+
+
+def _fonte_placa(v):
+    """O sensor que o BIOS escolheu para a ventoinha, na nossa língua."""
+    n = _int(f"{v['hwmon']}/pwm{v['n']}_auto_channels_temp")
+    t = _int(f"{v['hwmon']}/temp{n}_input") if n else None
+    if t is None:
+        return None
+    cpu = sc.temp_cpu()[0]
+    # tipo 5 é a temperatura que o próprio processador manda para a placa
+    if _int(f"{v['hwmon']}/temp{n}_type") == 5 and cpu is not None and abs(cpu - t / 1000) < 12:
+        return "cpu"
+    return f"sensor:{_id_hwmon(v['hwmon'])}:{n}"
+
+
+def _placa_salva():
+    try:
+        m = os.stat(PLACA).st_mtime
+        if _placa_salva.m != m:
+            with open(PLACA) as f:
+                _placa_salva.d, _placa_salva.m = json.load(f), m
+    except (OSError, ValueError):
+        _placa_salva.d, _placa_salva.m = {}, None
+    return _placa_salva.d
+
+
+_placa_salva.d, _placa_salva.m = {}, None
+
+
+def curva_placa(v):
+    """{fonte, curva, base, exata} com a curva que o BIOS deu a esta ventoinha, ou None se o chip não conta.
+
+    O chip guarda um trecho principal, que o driver mostra, e pontos extras, que ele não mostra. Do trecho principal sai
+    uma curva muito próxima; a exata, com os pontos extras, vale enquanto o BIOS não mudar (`base` igual à do chip)."""
+    if v["tipo"] != "pwm" or v.get("chip") == "amdgpu":
+        return None
+    salva = _placa_salva().get(v["id"])
+    if _int(f"{v['hwmon']}/pwm{v['n']}_enable") != 2:
+        return salva                  # o app está no comando: os registros do chip não são mais os do BIOS
+    base = _registros_placa(v)
+    if not base:
+        return None
+    if salva and salva.get("base") == base:
+        return salva
+    fonte = _fonte_placa(v)
+    if not fonte:
+        return None
+    t0, t1, ini, passo = base
+    cheio = min(t1, t0 + (255 - ini) / passo)
+    curva = [[t0, round(ini * 100 / 255)]]
+    if t1 - t0 > 2 and ini + (t1 - 1 - t0) * passo < 255:
+        curva.append([t1 - 1, round((ini + (t1 - 1 - t0) * passo) * 100 / 255)])
+    curva.append([round(cheio), 100])
+    return {"fonte": fonte, "curva": curva, "base": base, "exata": False}
+
+
+def guardar_placa(lista):
+    """(root) Copia as curvas do BIOS antes de o app assumir as ventoinhas."""
+    salvas = dict(_placa_salva())
+    for v in lista:
+        if v["tipo"] == "pwm" and _int(f"{v['hwmon']}/pwm{v['n']}_enable") == 2:
+            c = curva_placa(v)
+            if c:
+                salvas[v["id"]] = c
+    if salvas != _placa_salva():
+        try:
+            _salvar_json(PLACA, salvas)
+        except OSError:
+            pass
+
+
 def fontes():
     """Temperaturas que podem comandar uma curva: [(id, nome)]."""
     r = [("cpu", "Processador")]
+    sensores = {c["fonte"] for c in (curva_placa(v) for v in ventoinhas()) if c and c["fonte"].startswith("sensor:")}
+    r += [(s, f"Sensor {s.rsplit(':', 1)[1]} da placa-mãe (o que o BIOS usa)") for s in sorted(sensores)]
     for g in nvml().placas():
         r.append((f"gpu-nvidia:{g['indice']}", g["nome"]))
     for h in glob.glob("/sys/class/hwmon/hwmon*"):
@@ -228,6 +322,11 @@ def temperatura(fonte):
         junc = next((v for l, v, _c in ts if l == "junction"), None)
         edge = next((v for l, v, _c in ts if l == "edge"), None)
         return (junc or edge), (105 if junc else 95)
+    if fonte.startswith("sensor:"):
+        ident, n = fonte[7:].rsplit(":", 1)
+        h = _hwmon_por_id(ident)
+        t = _int(f"{h}/temp{n}_input") if h else None
+        return (t / 1000 if t is not None and -20000 < t < 127000 else None), 85
     if fonte == "placa":
         temps, _f, _v = sc._sensores_placa()
         return (max(v for _l, v in temps) if temps else None), 85
@@ -253,7 +352,7 @@ def na_curva(curva, t):
 
 
 def config_padrao():
-    return {"perfil": "equilibrado", "ventoinhas": {}}
+    return {"perfil": "auto", "ventoinhas": {}}          # sem escolha nenhuma, quem manda é a placa
 
 
 def ler_config(caminho=CONFIG):
@@ -275,6 +374,11 @@ def regra(cfg, v):
             r = {"modo": "curva", "fonte": v["fonte_padrao"], "curva": pts}
         else:
             r = {"modo": "auto"}
+    if r["modo"] == "auto":
+        # a cópia da curva do BIOS: quem mexer nela parte exatamente do que a placa já faz
+        c = curva_placa(v)
+        if c:
+            r.update(fonte=c["fonte"], curva=[list(p) for p in c["curva"]])
     r.setdefault("fonte", v["fonte_padrao"])
     return r
 
@@ -341,6 +445,7 @@ def servico():
     except (OSError, ValueError):
         orig = {}
     lista = ventoinhas()
+    guardar_placa(lista)
     alvo, sem_temp, controladas = {}, {}, set()
 
     def devolver(*_):
@@ -366,6 +471,7 @@ def servico():
                 mtime, cfg = m, ler_config()
             if time.time() - ultima_busca > 60:          # ventoinha que apareceu (driver carregado depois)
                 lista, ultima_busca = ventoinhas(), time.time()
+                guardar_placa(lista)
             estado = {"quando": time.time(), "perfil": cfg.get("perfil", "auto"), "ventoinhas": {}}
             for v in lista:
                 r = regra(cfg, v)

@@ -1,5 +1,11 @@
 # Novidades do Control Center FH
 
+## 1.58
+- **Ventoinhas, modo Placa-mãe** (era o "Automático"): a configuração do seu BIOS, rodando no próprio chip da placa. É para onde voltar quando quiser desfazer qualquer mudança.
+- **A curva do BIOS agora aparece no app**, com a temperatura que ela segue, na página Ventoinhas e RGB e no XRay. Ao mexer nela, você parte exatamente do que a placa já fazia, e o botão **Placa-mãe** no editor traz a cópia de volta.
+- As curvas também podem seguir o sensor da placa-mãe que o BIOS usa.
+- Corrigido: com o BIOS no comando, o app mostrava sempre a mesma velocidade em %. E ligar o controle sem nenhuma escolha salva não muda mais nada nas ventoinhas.
+
 ## 1.57
 - **Prioridade máxima para o jogo** (página Jogos): assim que um jogo abre, ele passa na frente dos outros programas, e tudo volta quando fecha. Só faz diferença com o processador cheio. Num teste com um núcleo disputado por três programas, a parte do jogo foi de 25 % para 82 %.
 - O serviço que cuida disso é o mesmo das regras durante os jogos, que ficou mais leve.

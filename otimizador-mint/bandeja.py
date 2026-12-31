@@ -176,7 +176,12 @@ class Bandeja:
         self._submenu("Processador", "cpu", [("automatico", "Automático"), ("desempenho", "Desempenho máximo"),
                                              ("equilibrado", "Equilibrado"), ("economia", "Economia"),
                                              ("padrao", "Padrão do sistema")], self._cpu)
-        self._submenu("Ventoinhas", "vent", [("auto", "Automático (BIOS e placa)"), ("silencioso", "Silencioso"),
+        try:
+            import ventoinhas as v
+            nome_vent = v.nome_auto()
+        except Exception:      # noqa: BLE001
+            nome_vent = "Automático"
+        self._submenu("Ventoinhas", "vent", [("auto", nome_vent), ("silencioso", "Silencioso"),
                                              ("equilibrado", "Equilibrado"), ("desempenho", "Desempenho"),
                                              ("maximo", "Máximo")], self._vent)
         self._submenu("RGB", "rgb", [("salvo", "A sua escolha salva"), ("FF0000", "Vermelho"), ("0050FF", "Azul"),

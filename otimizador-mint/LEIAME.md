@@ -142,6 +142,10 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
   threads do jogo e do Wine/Proton e, como o nice só vale dentro do mesmo grupo do systemd, também o `cpu.weight` do grupo
   dele (1000; 300 no topo). Não vai a -20 de propósito: com o processador cheio, o mouse e a tela ficariam sem vez. Os pesos
   de antes ficam em `/run/otimizador-mint-prioridade.json` e voltam quando o jogo fecha, mesmo se o serviço cair.
+- **Modo Placa-mãe das ventoinhas** (perfil `auto`): devolve o canal ao chip (`pwmN_enable` = 2), e o driver it87 repõe a
+  configuração exata do BIOS, com os pontos extras. A cópia para mostrar e editar vem dos registros `pwmN_auto_*` e fica em
+  `/etc/otimizador-mint/ventoinhas-placa.json`, gravada pelo serviço antes de assumir as ventoinhas. O driver só mostra o
+  trecho principal da curva; por isso, em outros PCs a cópia é aproximada (o modo em si é sempre exato).
 - **Atalhos rápidos do Início** (`inicio_gui.py`): até 12, de qualquer página ou ação, na ordem que a pessoa quiser
   (`atalhos` no `~/.config/otimizador-mint.json`). "Os que eu mais uso" preenche pelo contador `uso`.
 - **Serviços do app em segundo plano** (Configurações): ventoinhas, histórico de temperaturas, bandeja, guardião, regras, Wi-Fi e
