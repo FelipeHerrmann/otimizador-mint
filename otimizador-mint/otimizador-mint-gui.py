@@ -2188,6 +2188,8 @@ def sinal_texto(dbm):
 def nome_item(iid):
     """Nome legível de um item, inclusive os que levam parâmetro (cpumodo=..., eth=...)."""
     base, _, arg = iid.partition("=")
+    if base == "profunda":
+        return "Limpeza profunda"
     if base == "cpumodo":
         return f"Processador: modo {arg}"
     if base == "cpufixo":
@@ -3029,6 +3031,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
         b.connect("clicked", lambda *_: self.iniciar([i for i, ck in self.limpa_checks.items() if ck.get_active()]))
         rodape.pack_end(b, False, False, 0)
         raiz.pack_start(rodape, False, False, 6)
+        self._secao_limpeza_profunda(raiz)
         self._secao_limpeza_auto(raiz)
         return pagina_rolavel(raiz)
 
@@ -6779,6 +6782,115 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
             b.connect("clicked", lambda _b, c=cmd: lancar([c]))
             grade.add(b)
         conteudo.pack_start(grade, False, False, 0)
+
+    # ---------------------------------------------------------------- limpeza profunda
+    # o que o script faz além das pastas do limpeza_profunda.py (sem tamanho fácil de medir antes)
+    PROFUNDA_EXTRAS = [
+        ("apt", "Pacotes do APT", "Downloads de pacotes, programas órfãos e configurações que sobraram."),
+        ("journal", "Logs do sistema (journal)", "Fica só o dos últimos 3 dias."),
+        ("kernels", "Kernels antigos", "Fica o atual e o anterior, como reserva."),
+        ("flatpak", "Runtimes Flatpak sem uso", "Os que nenhum app usa mais."),
+        ("temp", "Temporários do sistema", "Arquivos de /var/tmp com mais de 7 dias."),
+        ("compactar", "Compactar os bancos dos navegadores", "Histórico e favoritos ficam menores e mais rápidos."),
+    ]
+
+    def _secao_limpeza_profunda(self, conteudo):
+        conteudo.pack_start(rotulo("Limpeza profunda", "secao"), False, False, 0)
+        card = classe(Gtk.Box(spacing=14), "cartao")
+        card.pack_start(classe(Gtk.Image.new_from_icon_name("edit-clear-all-symbolic", Gtk.IconSize.DIALOG),
+                               "icone-redondo"), False, False, 0)
+        tx = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        tx.pack_start(rotulo("Todo o lixo, de qualquer idade", "linha-titulo"), False, False, 0)
+        tx.pack_start(rotulo(
+            "Cache de todos os programas e navegadores, miniaturas, caches de programação, restos da Steam, "
+            "relatórios de travamento, logs antigos, lixeiras, pacotes e kernels velhos. Ficam os shaders dos "
+            "jogos (senão eles voltam a travar), fontes, senhas, histórico, cookies e os seus arquivos. Programa "
+            "aberto é pulado.", "linha-sub", wrap=True, chars=70), False, False, 0)
+        card.pack_start(tx, True, True, 0)
+        self.prof_b = classe(Gtk.Button(label="Ver o que sai"), "suggested-action")
+        self.prof_b.set_valign(Gtk.Align.CENTER)
+        self.prof_b.connect("clicked", self._profunda_medir)
+        card.pack_end(self.prof_b, False, False, 0)
+        conteudo.pack_start(card, False, False, 0)
+
+    def _profunda_medir(self, *_):
+        self.prof_b.set_sensitive(False)
+        self.prof_b.set_label("Medindo…")
+
+        def medir():
+            import limpeza_profunda as lp
+            cats = lp.medir(False)
+            r = subprocess.run(["sudo", "-n", sys.executable, "-I", lp.__file__, "--medir", "--sistema"],
+                               capture_output=True, text=True, timeout=120)
+            try:
+                cats += json.loads(r.stdout)
+            except ValueError:
+                cats += lp.medir(True)       # sem senha guardada: mede o que dá para ver sem administrador
+            apt = sum(os.path.getsize(f) for f in glob.glob("/var/cache/apt/archives/*.deb"))
+            jor = re.search(r"take up ([\d.]+)([KMGT])", sh("journalctl", "--disk-usage"))
+            extras = {"apt": apt}
+            if jor:
+                extras["journal"] = int(float(jor.group(1)) * {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30,
+                                                              "T": 1 << 40}[jor.group(2)])
+            GLib.idle_add(self._profunda_dialogo, cats, extras)
+        threading.Thread(target=medir, daemon=True).start()
+
+    def _profunda_dialogo(self, cats, extras):
+        import limpeza_profunda as lp
+        self.prof_b.set_sensitive(True)
+        self.prof_b.set_label("Ver o que sai")
+        d = Gtk.Dialog(title="Limpeza profunda", transient_for=self, modal=True)
+        d.set_default_size(620, 560)
+        area = d.get_content_area()
+        area.set_spacing(10)
+        area.set_border_width(16)
+        total_lbl = rotulo("", "linha-titulo-grande")
+        area.pack_start(total_lbl, False, False, 0)
+        area.pack_start(rotulo("Desmarque o que quiser manter. A lixeira e os relatórios de travamento não dá "
+                               "para recuperar depois.", "intro", wrap=True), False, False, 0)
+        lista = nova_lista()
+        checks = {}
+
+        def linha(chave, nome, expl, tam, pulados=()):
+            ck = Gtk.CheckButton(active=True)
+            sub = expl + (f" Em uso agora, fica para depois: {', '.join(pulados)}." if pulados else "")
+            row, _d = linha_lista(None, nome, sub, ck, (lp.fmt(tam),) if tam else ())
+            if tam == 0 and chave in lp.NOMES:
+                ck.set_active(False)
+                row.set_sensitive(False)
+            lista.add(row)
+            checks[chave] = (ck, tam or 0)
+            ck.connect("toggled", lambda *_: atualizar())
+
+        for c in sorted(cats, key=lambda c: -c["bytes"]):
+            if c["bytes"] or c["pulados"]:          # o que está vazio nem aparece
+                linha(c["chave"], c["nome"], c["explica"], c["bytes"], c["pulados"])
+        for chave, nome, expl in self.PROFUNDA_EXTRAS:
+            if chave == "journal" and extras.get("journal"):
+                # o vacuum só tira o que passa de 3 dias: o total de hoje não entra na conta
+                expl = f"Hoje ocupa {lp.fmt(extras['journal'])}. {expl}"
+                linha(chave, nome, expl, 0)
+            else:
+                linha(chave, nome, expl, extras.get(chave, 0))
+        rol = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        rol.add(lista)
+        area.pack_start(rol, True, True, 0)
+        d.add_button("Cancelar", Gtk.ResponseType.CANCEL)
+        b_ok = d.add_button("Limpar", Gtk.ResponseType.OK)
+        b_ok.get_style_context().add_class("destructive-action")
+
+        def atualizar():
+            soma = sum(t for ck, t in checks.values() if ck.get_active())
+            total_lbl.set_text(f"Libera cerca de {lp.fmt(soma)}" if soma else "Nada marcado com tamanho conhecido")
+            b_ok.set_label(f"Limpar {lp.fmt(soma)}" if soma else "Limpar")
+            b_ok.set_sensitive(any(ck.get_active() for ck, _t in checks.values()))
+        atualizar()
+        d.show_all()
+        resp = d.run()
+        escolha = [k for k, (ck, _t) in checks.items() if ck.get_active()]
+        d.destroy()
+        if resp == Gtk.ResponseType.OK and escolha:
+            self.iniciar(["profunda=" + ",".join(escolha)])
 
     def _secao_limpeza_auto(self, conteudo):
         conteudo.pack_start(rotulo("Limpeza automática", "secao"), False, False, 0)

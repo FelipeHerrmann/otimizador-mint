@@ -39,6 +39,7 @@ PERMITIDOS = {
     "bandeja.py": "Ícone na bandeja e modo jogo",
     "painel_jogo.py": "Monitor de jogo em tela cheia",
     "tema.py": "Cores e aparência",
+    "limpeza_profunda.py": "Limpeza profunda (todo o lixo, de qualquer idade)",
     "openrgb-usb.rules": "Permissões do OpenRGB só pelo USB (derivadas das regras oficiais, GPL-2.0)",
     "instalar.sh": "Instalador (coloca no menu)",
     "otimizador-mint.svg": "Ícone",

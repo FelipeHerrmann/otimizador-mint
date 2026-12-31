@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.52"
+VERSAO="1.53"
 APP="Control Center"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -469,6 +469,39 @@ PY
     done <<<"$res"
     if [ "$SIMULAR" -eq 1 ]; then log "  [simulação] compactaria $n bancos ($(fmt_bytes "${antes:-0}"))"; return 0; fi
     log "  $n bancos compactados: $(fmt_bytes "${antes:-0}") -> $(fmt_bytes "${depois:-0}") (navegador abre e busca mais rápido)"
+}
+
+# ---- limpeza profunda: todo o lixo, de qualquer idade (a lista de pastas fica no limpeza_profunda.py) ----
+PROFUNDA_USUARIO="apps navegadores electron miniaturas flatpakcache programacao steam logsusuario lixeira"
+PROFUNDA_SISTEMA="coredumps logsgirados"
+otim_profunda() {   # otim_profunda [cat,cat,...]   (sem lista: tudo)
+    local escolha=",${1:-tudo}," prog usu="" sis="" c linha total=0
+    quer() { [[ "$escolha" == *",tudo,"* || "$escolha" == *",$1,"* ]]; }
+    prog="$(dirname "$(readlink -f "$0")")/limpeza_profunda.py"
+    [ -f "$prog" ] || { falhou "não achei o limpeza_profunda.py ao lado do script"; return 1; }
+    titulo "Limpeza profunda: todo o lixo, de qualquer idade (shaders, fontes, senhas e histórico ficam)"
+    for c in $PROFUNDA_USUARIO; do quer "$c" && usu+="$c,"; done
+    for c in $PROFUNDA_SISTEMA; do quer "$c" && sis+="$c,"; done
+    if [ "$SIMULAR" -eq 1 ]; then
+        [ -n "$usu" ] && python3 -I "$prog" --previa "$usu" | tee -a "$LOG"
+        [ -n "$sis" ] && sudo -n python3 -I "$prog" --previa "$sis" --sistema 2>/dev/null | tee -a "$LOG"
+    else
+        while read -r linha; do
+            case "$linha" in @@LIMPO*) total=$(( total + ${linha#@@LIMPO } )) ;; *) log "$linha" ;; esac
+        done < <( [ -n "$usu" ] && python3 -I "$prog" --apagar "$usu"
+                  [ -n "$sis" ] && sudo -n python3 -I "$prog" --apagar "$sis" --sistema )
+        log "  Arquivos apagados: $(fmt_bytes "$total")"
+    fi
+    if quer journal; then
+        titulo "Logs do sistema (journal): fica só o dos últimos 3 dias"
+        root journalctl --vacuum-time=3d
+    fi
+    quer apt && limpa_apt
+    quer kernels && limpa_kernels
+    quer flatpak && limpa_flatpak
+    quer temp && limpa_temporarios
+    quer compactar && limpa_navegadores
+    return 0
 }
 
 limpa_lixeira() {
@@ -3633,6 +3666,7 @@ executar() {
             journal) limpa_journal ;;
             cache) limpa_cache_usuario ;;
             lixeira) limpa_lixeira ;;
+            profunda|profunda=*) c=${item#profunda}; otim_profunda "${c#=}" ;;
             flatpak) limpa_flatpak ;;
             temp) limpa_temporarios ;;
             kernels) limpa_kernels ;;

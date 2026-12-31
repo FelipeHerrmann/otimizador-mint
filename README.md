@@ -8,6 +8,7 @@ com segurança e botão de desfazer. (Antes se chamava Otimizador Mint.)
 ![Janela do Control Center](site/static/tela.png)
 
 - **Limpeza segura:** APT, Flatpak, logs, temporários e kernels antigos. Do cache, só sai o que está sem uso há 30 dias ou mais.
+- **Limpeza profunda:** todo o lixo, de qualquer idade (caches de todos os programas, relatórios de travamento, logs antigos, lixeiras, caches de programação e da Steam), com a lista do que sai e o tamanho antes de apagar. Shaders, senhas, histórico e programas abertos ficam.
 - **Desempenho:** zram ou zswap (memória comprimida), ajuste de memória virtual, earlyoom contra travamentos, preload e o agendador de disco certo para HD ou SSD.
 - **Perfis de RAM:** 2, 4, 8, 16 e 32 GB ou mais, detectados automaticamente.
 - **Boot e kernel:** boot sem serviços inúteis, manutenção fora do boot, initramfs enxuto, proteção contra

@@ -329,6 +329,19 @@ Tudo foi conferido para funcionar ligado ao mesmo tempo, sem um ajuste desfazer 
   ou "configurado, mas não está valendo". Depois de aplicar, o app lê o sistema de novo e confirma item a item.
 - **Sistema**: limpeza automática semanal (sem senha), diagnóstico do chaveiro (senha pedida ao abrir o navegador), o que mais atrasa o boot, atalhos, histórico das otimizações e o botão Desinstalar.
 
+## Limpeza profunda
+Na página Limpeza, **Ver o que sai** mede tudo que é lixo, de qualquer idade, e abre a lista com o tamanho de cada
+parte para desmarcar o que quiser manter: cache de todos os programas (~/.cache) e navegadores, cache de apps como
+Discord, VS Code e Spotify (~/.config/<app>/Cache, Code Cache, GPUCache, Service Worker), miniaturas, cache dos
+Flatpaks, caches de programação (npm, Cargo, Yarn), restos da Steam (cache da loja, logs, dumps), logs antigos da
+sessão e do app, lixeiras (a sua e as dos discos ligados), relatórios de travamento (/var/lib/systemd/coredump,
+/var/crash), logs arquivados de /var/log, journal (fica o de 3 dias), pacotes do APT, kernels antigos, runtimes
+Flatpak sem uso, /var/tmp e a compactação dos bancos dos navegadores.
+Nunca saem: shaders da placa de vídeo (o jogo voltaria a travar compilando), fontes, ícones, sessões, histórico,
+senhas, cookies, perfis, backups (pastas com "backup" no nome) e os seus arquivos. Programa aberto é pulado: o app
+olha quais arquivos cada processo tem abertos e deixa o cache dele para a próxima vez. Links nunca são seguidos.
+As pastas ficam no `limpeza_profunda.py` (`--medir`, `--apagar CAT,...`, `--sistema` para a parte de root).
+
 ## Limpeza de cache seletiva
 O cache NUNCA é apagado inteiro. Só saem arquivos sem uso há mais de 30 dias
 (npm: 60 dias; miniaturas: 90 dias ou de fotos que não existem mais).

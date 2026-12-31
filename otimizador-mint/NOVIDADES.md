@@ -1,5 +1,11 @@
 # Novidades do Control Center FH
 
+## 1.53
+- **Limpeza profunda** (página Limpeza): apaga todo o lixo, de qualquer idade. Antes, **Ver o que sai** mostra cada parte com o tamanho, e você desmarca o que quiser manter.
+  - Sai: cache de todos os programas e navegadores, cache de apps como Discord, VS Code e Spotify, miniaturas, cache dos Flatpaks, caches de programação (npm, Cargo, Yarn), restos da Steam, relatórios de travamento, logs antigos, lixeiras, pacotes do APT, kernels antigos e runtimes Flatpak sem uso.
+  - Fica: shaders dos jogos, fontes, senhas, histórico, cookies, backups e os seus arquivos.
+  - Programa aberto é pulado: o cache dele fica para a próxima vez.
+
 ## 1.52
 - Corrigido: o pacote do site saía **sem 7 arquivos do app**, então instalar ou atualizar por ele parava no meio e a janela não abria mais. Quem ficou com a instalação incompleta resolve instalando de novo pelo comando do site.
 
