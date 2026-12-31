@@ -845,6 +845,10 @@ ITENS = [
      "Liga e desliga o modo jogo de qualquer lugar: processador no máximo, ventoinhas em Desempenho e placa de vídeo "
      "sem limite de energia. Desligando, tudo volta como estava",
      lambda p, s: False, lambda s: s["xfce"]),
+    ("priojogo", "desempenho", "go-top-symbolic", "Prioridade máxima para o jogo",
+     "Assim que um jogo abre (Steam, Proton ou Wine), ele passa na frente dos outros programas. "
+     "Quando fecha, tudo volta. Só faz diferença quando o processador está cheio; o som e o mouse continuam com a vez deles",
+     lambda p, s: False, lambda s: not s["vm"]),
     ("atalhoxray", "desempenho", "input-keyboard-symbolic", "Ctrl+Alt+X: XRay, e Ctrl+Alt+B: navegador",
      "De qualquer lugar, até de dentro do jogo: o primeiro abre e fecha o XRay; o segundo mostra e esconde a telinha "
      "do navegador dentro dele",
@@ -854,6 +858,7 @@ ITENS = [
 ]
 NOMES = {i[0]: i[3] for i in ITENS}
 NOMES.update({"gpu": "Placa de vídeo: manter em todo boot", "gpuoff": "Placa de vídeo de volta ao padrão",
+              "priojogooff": "Jogo de volta à prioridade normal",
               "regras": "Ligando as regras de prioridade", "regrasoff": "Desligando as regras de prioridade",
               "firewall": "Ligando o firewall", "firewalloff": "Desligando o firewall",
               "nethogs": "Instalando o nethogs", "pontorestauracao": "Criando o ponto de restauração (Timeshift)",
@@ -1891,6 +1896,16 @@ def estado_jogos(sis):
     at = sh("xfconf-query", "-c", "xfce4-keyboard-shortcuts", "-p", "/commands/custom/<Primary><Alt>x").strip() \
         if shutil.which("xfconf-query") else ""
     e["atalhoxray"] = ("painel_jogo.py" in at, "painel_jogo.py" in at, "")
+    conf = os.path.exists("/etc/otimizador-mint/prioridade-jogo")
+    serv = os.path.isdir("/sys/fs/cgroup/system.slice/otimizador-mint-regras.service")
+    agora = {}
+    if conf and serv:
+        try:
+            agora = json.load(open("/run/otimizador-mint-regras.json"))
+        except (OSError, ValueError):
+            pass
+    e["priojogo"] = (conf and serv, conf, "" if not conf else "o serviço que percebe o jogo está parado" if not serv
+                     else f"valendo agora: {agora['jogo']}" if agora.get("threads") else "esperando um jogo abrir")
     mh = ler_arq(MANGOHUD_CONF)
     mh_conf = "Gerado pelo Control Center" in mh or "Gerado pelo Otimizador Mint" in mh
     e["mangohud"] = (mh_conf and bool(shutil.which("mangohud")), mh_conf,
@@ -2389,7 +2404,7 @@ PAGINA_DO_AJUSTE = {
     "rede": "rede", "redeplus": "rede", "wifi": "rede", "dns": "rede",
     "psd": "navegador", "firefox": "navegador", "harpyram": "navegador",
     "grub": "inicializacao", "aptrapido": "atualizacoes", "guardiao": "sistema", "apps": "sistema",
-    "bandeja": "sistema", "atalhojogo": "sistema", "atalhoxray": "jogos",
+    "bandeja": "sistema", "atalhojogo": "sistema", "atalhoxray": "jogos", "priojogo": "jogos",
     "bootlimpo": "inicializacao", "manutencao": "inicializacao", "initramfs": "inicializacao",
     "hwpboost": "processador", "preempt": "processador", "videogpu": "placavideo",
     "mglru": "memoria", "memfluida": "memoria",
@@ -7161,6 +7176,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
         lista.add(linha_lista("applications-games-symbolic", "Abrir o XRay sozinho",
                               "Quando um jogo abre (Steam, Proton ou Wine), o XRay aparece no segundo monitor sem tirar o "
                               "foco do jogo. Precisa do ícone na bandeja ligado: é ele que percebe o jogo.", sw_painel)[0])
+        lista.insert(self._linha_ajuste("priojogo"), 1)
         lista.add(self._linha_ajuste("atalhoxray")) if self.sis["xfce"] else None
         conteudo.pack_start(lista, False, False, 0)
 

@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.56"
+VERSAO="1.57"
 APP="Control Center"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -3218,7 +3218,24 @@ UNIT
     root systemctl restart otimizador-mint-regras.service
     registrar_item regras
 }
+# prioridade máxima para o jogo: o mesmo serviço das regras, que já percebe o jogo abrir
+PRIO_JOGO="/etc/otimizador-mint/prioridade-jogo"
+otim_priojogo() {
+    titulo "Prioridade máxima para o jogo, assim que ele abrir"
+    echo "Gerado pelo $APP: o jogo sobe de prioridade enquanto está aberto" | grava_root "$PRIO_JOGO"
+    otim_regras
+    registrar_item priojogo
+}
+otim_priojogooff() {
+    [ -f "$PRIO_JOGO" ] || return 0
+    titulo "Jogo de volta à prioridade normal"
+    root rm -f "$PRIO_JOGO"
+    # sem nenhuma regra, o serviço não tem mais o que fazer
+    if ! grep -q '"programa"' /etc/otimizador-mint/regras.json 2>/dev/null; then otim_regrasoff; fi
+    registrar_item priojogooff
+}
 otim_regrasoff() {
+    [ -f "$PRIO_JOGO" ] && { root rm -f "$PRIO_JOGO"; registrar_item priojogooff; }
     [ -f "$REGRAS_UNIT" ] || return 0
     titulo "Regras de prioridade desligadas (os programas voltam à prioridade normal)"
     root systemctl disable --now otimizador-mint-regras.service 2>/dev/null
@@ -3799,6 +3816,8 @@ executar() {
             gpuoff) otim_gpuoff ;;
             regras) otim_regras ;;
             regrasoff) otim_regrasoff ;;
+            priojogo) otim_priojogo ;;
+            priojogooff) otim_priojogooff ;;
             firewall) otim_firewall ;;
             firewalloff) otim_firewalloff ;;
             nethogs) otim_nethogs ;;

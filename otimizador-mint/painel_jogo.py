@@ -684,6 +684,7 @@ class Painel(Gtk.Window):
         if jogo:
             seg = int(grav.segundos)
             self.j_sub.set_text(f"●  gravando a sessão · {seg // 3600}:{seg // 60 % 60:02d}:{seg % 60:02d}"
+                                + (" · prioridade máxima" if (ct.estado_regras() or {}).get("threads") else "")
                                 + ("" if grav.fps_agora or seg < 15 else " · sem o MangoHud, o relatório sai sem o FPS"))
         else:
             self.j_sub.set_text("Abra um jogo (Steam, Proton ou Wine): o XRay percebe, grava a sessão e mostra o resumo no fim.")

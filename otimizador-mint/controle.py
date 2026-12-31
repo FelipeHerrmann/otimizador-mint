@@ -26,6 +26,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 ETC = "/etc/otimizador-mint"
 GPU_CONF = os.path.join(ETC, "gpu.json")
 REGRAS_CONF = os.path.join(ETC, "regras.json")
+PRIO_LIGADA = os.path.join(ETC, "prioridade-jogo")       # existe = prioridade máxima para o jogo
+PRIO_ESTADO = "/run/otimizador-mint-prioridade.json"
 REGRAS_ESTADO = "/run/otimizador-mint-regras.json"
 CASA = os.path.expanduser("~")
 DADOS = os.path.join(CASA, ".local", "share", "otimizador-mint")
@@ -423,14 +425,112 @@ def _tarefas(pid):
     return [int(t) for t in os.listdir(f"/proc/{pid}/task")] if os.path.isdir(f"/proc/{pid}/task") else []
 
 
+def _io(tid, classe, nivel=4):
+    """Prioridade no disco de uma thread (0 = a do sistema, 2 = normal, 3 = só com o disco livre), sem abrir o ionice."""
+    import ctypes
+    import platform
+    num = {"x86_64": 251, "aarch64": 30}.get(platform.machine())
+    if num:
+        ctypes.CDLL(None, use_errno=True).syscall(num, 1, tid, (classe << 13) | (nivel if classe == 2 else 0))
+
+
 def _prioridade(pid, nice, io_idle):
+    """Põe todas as threads do processo nesta prioridade; as que já estão nela não são tocadas."""
     for t in _tarefas(pid) or [pid]:
         try:
-            os.setpriority(os.PRIO_PROCESS, t, nice)
+            if os.getpriority(os.PRIO_PROCESS, t) != nice:
+                os.setpriority(os.PRIO_PROCESS, t, nice)
+                _io(t, 3 if io_idle else 0)
         except OSError:
             pass
-    subprocess.run(["ionice", "-c", "3" if io_idle else "0", "-p", str(pid)], stdout=subprocess.DEVNULL,
-                   stderr=subprocess.DEVNULL)
+
+
+# ---- prioridade máxima para o jogo
+# nice -10 dá ao jogo nove vezes a fatia de um programa comum. Mais que isso (-20) deixaria o som, o mouse e a tela sem
+# vez quando o processador enche, e o jogo travaria junto.
+NICE_JOGO = 10
+PESO_GRUPO, PESO_TOPO = 1000, 300       # o padrão de todo grupo do systemd é 100
+CGROUP = "/sys/fs/cgroup"
+
+
+class PrioridadeJogo:
+    """(root) Sobe o jogo e tudo que o Wine/Proton roda para ele, e devolve quando o jogo fecha.
+
+    O nice só vale entre programas do mesmo grupo do systemd; contra os dos outros grupos quem manda é o cpu.weight.
+    Por isso sobem os dois. O peso de antes fica em /run, para voltar mesmo se o serviço cair no meio."""
+
+    def __init__(self):
+        self.pesos = {}
+        try:
+            with open(PRIO_ESTADO) as f:
+                self.pesos = json.load(f)
+        except (OSError, ValueError):
+            pass
+        self.devolver()
+
+    def subir(self, pid_jogo):
+        n = 0
+        for d in glob.glob("/proc/[0-9]*"):
+            pid = int(d[6:])
+            if not do_jogo(pid):
+                continue
+            for t in _tarefas(pid):
+                try:
+                    atual = os.getpriority(os.PRIO_PROCESS, t)
+                    # thread nova herda a prioridade de quem a criou; a que o jogo deixou mais leve continua mais leve
+                    if atual > -NICE_JOGO // 2:
+                        os.setpriority(os.PRIO_PROCESS, t, max(-20, atual - NICE_JOGO))
+                        _io(t, 2, 0)
+                    n += 1
+                except OSError:
+                    pass
+        self._grupos(pid_jogo)
+        return n
+
+    def _grupos(self, pid):
+        m = re.search(r"^0::(/.+)$", _ler(f"/proc/{pid}/cgroup"), re.M)
+        if not m:
+            return
+        partes, caminho = m.group(1).strip("/").split("/"), CGROUP
+        for i, p in enumerate(partes):
+            caminho += "/" + p
+            arq, peso = caminho + "/cpu.weight", PESO_TOPO if i == 0 else PESO_GRUPO
+            atual = _ler(arq)
+            if atual.isdigit() and int(atual) < peso:
+                if arq not in self.pesos:
+                    self.pesos[arq] = int(atual)
+                    with open(PRIO_ESTADO, "w") as f:
+                        json.dump(self.pesos, f)
+                self._gravar(arq, peso)
+
+    @staticmethod
+    def _gravar(arq, valor):
+        try:
+            with open(arq, "w") as f:
+                f.write(str(valor))
+        except OSError:
+            pass
+
+    def devolver(self, com_threads=False):
+        """O peso dos grupos volta ao de antes. com_threads: o jogo ainda está aberto e a opção foi desligada."""
+        if com_threads:
+            for d in glob.glob("/proc/[0-9]*"):
+                if do_jogo(int(d[6:])):
+                    for t in _tarefas(int(d[6:])):
+                        try:
+                            atual = os.getpriority(os.PRIO_PROCESS, t)
+                            if atual <= -NICE_JOGO // 2:
+                                os.setpriority(os.PRIO_PROCESS, t, atual + NICE_JOGO)
+                                _io(t, 0)
+                        except OSError:
+                            pass
+        for arq, valor in self.pesos.items():
+            self._gravar(arq, valor)
+        self.pesos = {}
+        try:
+            os.remove(PRIO_ESTADO)
+        except OSError:
+            pass
 
 
 # o nome que a pessoa conhece -> o nome do processo, quando são diferentes
@@ -439,12 +539,16 @@ APELIDOS = {"harpy": "navegador-leve", "google chrome": "chrome", "vs code": "co
 
 
 def servico_regras():
-    """(root) A cada 5 s: com um jogo aberto, os programas das regras ficam com prioridade baixa; sem jogo, voltam."""
+    """(root) A cada 5 s: com um jogo aberto, ele sobe de prioridade (se ligado) e os programas das regras descem; quando
+    fecha, tudo volta."""
     mexidos = {}       # pid -> nice de antes
+    prio, subiu = PrioridadeJogo(), False
 
     def devolver(*_):
         for pid, nice in mexidos.items():
             _prioridade(pid, nice, False)
+        if subiu:
+            prio.devolver(com_threads=True)
         try:
             os.remove(REGRAS_ESTADO)
         except OSError:
@@ -453,9 +557,15 @@ def servico_regras():
     signal.signal(signal.SIGTERM, devolver)
     while True:
         regras = [r for r in ler_regras() if r.get("ativa", True)]
-        jogo = jogo_aberto() if regras else ""
-        alvos = {}
-        if jogo:
+        maxima = os.path.exists(PRIO_LIGADA)
+        jogo, pid_jogo = jogo_processo() if regras or maxima else ("", 0)
+        alvos, threads = {}, 0
+        if jogo and maxima:
+            threads, subiu = prio.subir(pid_jogo), True
+        elif subiu:
+            prio.devolver(com_threads=bool(jogo))
+            subiu = False
+        if jogo and regras:
             nomes = {r["programa"].lower() for r in regras}
             nomes |= {APELIDOS[n] for n in nomes if n in APELIDOS}
             for d in glob.glob("/proc/[0-9]*"):
@@ -476,7 +586,7 @@ def servico_regras():
             _prioridade(pid, 15, True)          # de novo a cada volta: pega as threads novas
         try:
             with open(REGRAS_ESTADO + ".tmp", "w") as f:
-                json.dump({"jogo": jogo, "baixados": sorted(set(alvos.values())), "t": int(time.time())}, f)
+                json.dump({"jogo": jogo, "baixados": sorted(set(alvos.values())), "threads": threads, "t": int(time.time())}, f)
             os.replace(REGRAS_ESTADO + ".tmp", REGRAS_ESTADO)
         except OSError:
             pass
@@ -504,8 +614,8 @@ SERVICOS_FUNDO = [
      "bandeja.py", "", "bandejaoff", True),
     ("guardiao", "Guardião dos ajustes", "Confere os ajustes a cada 20 minutos e reaplica o que parou de valer. Roda "
      "uns segundos e para.", "", "otimizador-mint-guardiao.timer", "guardiaooff", True),
-    ("regras", "Regras durante os jogos", "Baixa a prioridade dos programas escolhidos enquanto um jogo está aberto "
-     "(confere a cada 5 segundos).", "controle.py --regras", "otimizador-mint-regras.service", "regrasoff", False),
+    ("regras", "Prioridades durante os jogos", "Sobe a prioridade do jogo e baixa a dos programas das suas regras "
+     "enquanto ele está aberto (confere a cada 5 segundos).", "controle.py --regras", "otimizador-mint-regras.service", "regrasoff", False),
     ("wifi", "Wi-Fi sem economia de energia", "Confere a cada 15 segundos se o Wi-Fi voltou a economizar energia "
      "(o que deixa a conexão lenta) e desliga a economia.", "/sys/class/net/*/wireless", "otimizador-wifi.service",
      "wifioff", False),

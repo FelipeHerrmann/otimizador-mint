@@ -1,5 +1,9 @@
 # Novidades do Control Center FH
 
+## 1.57
+- **Prioridade máxima para o jogo** (página Jogos): assim que um jogo abre, ele passa na frente dos outros programas, e tudo volta quando fecha. Só faz diferença com o processador cheio. Num teste com um núcleo disputado por três programas, a parte do jogo foi de 25 % para 82 %.
+- O serviço que cuida disso é o mesmo das regras durante os jogos, que ficou mais leve.
+
 ## 1.56
 - **Relatório do XRay:** o próprio jogo aparecia como programa de fundo ("GameThread disputou o processador com o jogo"). Agora tudo que é do jogo, do Wine e do Proton fica fora dessa conta, e o nome do jogo sai certo (o Cyberpunk aparecia como "xalia.exe").
 - **Processos:** o jogo aparece com o nome dele, com o aviso de que é normal ser o que mais usa.

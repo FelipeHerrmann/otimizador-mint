@@ -138,6 +138,10 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
     junto, a comparação com a sessão anterior do mesmo jogo e as melhorias, cada uma justificada por um número da sessão.
     O FPS precisa do MangoHud ligado pelo app (ele grava 10 medições por segundo em `~/MangoHud`, uns 4 MB por hora) e do
     jogo aberto com `mangohud`.
+- **Prioridade máxima para o jogo** (`priojogo`, no serviço `otimizador-mint-regras`, a cada 5 s): nice -10 em todas as
+  threads do jogo e do Wine/Proton e, como o nice só vale dentro do mesmo grupo do systemd, também o `cpu.weight` do grupo
+  dele (1000; 300 no topo). Não vai a -20 de propósito: com o processador cheio, o mouse e a tela ficariam sem vez. Os pesos
+  de antes ficam em `/run/otimizador-mint-prioridade.json` e voltam quando o jogo fecha, mesmo se o serviço cair.
 - **Atalhos rápidos do Início** (`inicio_gui.py`): até 12, de qualquer página ou ação, na ordem que a pessoa quiser
   (`atalhos` no `~/.config/otimizador-mint.json`). "Os que eu mais uso" preenche pelo contador `uso`.
 - **Serviços do app em segundo plano** (Configurações): ventoinhas, histórico de temperaturas, bandeja, guardião, regras, Wi-Fi e

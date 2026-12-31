@@ -499,7 +499,9 @@ class ControleMixin:
             if not ok:
                 self.pr_regras_msg.set_text(f"Não deu: {s}")
                 return
-            if not os.path.exists("/etc/systemd/system/otimizador-mint-regras.service") or not regras:
+            # sem regras o serviço para, a não ser que ele também cuide da prioridade do jogo
+            if not os.path.exists("/etc/systemd/system/otimizador-mint-regras.service") \
+                    or not (regras or os.path.exists(ct.PRIO_LIGADA)):
                 ferramentas_rodar(["regras" if regras else "regrasoff"], lambda ok2, s2: (
                     self.pr_regras_msg.set_text("Regras ligadas." if ok2 and regras else "" if ok2 else f"Não deu: {s2}"),
                     self._pr_mostrar_regras()), self.perfil)
