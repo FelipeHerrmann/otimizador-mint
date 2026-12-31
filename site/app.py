@@ -40,6 +40,7 @@ PERMITIDOS = {
     "painel_jogo.py": "XRay: a tela do modo de jogo",
     "sessao.py": "XRay: gravação e análise das sessões",
     "xray_relatorio.py": "XRay: relatório da sessão",
+    "xray_extras.py": "XRay: som, ping, alertas e clipes",
     "navegador_mini.py": "XRay: navegador numa telinha",
     "modo_jogo_gui.py": "Personalizar o modo jogo",
     "inicio_gui.py": "Atalhos rápidos do Início",

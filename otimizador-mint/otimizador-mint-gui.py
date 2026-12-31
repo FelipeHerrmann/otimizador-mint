@@ -834,8 +834,8 @@ ITENS = [
      lambda s: s.get("jg_hibrido") and not s.get("jg_principal") and s.get("jg_fab") in ("NVIDIA", "AMD")),
     ("mangohud", "desempenho", "utilities-system-monitor-symbolic", "MangoHud: FPS e frametime na tela",
      "Mostra por cima do jogo o FPS, o gráfico do frametime (as travadinhas aparecem como picos), o uso e a "
-     "temperatura do processador e da placa de vídeo. Shift direito + F12 mostra e esconde; Shift esquerdo + F2 grava "
-     "o frametime em ~/MangoHud. Para usar num jogo da Steam: mangohud gamemoderun %command%",
+     "temperatura do processador e da placa de vídeo. Shift direito + F12 mostra e esconde; cada quadro é "
+     "medido para o relatório do XRay. Para usar num jogo da Steam: mangohud gamemoderun %command%",
      lambda p, s: False, lambda s: bool(s.get("jg_lancadores")) and not s["vm"]),
     ("bandeja", "desempenho", "computer-symbolic", "Ícone na bandeja",
      "Perto do relógio: a temperatura do processador no próprio ícone e, no menu, a da placa de vídeo, o modo do "
@@ -849,9 +849,9 @@ ITENS = [
      "Assim que um jogo abre (Steam, Proton ou Wine), ele passa na frente dos outros programas. "
      "Quando fecha, tudo volta. Só faz diferença quando o processador está cheio; o som e o mouse continuam com a vez deles",
      lambda p, s: False, lambda s: not s["vm"]),
-    ("atalhoxray", "desempenho", "input-keyboard-symbolic", "Ctrl+Alt+X: XRay, e Ctrl+Alt+B: navegador",
-     "De qualquer lugar, até de dentro do jogo: o primeiro abre e fecha o XRay; o segundo mostra e esconde a telinha "
-     "do navegador dentro dele",
+    ("atalhoxray", "desempenho", "input-keyboard-symbolic", "Atalhos do XRay, de dentro do jogo",
+     "Com Ctrl+Alt: X abre e fecha o XRay · M leva o mouse até ele e volta para o jogo · B mostra o navegador · N marca "
+     "“travou aqui” · G salva os últimos 30 segundos",
      lambda p, s: False, lambda s: s["xfce"]),
     ("apps", "desempenho", "utilities-system-monitor-symbolic", "Ferramentas extras",
      "Instala o btop (monitor) e o BleachBit (limpeza)", lambda p, s: False, SEMPRE),
@@ -865,7 +865,8 @@ NOMES.update({"gpu": "Placa de vídeo: manter em todo boot", "gpuoff": "Placa de
               "atualizarapt": "Atualizando o sistema", "atualizarflatpak": "Atualizando os Flatpaks",
               "atualizarfirmware": "Atualizando o firmware", "bandejaoff": "Tirando o ícone da bandeja",
               "atalhojogooff": "Removendo o atalho Ctrl+Alt+J",
-              "atalhoxrayoff": "Removendo os atalhos do XRay"})
+              "atalhoxrayoff": "Removendo os atalhos do XRay",
+              "clipes": "Instalando o gravador de clipes", "clipesoff": "Removendo o gravador de clipes"})
 NOMES.update({"ap-ponto": "Criar o ponto de restauração", "ap-fechar": "Fechar os programas",
               "ap-pacotes": "Remover os pacotes e as dependências sem uso", "ap-flatpak": "Remover os flatpaks",
               "ap-snap": "Remover os snaps", "ap-programas": "Remover programas instalados à mão",
@@ -1895,7 +1896,10 @@ def estado_jogos(sis):
     e["atalhojogo"] = ("bandeja.py --modo-jogo" in at, "bandeja.py --modo-jogo" in at, "")
     at = sh("xfconf-query", "-c", "xfce4-keyboard-shortcuts", "-p", "/commands/custom/<Primary><Alt>x").strip() \
         if shutil.which("xfconf-query") else ""
-    e["atalhoxray"] = ("painel_jogo.py" in at, "painel_jogo.py" in at, "")
+    novo = "painel_jogo.py" in at and "--mouse" in sh("xfconf-query", "-c", "xfce4-keyboard-shortcuts", "-p",
+                                                     "/commands/custom/<Primary><Alt>m")
+    e["atalhoxray"] = (novo, "painel_jogo.py" in at, "" if novo or "painel_jogo.py" not in at else
+                       "há atalhos novos: clique em Corrigir")
     conf = os.path.exists("/etc/otimizador-mint/prioridade-jogo")
     serv = os.path.isdir("/sys/fs/cgroup/system.slice/otimizador-mint-regras.service")
     agora = {}
@@ -1910,7 +1914,7 @@ def estado_jogos(sis):
     mh_conf = "Gerado pelo Control Center" in mh or "Gerado pelo Otimizador Mint" in mh
     e["mangohud"] = (mh_conf and bool(shutil.which("mangohud")), mh_conf,
                      ("só o FPS" if "(minimo)" in mh else "completo")
-                     + ("" if "autostart_log" in mh else "; escolha o estilo de novo para gravar o FPS no relatório do XRay")
+                     + ("" if "log_interval=0" in mh else "; escolha o estilo de novo para gravar o FPS no relatório do XRay")
                      if mh_conf else "")
     env = ler_arq(SHADER_ENV)
     mesa = re.search(r"MESA_SHADER_CACHE_MAX_SIZE=(\d+)G", env)

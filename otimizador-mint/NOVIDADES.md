@@ -1,5 +1,22 @@
 # Novidades do Control Center FH
 
+## 1.61
+**XRay**
+- **Ctrl+Alt+M leva o mouse do jogo para o XRay**, e de novo volta para o jogo.
+- **Som por programa:** volume e mudo do jogo, do Discord e da música, e o mudo do microfone.
+- **Clipes:** com o botão ligado, Ctrl+Alt+G salva os últimos 30 segundos do jogo em Vídeos/XRay. O gravador é instalado na primeira vez.
+- **Montar a tela:** escolha os cartões e a ordem deles. Há também um gráfico do FPS e o ping ao vivo.
+- **Alertas** quando temperatura, memória de vídeo, RAM ou internet ficam no limite por 10 segundos.
+
+**Relatório**
+- **Momentos ruins:** quando o jogo engasgou e o que estava no limite na hora. Ctrl+Alt+N marca "travou aqui" enquanto você joga.
+- **Antes e depois:** marque uma sessão como "antes", mude algo e jogue de novo. O relatório diz se melhorou de verdade ou se é a variação normal.
+- **Evolução** de cada jogo, com aviso se o FPS caiu depois de trocar o driver ou o kernel, e o **tempo jogado**.
+- **Copiar como imagem**, para colar no Discord.
+- O FPS agora é medido quadro a quadro. Quem já usava o MangoHud deve escolher o estilo de novo, na página Jogos.
+
+Quem já tinha os atalhos do XRay ligados deve clicar em Corrigir para ganhar os novos.
+
 ## 1.60
 Revisão geral: cada comando, cada botão e cada par ligar/desligar foi testado.
 - Corrigido: desligar o tempo do **menu do GRUB** (ou "Desfazer tudo") trazia de volta o arquivo inteiro de antes e apagava outros ajustes do boot. Agora volta só a linha do tempo.

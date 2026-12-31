@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.60"
+VERSAO="1.61"
 APP="Control Center"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -3050,15 +3050,15 @@ background_alpha=0.4"
 $corpo
 toggle_hud=Shift_R+F12
 toggle_logging=Shift_L+F2
-output_folder=$HOME/MangoHud
-# grava o FPS sozinho, 10 medições por segundo (uns 4 MB por hora): o relatório de sessão do XRay usa
+output_folder=$HOME/.local/share/otimizador-mint/fps
+# grava cada quadro sozinho, para o relatório de sessão do XRay achar as travadas. O XRay apaga depois de ler
 autostart_log=1
-log_interval=100
+log_interval=0
 CONF
-        mkdir -p "$HOME/MangoHud"
+        mkdir -p "$HOME/.local/share/otimizador-mint/fps"
     fi
     log "  Na Steam: Propriedades do jogo > Opções de inicialização: mangohud gamemoderun %command%"
-    log "  Shift direito + F12 mostra e esconde; Shift esquerdo + F2 grava o frametime em ~/MangoHud"
+    log "  Shift direito + F12 mostra e esconde; o FPS de cada sessão vai para o relatório do XRay"
     registrar_item "mangohud=$modo"
 }
 otim_mangohudoff() {
@@ -3161,6 +3161,9 @@ BANDEJA_AUTO="$HOME/.config/autostart/control-center-fh-bandeja.desktop"
 ATALHO_JOGO="/commands/custom/<Primary><Alt>j"
 ATALHO_XRAY="/commands/custom/<Primary><Alt>x"
 ATALHO_NAVEGADOR="/commands/custom/<Primary><Alt>b"
+ATALHOS_XRAY=("$ATALHO_XRAY|--alternar" "$ATALHO_NAVEGADOR|--navegador" "/commands/custom/<Primary><Alt>m|--mouse"
+              "/commands/custom/<Primary><Alt>n|--marcar" "/commands/custom/<Primary><Alt>g|--clipe")
+GRAVADOR_CLIPES="com.dec05eba.gpu_screen_recorder"
 
 controle_copiar() {     # o controle.py e o que ele importa, numa pasta do root (o serviço não lê a pasta do usuário)
     local aqui; aqui=$(dirname "$(readlink -f "$0")")
@@ -3362,10 +3365,10 @@ otim_atalhojogooff() {
 }
 
 otim_atalhoxray() {
-    titulo "Atalhos do XRay: Ctrl+Alt+X abre e fecha, Ctrl+Alt+B mostra e esconde o navegador"
+    titulo "Atalhos do XRay (Ctrl+Alt+): X abre, B navegador, M leva o mouse, N marca uma travada, G salva um clipe"
     local aqui par tecla cmd atual; aqui=$(dirname "$(readlink -f "$0")")
     command -v xfconf-query >/dev/null || { falhou "o atalho precisa do XFCE (xfconf-query)"; return 1; }
-    for par in "$ATALHO_XRAY|--alternar" "$ATALHO_NAVEGADOR|--navegador"; do
+    for par in "${ATALHOS_XRAY[@]}"; do
         tecla=${par%|*}; cmd="/usr/bin/python3 $aqui/painel_jogo.py ${par#*|}"
         atual=$(xfconf-query -c xfce4-keyboard-shortcuts -p "$tecla" 2>/dev/null)
         if [ -n "$atual" ] && [[ "$atual" != *painel_jogo.py* ]]; then
@@ -3380,7 +3383,7 @@ otim_atalhoxray() {
 otim_atalhoxrayoff() {
     command -v xfconf-query >/dev/null || return 0
     local tecla achou=0
-    for tecla in "$ATALHO_XRAY" "$ATALHO_NAVEGADOR"; do
+    for tecla in "${ATALHOS_XRAY[@]%|*}"; do
         [[ "$(xfconf-query -c xfce4-keyboard-shortcuts -p "$tecla" 2>/dev/null)" == *painel_jogo.py* ]] || continue
         [ "$achou" -eq 0 ] && titulo "Atalhos do XRay removidos"
         achou=1
@@ -3388,6 +3391,18 @@ otim_atalhoxrayoff() {
     done
     [ "$SIMULAR" -eq 1 ] || [ "$achou" -eq 0 ] || registrar_item atalhoxrayoff
     return 0
+}
+
+# clipes do XRay: o GPU Screen Recorder, do Flathub
+otim_clipes() {
+    titulo "Gravador de clipes do XRay (GPU Screen Recorder, do Flathub)"
+    command -v flatpak >/dev/null || { falhou "o flatpak não está instalado"; return 1; }
+    root flatpak install --system -y --noninteractive flathub "$GRAVADOR_CLIPES"
+}
+otim_clipesoff() {
+    flatpak info "$GRAVADOR_CLIPES" >/dev/null 2>&1 || return 0
+    titulo "Gravador de clipes removido (os vídeos ficam)"
+    root flatpak uninstall --system -y --noninteractive "$GRAVADOR_CLIPES"
 }
 
 # ntsync: os jogos do Windows (Proton/Wine) sincronizam as threads pelo kernel, sem ir e voltar ao wineserver
@@ -3839,6 +3854,8 @@ executar() {
             bandejaoff) otim_bandejaoff ;;
             atalhojogo) otim_atalhojogo ;;
             atalhojogooff) otim_atalhojogooff ;;
+            clipes) otim_clipes ;;
+            clipesoff) otim_clipesoff ;;
             atalhoxray) otim_atalhoxray ;;
             atalhoxrayoff) otim_atalhoxrayoff ;;
             tmpram) ram_tmp ;;

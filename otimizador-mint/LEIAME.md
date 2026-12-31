@@ -89,7 +89,7 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
   zona morta sugerida. Lê o controle direto do kernel (`/dev/input/event*`), sem instalar nada.
 - **Autonomia da bateria** (notebook): consumo agora e a média de 2 minutos, com quanto dura na carga atual e cheia.
 - **MangoHud** (página Jogos): FPS, frametime, uso e temperatura por cima do jogo. Shift direito + F12 mostra e esconde;
-  Shift esquerdo + F2 grava o frametime em `~/MangoHud`. Na Steam: `mangohud gamemoderun %command%`.
+  Na Steam: `mangohud gamemoderun %command%`.
 
 ### Aparência (versão 1.47)
 - **Cor de destaque** em Configurações > Aparência (oito prontas ou qualquer outra). Fica em `~/.config/otimizador-mint.json`
@@ -123,7 +123,7 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
   memória, rede, disco e ventoinhas, com gráficos de 2 minutos. A curva de cada ventoinha é editável ali e grava
   `/etc/otimizador-mint/ventoinhas.json` ao soltar o ponto. "Atualiza" vai do tempo real (0,2 s; ventoinhas a cada 2 s) a
   5 s. É uma janela só: chamar de novo manda o pedido para a aberta (`--alternar`, `--navegador`, `--relatorio`,
-  `--sozinho`, `--monitor N`, `--janela`). Atalhos `atalhoxray`: Ctrl+Alt+X abre e fecha, Ctrl+Alt+B é o navegador; dentro
+  `--sozinho`, `--monitor N`, `--janela`). Atalhos `atalhoxray`, com Ctrl+Alt: X abre e fecha, B navegador, M mouse, N marca, G clipe; dentro
   dele, Ctrl+B e Ctrl+R (relatórios).
   - **Gasto:** a leitura roda numa thread com nice 10. Minimizado ou coberto, o XRay não desenha e lê a cada 5 s (1 s se houver
     jogo para gravar); no relatório, a cada 1 s. As ventoinhas, a leitura mais cara, vão de 2 em 2 s.
@@ -138,8 +138,16 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
     `~/.local/share/otimizador-mint/sessoes/` (ficam as 60 últimas, só neste PC; menos de 1 minuto é descartado). No fim do
     jogo o resumo abre sozinho: FPS médio e 1 % piores, temperaturas, energia, o que segurou o FPS, os programas abertos
     junto, a comparação com a sessão anterior do mesmo jogo e as melhorias, cada uma justificada por um número da sessão.
-    O FPS precisa do MangoHud ligado pelo app (ele grava 10 medições por segundo em `~/MangoHud`, uns 4 MB por hora) e do
-    jogo aberto com `mangohud`.
+    O FPS precisa do MangoHud ligado pelo app e do jogo aberto com `mangohud`: cada quadro vai para
+    `~/.local/share/otimizador-mint/fps` (uns 25 MB por hora) e sai depois de lido.
+  - **Momentos ruins** (`sessao.momentos`): segundos com quadro 3 vezes mais lento que o normal ou FPS abaixo de 60 % da
+    mediana, com o que estava no limite em volta. **Antes e depois** (`sessao.comparar`): médias de trechos de 30 s; só é
+    diferença se passar de 2 erros padrão e de 3 %. **Evolução** usa o `indice.json`; o tempo jogado, o `horas.json`.
+  - **Mouse** (`--mouse`): dá o foco ao XRay, o que faz o jogo soltar o ponteiro, e só então o move. Volta pela janela do
+    processo do jogo (ou `steam_app_*`).
+  - **Som, ping, alertas e clipes** (`xray_extras.py`): `pactl` (só relê quando o servidor avisa), `ping` a 1.1.1.1 a cada
+    2 s com o XRay à vista ou um jogo aberto, e o GPU Screen Recorder do Flathub (`clipes`, em modo replay de 30 s; uns 4 % de
+    um núcleo e 330 MB de RAM, só com um jogo aberto). **Montar a tela** fica em `xray_tela`.
 - **Prioridade máxima para o jogo** (`priojogo`, no serviço `otimizador-mint-regras`, a cada 5 s): nice -10 em todas as
   threads do jogo e do Wine/Proton e, como o nice só vale dentro do mesmo grupo do systemd, também o `cpu.weight` do grupo
   dele (1000; 300 no topo). Não vai a -20 de propósito: com o processador cheio, o mouse e a tela ficariam sem vez. Os pesos

@@ -18,12 +18,16 @@ import controle
 
 CASA = os.path.expanduser("~")
 PASTA = os.path.join(CASA, ".local", "share", "otimizador-mint", "sessoes")
-MANGOHUD_LOGS = os.path.join(CASA, "MangoHud")
+MANGOHUD_LOGS = os.path.join(CASA, "MangoHud")                                  # os que a pessoa grava com o atalho
+FPS_LOGS = os.path.join(CASA, ".local", "share", "otimizador-mint", "fps")     # os automáticos: somem depois de lidos
+HORAS = os.path.join(PASTA, "horas.json")          # tempo jogado, que fica mesmo quando a sessão antiga sai
+ANTES = os.path.join(PASTA, "antes.json")          # {jogo: sessão marcada como "antes"}
+INDICE = os.path.join(PASTA, "indice.json")        # os números principais de cada sessão, para a evolução
 MANGOHUD_CONF = os.path.join(CASA, ".config", "MangoHud", "MangoHud.conf")
 MINIMO = 60                      # sessões com menos que isto (s) não são guardadas
 GUARDAR = 60                     # quantas sessões ficam
 COLUNAS = ["t", "cpu", "cpu_pico", "cpu_t", "cpu_clk", "gpu", "gpu_t", "gpu_w", "gpu_w_lim", "gpu_clk", "vram", "ram",
-           "swap", "rx", "tx", "lido", "gravado", "fps"]
+           "swap", "rx", "tx", "lido", "gravado", "fps", "pior", "ping", "perda"]
 NOMES_PROG = {"navegador-leve": "Harpy", "chrome": "Google Chrome", "firefox": "Firefox", "firefox-bin": "Firefox",
               "Isolated Web Co": "Firefox", "Web Content": "Firefox", "brave": "Brave", "Discord": "Discord",
               "steamwebhelper": "Steam (janela)", "steam": "Steam", "spotify": "Spotify", "obs": "OBS Studio",
@@ -121,7 +125,8 @@ class LeitorFps:
 
     def novos(self, desde):
         """[(fps, frametime em ms)] gravados desde a última chamada; desde = quando o jogo começou a ser visto."""
-        arqs = [a for a in glob.glob(os.path.join(MANGOHUD_LOGS, "*.csv")) if not a.endswith("_summary.csv")]
+        arqs = [a for p in (FPS_LOGS, MANGOHUD_LOGS) for a in glob.glob(os.path.join(p, "*.csv"))
+                if not a.endswith("_summary.csv")]
         try:
             novo = max(arqs, key=os.path.getmtime)
             if os.path.getmtime(novo) < max(desde - 5, time.time() - 30):
@@ -130,6 +135,14 @@ class LeitorFps:
             return []
         if novo != self.arq:
             self.arq, self.pos, self.col, self.resto = novo, 0, None, ""
+            if os.path.getsize(novo) > 300_000:          # o XRay abriu no meio do jogo: só interessa daqui para a frente
+                with open(novo, errors="replace") as f:
+                    for l in f.read(4000).split("\n"):
+                        c = l.split(",")
+                        if "fps" in c and "frametime" in c:
+                            self.col = (c.index("fps"), c.index("frametime"))
+                self.pos = os.path.getsize(novo)
+                return []
         try:
             with open(novo, errors="replace") as f:
                 f.seek(self.pos)
@@ -181,7 +194,7 @@ class Gravador:
             return
         g = d.get("gpu") or {}
         quadros = self.leitor_fps.novos(self.t0)
-        self.fps_agora = sum(f for f, _ in quadros) / len(quadros) if quadros else \
+        self.fps_agora = len(quadros) * 1000 / sum(ft for _f, ft in quadros) if quadros else \
             (self.fps_agora if agora - self.fps_t < 4 else None)
         if quadros:
             self.fps_t = agora
@@ -191,7 +204,8 @@ class Gravador:
         self._linha([round(agora - self.t0, 1), _r(d.get("cpu_uso")), _r(max(d.get("nucleos") or [0])), _r(d.get("cpu_t")),
                      _r(d.get("cpu_clk")), g.get("uso"), g.get("temp"), _r(g.get("watts")), _r(g.get("watts_lim")),
                      g.get("clock"), g.get("vram"), d.get("mem"), d.get("swap"), _r(d.get("rx")), _r(d.get("tx")),
-                     _r(d.get("lido")), _r(d.get("gravado")), _r(self.fps_agora) if quadros else None])
+                     _r(d.get("lido")), _r(d.get("gravado")), _r(self.fps_agora) if quadros else None,
+                     _r(max(ft for _f, ft in quadros)) if quadros else None, _r(d.get("ping")), _r(d.get("perda"))])
         self.segundos += min(agora - self.ultimo, 10) if self.ultimo else 0
         self.ultimo = agora
         if agora - self.t_ferr > 60:
@@ -228,7 +242,16 @@ class Gravador:
         self._linha({"meta": {"jogo": jogo, "inicio": agora, "processo": chave, "cpu_lim": d.get("cpu_lim"),
                               "nucleos": len(d.get("nucleos") or []), "gpu": g.get("nome"), "gpu_lim": g.get("lim"),
                               "gpu_w_max": g.get("watts_max"), "vram_total": g.get("vram_total"),
-                              "mem_total": d.get("mem_total")}, "colunas": COLUNAS})
+                              "mem_total": d.get("mem_total"), "driver": versao_driver(),
+                              "kernel": os.uname().release}, "colunas": COLUNAS})
+
+    def marcar(self):
+        """A pessoa apertou "travou aqui". Devolve False se não há sessão."""
+        if not self.arq:
+            return False
+        self._linha({"ev": "marca", "t": round(time.time() - self.t0, 1)})
+        self._despejar()
+        return True
 
     def _linha(self, x):
         self.linhas.append(json.dumps(x, ensure_ascii=False))
@@ -254,11 +277,89 @@ class Gravador:
             if avisar:                    # o jogo fechou; se foi o XRay que fechou, a sessão pode continuar depois
                 _remover(arq)
             return None
+        contar_horas(arq, seg)
+        fixas = set(ler_antes().values())
         for velho in listar_arquivos()[GUARDAR:]:
-            _remover(velho)
+            if os.path.basename(velho) not in fixas:
+                _remover(velho)
+        limpar_fps()
         if avisar:
             self.ao_terminar(arq)
         return arq
+
+
+def versao_driver():
+    m = re.search(r"(\d{3}\.\d+(?:\.\d+)?)", _ler("/proc/driver/nvidia/version"))
+    return "NVIDIA " + m.group(1) if m else None
+
+
+def limpar_fps():
+    """Os registros automáticos do MangoHud têm uns 25 MB por hora: depois de lidos, saem."""
+    for a in glob.glob(os.path.join(FPS_LOGS, "*.csv")):
+        try:
+            if time.time() - os.path.getmtime(a) > 3600:
+                os.remove(a)
+        except OSError:
+            pass
+
+
+def _json(caminho):
+    try:
+        with open(caminho) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _gravar_json(caminho, d):
+    try:
+        os.makedirs(PASTA, exist_ok=True)
+        with open(caminho + ".tmp", "w") as f:
+            json.dump(d, f, ensure_ascii=False)
+        os.replace(caminho + ".tmp", caminho)
+    except OSError:
+        pass
+
+
+def contar_horas(arq, seg):
+    s = carregar(arq)
+    if s:
+        h = _json(HORAS)
+        h[os.path.basename(arq)] = [s["meta"]["jogo"], s["meta"]["inicio"], round(seg)]
+        _gravar_json(HORAS, h)
+
+
+def tempo_jogado():
+    """{semana: segundos nos últimos 7 dias, total, jogos: [(jogo, segundos)]}, do que o XRay viu."""
+    h = _json(HORAS)
+    faltam = [a for a in listar_arquivos() if os.path.basename(a) not in h]
+    for a in faltam:
+        s = carregar(a)
+        if s and duracao(s) >= MINIMO:
+            h[os.path.basename(a)] = [s["meta"]["jogo"], s["meta"]["inicio"], round(duracao(s))]
+    if faltam:
+        _gravar_json(HORAS, h)
+    jogos = {}
+    for jogo, _i, seg in h.values():
+        jogos[jogo] = jogos.get(jogo, 0) + seg
+    return {"semana": sum(seg for _j, i, seg in h.values() if time.time() - i < 7 * 86400),
+            "total": sum(jogos.values()), "jogos": sorted(jogos.items(), key=lambda x: -x[1])}
+
+
+def ler_antes():
+    return _json(ANTES)
+
+
+def marcar_antes(arq, marcar=True):
+    s = carregar(arq)
+    if s:
+        d = ler_antes()
+        if marcar:
+            d[s["meta"]["jogo"]] = os.path.basename(arq)
+        else:
+            d.pop(s["meta"]["jogo"], None)
+        _gravar_json(ANTES, d)
 
 
 def _r(x, casas=1):
@@ -280,7 +381,8 @@ def listar_arquivos():
 
 def carregar(arq):
     """{meta, col: {nome: [valores]}, programas, estados, quadros} ou None. Linha cortada (queda de luz) é pulada."""
-    s = {"arq": arq, "meta": None, "col": {c: [] for c in COLUNAS}, "programas": [], "estados": [], "quadros": {}}
+    s = {"arq": arq, "meta": None, "col": {c: [] for c in COLUNAS}, "programas": [], "estados": [], "quadros": {}, "marcas": [],
+         "programas_t": []}
     colunas = COLUNAS
     try:
         with open(arq, errors="replace") as f:
@@ -297,12 +399,19 @@ def carregar(arq):
                     s["meta"], colunas = x["meta"], x.get("colunas", COLUNAS)
                 elif x.get("ev") == "programas":
                     s["programas"].append(x["lista"])
+                    s["programas_t"].append((x.get("t", 0), x["lista"]))
+                elif x.get("ev") == "marca":
+                    s["marcas"].append(x["t"])
                 elif x.get("ev") == "estado":
                     s["estados"].append(x)
                 elif x.get("ev") == "quadros":
                     s["quadros"] = x["h"]
     except OSError:
         return None
+    n = len(s["col"]["t"])
+    for c, v in s["col"].items():
+        if len(v) != n:                      # coluna criada depois desta sessão
+            s["col"][c] = [None] * n
     return s if s["meta"] else None
 
 
@@ -406,8 +515,187 @@ def analisar(arq, anterior=True):
             p[1] = max(p[1], mem)
     r["programas"] = sorted(([n, round(v[0], 1), v[1]] for n, v in prog.items()), key=lambda x: (-x[1], -x[2]))
     r["antes"] = _anterior(arq, m["jogo"]) if anterior else None
+    r["momentos"] = momentos(s, r["fps"]) if anterior else []
+    r["marcas"] = len(s["marcas"])
     r["melhorias"] = melhorias(r, c)
     return r
+
+
+def _mediana(v):
+    v = sorted(_nums(v))
+    return v[len(v) // 2] if v else None
+
+
+def _causas(s, a, b):
+    """O que estava no limite entre os índices a e b: [texto], da causa mais provável para a menos."""
+    m, c, r = s["meta"], s["col"], []
+
+    def pico(k):
+        return max(_nums(c[k][a:b + 1]), default=None)
+    vram, ram, lido, cpu, nucleo, gpu = (pico(k) for k in ("vram", "ram", "lido", "cpu", "cpu_pico", "gpu"))
+    swap = _nums(c["swap"][max(0, a - 3):b + 1])
+    if vram and m.get("vram_total") and vram >= m["vram_total"] * 0.94:
+        r.append("a memória de vídeo estava cheia")
+    if ram and m.get("mem_total") and (ram >= m["mem_total"] * 0.92 or (swap and max(swap) - min(swap) > 150 * 2**20)):
+        r.append("a RAM estava no limite")
+    for k, lim, nome in (("cpu_t", m.get("cpu_lim"), "o processador"), ("gpu_t", m.get("gpu_lim"), "a placa de vídeo")):
+        t = pico(k)
+        if t and lim and t >= lim - 4:
+            r.append(f"{nome} estava no limite de temperatura ({t:.0f} °C)")
+    if lido and lido >= 80 * 2**20:
+        r.append(f"o jogo lia muito do disco ({lido / 2**20:.0f} MB/s): costuma ser carregamento")
+    if cpu and cpu >= 90:
+        r.append("o processador inteiro estava ocupado: costuma ser shader compilando")
+    elif nucleo and nucleo >= 92 and (gpu or 0) < 90:
+        r.append("um núcleo do processador estava no máximo e segurou a placa")
+    perto = min(s["programas_t"], key=lambda x: abs(x[0] - c["t"][a]), default=None)
+    if perto and abs(perto[0] - c["t"][a]) < 90:
+        for nome, uso, _mem in perto[1]:
+            if uso >= 6 and nome not in DO_JOGO:
+                r.append(f"{nome} usava {uso:.0f} % do processador")
+    if not r and gpu and gpu >= 97:
+        r.append("a cena estava pesada para a placa de vídeo")
+    return r
+
+
+def momentos(s, fps, maximo=8):
+    """[{t, dura, titulo, causas, marcado}] dos piores engasgos, na ordem em que aconteceram."""
+    c, t = s["col"], s["col"]["t"]
+    med = _mediana(c["fps"])
+    achados = []
+    if med:
+        lim_ft = max(50, 3 * 1000 / med)
+        ruins = [i for i in range(len(t)) if c["fps"][i] and ((c["pior"][i] or 0) >= lim_ft or c["fps"][i] < med * 0.6)]
+        grupos = []
+        for i in ruins:
+            if grupos and t[i] - t[grupos[-1][-1]] <= 4:
+                grupos[-1].append(i)
+            else:
+                grupos.append([i])
+        for g in grupos:
+            a, b = g[0], g[-1]
+            menor, pior = min(c["fps"][i] for i in g), max((c["pior"][i] or 0) for i in g)
+            titulo = f"O jogo parou por {pior / 1000:.1f} s".replace(".", ",") if pior >= 400 else \
+                f"O FPS caiu para {menor:.0f}" if menor < med * 0.6 else f"Uma travadinha de {pior:.0f} ms"
+            achados.append({"t": t[a], "dura": t[b] - t[a] + 1, "titulo": titulo, "a": a, "b": b, "marcado": False,
+                            "peso": max(pior / lim_ft, med / max(menor, 1))})
+    for marca in s["marcas"]:
+        # a pessoa aperta um instante depois: vale o pior momento dos 8 segundos antes
+        perto = [x for x in achados if marca - 8 <= x["t"] + x["dura"] and x["t"] <= marca + 1]
+        if perto:
+            max(perto, key=lambda x: x["peso"])["marcado"] = True
+            continue
+        idx = [i for i in range(len(t)) if marca - 6 <= t[i] <= marca + 1]
+        if idx:
+            f = min(_nums(c["fps"][idx[0]:idx[-1] + 1]), default=None)
+            achados.append({"t": marca, "dura": 1, "titulo": "Você marcou uma travada" + (f" (FPS em {f:.0f})" if f else ""),
+                            "a": idx[0], "b": idx[-1], "marcado": True, "peso": 0})
+    achados.sort(key=lambda x: (not x["marcado"], -x["peso"]))
+    r = sorted(achados[:maximo], key=lambda x: x["t"])
+    for x in r:
+        x["causas"] = _causas(s, max(0, x.pop("a") - 1), min(len(t) - 1, x.pop("b") + 1))
+        x.pop("peso")
+    return r
+
+
+def _blocos(v, t, tam=30):
+    """Médias de cada trecho de `tam` segundos: servem para saber quanto o número varia sozinho."""
+    b = {}
+    for x, y in zip(t, v):
+        if y is not None:
+            b.setdefault(int(x // tam), []).append(y)
+    return [sum(x) / len(x) for x in b.values() if len(x) >= tam // 3]
+
+
+def _variou(a, b):
+    """(diferença em %, passa da variação normal?) entre dois conjuntos de trechos."""
+    ma, mb = sum(a) / len(a), sum(b) / len(b)
+    va = sum((x - ma) ** 2 for x in a) / max(len(a) - 1, 1)
+    vb = sum((x - mb) ** 2 for x in b) / max(len(b) - 1, 1)
+    erro = (va / len(a) + vb / len(b)) ** 0.5
+    dif = (mb - ma) / ma * 100 if ma else 0
+    return dif, len(a) >= 4 and len(b) >= 4 and abs(mb - ma) > 2 * erro and abs(dif) >= 3
+
+
+def comparar(arq_antes, arq_depois):
+    """Antes e depois: {linhas: [(nome, antes, depois, texto, bom|ruim|igual)], veredito, detalhe} ou None."""
+    a, b = carregar(arq_antes), carregar(arq_depois)
+    if not a or not b:
+        return None
+    ca, cb, linhas = a["col"], b["col"], []
+    veredito, detalhe = "Sem o FPS nas duas sessões, só dá para comparar temperaturas.", ""
+    pares = [("FPS médio", "fps", None)] + ([("Piores momentos", "pior", lambda ms: 1000 / ms)])
+    certeza = {}
+    for nome, k, conv in pares:
+        va, vb = ([conv(x) if x and conv else x for x in c[k]] for c in (ca, cb))
+        x, y = _blocos(va, ca["t"]), _blocos(vb, cb["t"])
+        if not x or not y:
+            continue
+        dif, real = _variou(x, y)
+        certeza[k] = (dif, real, min(len(x), len(y)))
+        linhas.append((nome, f"{sum(x) / len(x):.0f} FPS", f"{sum(y) / len(y):.0f} FPS",
+                       (f"{dif:+.0f} %".replace("-", "−") if real else "dentro da variação normal"),
+                       ("bom" if dif > 0 else "ruim") if real else "igual"))
+    for nome, k, un in (("Processador", "cpu_t", "°C"), ("Placa de vídeo", "gpu_t", "°C"), ("Energia da placa", "gpu_w", "W")):
+        x, y = _media(ca[k]), _media(cb[k])
+        if x is not None and y is not None:
+            d = y - x
+            pouco = abs(d) < (2 if un == "°C" else 5)
+            linhas.append((nome, f"{x:.0f} {un}", f"{y:.0f} {un}", "igual" if pouco else f"{d:+.0f} {un}".replace("-", "−"),
+                           "igual" if pouco else "bom" if d < 0 else "ruim"))
+    if "fps" in certeza:
+        dif, real, n = certeza["fps"]
+        dl, rl, _n = certeza.get("pior", (0, False, 0))
+        if n < 4:
+            veredito, detalhe = "Pouco tempo para comparar", "Jogue pelo menos 3 minutos em cada sessão."
+        elif real:
+            veredito = f"{'Melhorou' if dif > 0 else 'Piorou'} de verdade: {abs(dif):.0f} % {'a mais' if dif > 0 else 'a menos'} de FPS"
+        elif rl:
+            veredito = f"A média ficou igual, mas os piores momentos {'melhoraram' if dl > 0 else 'pioraram'} {abs(dl):.0f} %"
+        else:
+            veredito = "Não mudou: a diferença é a variação normal do jogo"
+        detalhe = detalhe or ("Só vale se você jogou o mesmo trecho, com as mesmas opções gráficas: lugares diferentes do jogo "
+                              "mudam o FPS mais que qualquer ajuste.")
+    return {"linhas": linhas, "veredito": veredito, "detalhe": detalhe, "inicio": a["meta"]["inicio"]}
+
+
+def evolucao(jogo):
+    """(sessões do jogo da mais velha para a mais nova, aviso ou ''). Os números ficam guardados no índice."""
+    ind, mudou, lista = _json(INDICE), False, []
+    arqs = listar_arquivos()
+    nomes = {os.path.basename(a) for a in arqs}
+    for a in arqs:
+        n = os.path.basename(a)
+        chave = round(os.path.getmtime(a))
+        if ind.get(n, {}).get("m") != chave:
+            s = carregar(a)
+            if not s or duracao(s) < MINIMO:
+                continue
+            f = fps_resumo(s["quadros"])
+            ind[n] = {"m": chave, "jogo": s["meta"]["jogo"], "inicio": s["meta"]["inicio"], "seg": round(duracao(s)),
+                      "fps": f and round(f["media"], 1), "low1": f and round(f["low1"], 1), "cpu_t": _r(_media(s["col"]["cpu_t"])),
+                      "gpu_t": _r(_media(s["col"]["gpu_t"])), "driver": s["meta"].get("driver"),
+                      "kernel": s["meta"].get("kernel")}
+            mudou = True
+        if ind[n]["jogo"] == jogo:
+            lista.append(ind[n])
+    if mudou or set(ind) - nomes:
+        _gravar_json(INDICE, {k: v for k, v in ind.items() if k in nomes})
+    lista.sort(key=lambda x: x["inicio"])
+    aviso = ""
+    com = [x for x in lista if x["fps"] and x["seg"] >= 300]
+    if len(com) >= 3:
+        ult = com[-1]
+        for k, nome in (("driver", "driver de vídeo"), ("kernel", "kernel")):
+            velhas = [x["fps"] for x in com[:-1] if x[k] and ult[k] and x[k] != ult[k]]
+            novas = [x["fps"] for x in com if x[k] == ult[k]]
+            if len(velhas) >= 2 and novas:
+                v, n = sum(velhas) / len(velhas), sum(novas) / len(novas)
+                if n < v * 0.92:
+                    aviso = (f"Desde a troca do {nome} (agora {ult[k]}), o FPS caiu {100 - n / v * 100:.0f} %: a média era "
+                             f"{v:.0f} e está em {n:.0f}.")
+                    break
+    return lista, aviso
 
 
 def _anterior(arq, jogo):

@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory() as pasta:
             f.write(json.dumps({"meta": dict(META, jogo=nome, inicio=time.time()), "colunas": sessao.COLUNAS}) + "\n")
             for t in range(300):
                 v = {**BASE, **leituras}
-                f.write(json.dumps([t] + [v[c] for c in sessao.COLUNAS[1:]]) + "\n")
+                f.write(json.dumps([t] + [v.get(c) for c in sessao.COLUNAS[1:]]) + "\n")
             f.write(json.dumps({"ev": "estado", "gamemode": modo, "mangohud": bool(quadros), "modo_jogo": modo}) + "\n")
             f.write(json.dumps({"ev": "programas", "lista": progs}) + "\n" + json.dumps({"ev": "quadros", "h": quadros}) + "\n")
             f.write('[1, 2, "linha cortada')
@@ -42,4 +42,28 @@ with tempfile.TemporaryDirectory() as pasta:
         erros = [f"faltou: {x}" for x in tem if x not in texto] + [f"sobrou: {x}" for x in nao_tem if x in texto]
         falhas += len(erros)
         print("ok   " if not erros else "FALHA", nome, *erros)
+    # engasgos com causa conhecida, e antes/depois com e sem diferença de verdade
+    import random
+    random.seed(1)
+
+    def cria(nome, fps, eventos=(), marcas=()):
+        arq = os.path.join(pasta, nome + ".jsonl")
+        with open(arq, "w") as f:
+            f.write(json.dumps({"meta": dict(META, jogo="J", inicio=1), "colunas": sessao.COLUNAS}) + "\n")
+            for t in range(600):
+                v = {**BASE, "fps": fps + random.gauss(0, 3), "pior": 25, **dict(eventos).get(t, {})}
+                f.write(json.dumps([t] + [v.get(c) for c in sessao.COLUNAS[1:]]) + "\n")
+            f.write("".join(json.dumps({"ev": "marca", "t": m}) + "\n" for m in marcas))
+            f.write(json.dumps({"ev": "quadros", "h": {"16.0": 1000}}) + "\n")
+        return arq
+    a, b, c = cria("a", 60), cria("b", 60), cria("c", 70)
+    e = cria("e", 60, {100: {"fps": 20, "pior": 200, "vram": 7.9 * GB}, 300: {"pior": 900, "lido": 3e8}}, [305, 500])
+    ms = sessao.analisar(e)["momentos"]
+    for nome, ok in (("igual não vira melhora", "Não mudou" in sessao.comparar(a, b)["veredito"]),
+                     ("melhora de verdade", "Melhorou de verdade" in sessao.comparar(a, c)["veredito"]),
+                     ("piora de verdade", "Piorou" in sessao.comparar(c, a)["veredito"]),
+                     ("momentos e causas", [m["t"] for m in ms] == [100, 300, 500] and "memória de vídeo" in ms[0]["causas"][0]
+                      and "disco" in ms[1]["causas"][0] and [m["marcado"] for m in ms] == [False, True, True])):
+        falhas += not ok
+        print("ok   " if ok else "FALHA", nome)
 sys.exit(1 if falhas else 0)

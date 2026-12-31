@@ -1,4 +1,5 @@
 """Control Center: a página de relatórios do XRay (o resumo de cada sessão de jogo, com as melhorias)."""
+import os
 import threading
 import time
 
@@ -124,6 +125,8 @@ class Relatorio(Gtk.Box):
         rol = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         rol.add(self.lista)
         lado.pack_start(rol, True, True, 0)
+        self.horas = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        lado.pack_start(self.horas, False, False, 4)
         self.pack_start(lado, False, False, 0)
         self.rol = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         self.pack_start(self.rol, True, True, 0)
@@ -131,8 +134,9 @@ class Relatorio(Gtk.Box):
     def carregar(self, arq=None):
         """Relê a lista e mostra `arq` (ou a mais nova)."""
         def ler():
-            sessoes = sessao.listar()
+            sessoes, horas = sessao.listar(), sessao.tempo_jogado()
             GLib.idle_add(self._listar, sessoes, arq)
+            GLib.idle_add(self._mostrar_horas, horas)
         threading.Thread(target=ler, daemon=True).start()
 
     def _listar(self, sessoes, arq):
@@ -160,6 +164,22 @@ class Relatorio(Gtk.Box):
         self.lista.select_row(escolhida)
         return False
 
+    def _mostrar_horas(self, h):
+        for w in self.horas.get_children():
+            self.horas.remove(w)
+        if h["total"]:
+            self.horas.pack_start(rot("TEMPO JOGADO", "titulo"), False, False, 4)
+            for nome, seg in [("Últimos 7 dias", h["semana"])] + h["jogos"][:4]:
+                l = Gtk.Box(spacing=8)
+                n = rot(nome, "sub")
+                n.set_ellipsize(3)
+                l.pack_start(n, True, True, 0)
+                l.pack_end(rot(tempo(seg), "numero"), False, False, 0)
+                self.horas.pack_start(l, False, False, 0)
+            self.horas.set_tooltip_text("Conta só o tempo com o XRay aberto")
+        self.horas.show_all()
+        return False
+
     def _vazio(self):
         c = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, valign=Gtk.Align.CENTER)
         c.pack_start(rot("Nenhuma sessão gravada ainda", "medio", 0.5), False, False, 0)
@@ -179,6 +199,11 @@ class Relatorio(Gtk.Box):
 
         def ler():
             r, s = sessao.analisar(arq), sessao.carregar(arq)
+            if r:
+                r["evolucao"], r["aviso_evolucao"] = sessao.evolucao(r["jogo"])
+                ref = sessao.ler_antes().get(r["jogo"])
+                r["e_antes"] = ref == os.path.basename(arq)
+                r["comparado"] = sessao.comparar(os.path.join(sessao.PASTA, ref), arq) if ref and not r["e_antes"] else None
             GLib.idle_add(lambda: (self.atual == arq and r and self._conteudo(self._montar(r, s)), False)[1])
         threading.Thread(target=ler, daemon=True).start()
 
@@ -195,8 +220,19 @@ class Relatorio(Gtk.Box):
         topo = Gtk.Box(spacing=12)
         topo.pack_start(rot(r["jogo"], "cabecalho"), False, False, 0)
         topo.pack_start(rot(f"{quando(r['inicio'])} · {tempo(r['segundos'])} de jogo", "sub"), False, False, 0)
+        b_img = Gtk.Button(label="Copiar como imagem")
+        b_img.set_tooltip_text("Um cartão com o resumo, para colar no Discord. Fica guardado também em Imagens/XRay")
+        b_img.connect("clicked", lambda b: self.acao("imagem", r, b))
+        topo.pack_end(b_img, False, False, 0)
+        b_antes = Gtk.ToggleButton(label="Usar como “antes”", active=r["e_antes"])
+        b_antes.set_tooltip_text("Marque, mude o que quiser testar e jogue de novo o mesmo trecho: a próxima sessão deste jogo "
+                                 "mostra se melhorou de verdade")
+        b_antes.connect("toggled", lambda b: (sessao.marcar_antes(r["arq"], b.get_active()), self._abrir(r["arq"])))
+        topo.pack_end(b_antes, False, False, 0)
         cx.pack_start(topo, False, False, 0)
         cx.pack_start(self._resumo(r), False, False, 0)
+        if r["comparado"]:
+            cx.pack_start(self._antes_depois(r["comparado"]), False, False, 0)
         meio = Gtk.Box(spacing=14)
         meio.pack_start(self._melhorias(r), True, True, 0)
         lado = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
@@ -207,6 +243,8 @@ class Relatorio(Gtk.Box):
             lado.pack_start(self._programas(r["programas"]), False, False, 0)
         meio.pack_start(lado, False, False, 0)
         cx.pack_start(meio, False, False, 0)
+        if r["momentos"] or r["fps"]:
+            cx.pack_start(self._momentos(r), False, False, 0)
         col, t = s["col"], s["col"]["t"]
         graficos = Gtk.Box(spacing=14, homogeneous=True)
         if any(v is not None for v in col["fps"]):
@@ -216,6 +254,8 @@ class Relatorio(Gtk.Box):
         graficos.pack_start(self._grafico("USO", t, [("Processador", DESTAQUE, col["cpu"]),
                                                      ("Placa de vídeo", SEGUNDA, col["gpu"])], "%", 100), True, True, 0)
         cx.pack_start(graficos, False, False, 0)
+        if len(r["evolucao"]) >= 2:
+            cx.pack_start(self._evolucao(r), False, False, 0)
         cx.pack_start(self._tabela(r), False, False, 0)
         return cx
 
@@ -273,6 +313,94 @@ class Relatorio(Gtk.Box):
                 b.connect("clicked", lambda b, t=tipo, v=valor: self.acao(t, v, b))
                 l.pack_end(b, False, False, 0)
             c.pack_start(l, False, False, 5)
+        return c
+
+    def _momentos(self, r):
+        c = self._cartao("MOMENTOS RUINS")
+        if not r["momentos"]:
+            c.pack_start(rot("Nenhum engasgo nesta sessão.", "sub"), False, False, 0)
+        g = Gtk.Grid(column_spacing=22, row_spacing=7)
+        for i, m in enumerate(r["momentos"]):
+            seg = int(m["t"])
+            g.attach(rot(f"{seg // 3600}:{seg // 60 % 60:02d}:{seg % 60:02d}" if seg >= 3600 else f"{seg // 60}:{seg % 60:02d}",
+                         "numero", 1), 0, i, 1, 1)
+            g.attach(rot(m["titulo"] + (f", por {m['dura']:.0f} s" if m["dura"] >= 3 else ""), "medio-lista"), 1, i, 1, 1)
+            causa = "; ".join(m["causas"][:2]) or "nada no limite: costuma ser do próprio jogo"
+            t = rot(causa[0].upper() + causa[1:], "sub")
+            t.set_ellipsize(3)
+            t.set_hexpand(True)
+            t.set_tooltip_text(causa)
+            g.attach(t, 2, i, 1, 1)
+            if m["marcado"]:
+                g.attach(rot("você marcou", "nota"), 3, i, 1, 1)
+        c.pack_start(g, False, False, 0)
+        if not r["marcas"]:
+            c.pack_start(rot("Durante o jogo, Ctrl+Alt+N marca “travou aqui”.", "sub"), False, False, 0)
+        return c
+
+    def _antes_depois(self, x):
+        c = self._cartao("ANTES E DEPOIS")
+        c.pack_start(rot(x["veredito"], "medio"), False, False, 0)
+        g = Gtk.Grid(column_spacing=34, row_spacing=5)
+        for j, t in enumerate(("", f"Antes ({quando(x['inicio'])})", "Agora", "Diferença")):
+            g.attach(rot(t, "sub", 1 if j else 0), j, 0, 1, 1)
+        for i, (nome, a, b, dif, tipo) in enumerate(x["linhas"], 1):
+            g.attach(rot(nome, "sub"), 0, i, 1, 1)
+            g.attach(rot(a, "numero", 1), 1, i, 1, 1)
+            g.attach(rot(b, "numero", 1), 2, i, 1, 1)
+            g.attach(rot(dif, {"bom": "bom", "ruim": "ruim", "igual": "sub"}[tipo], 1), 3, i, 1, 1)
+        c.pack_start(g, False, False, 0)
+        if x["detalhe"]:
+            c.pack_start(rot(x["detalhe"], "sub", quebra=True), False, False, 0)
+        return c
+
+    def _evolucao(self, r):
+        c = self._cartao()
+        l = r["evolucao"][-20:]
+        topo = Gtk.Box(spacing=12)
+        topo.pack_start(rot(f"EVOLUÇÃO: AS ÚLTIMAS {len(l)} SESSÕES", "titulo"), False, False, 0)
+        tem_fps = any(x["fps"] for x in l)
+        series = [("FPS médio", DESTAQUE, [x["fps"] for x in l])] if tem_fps else []
+        series += [("Placa de vídeo (°C)" if tem_fps else "Placa de vídeo", SEGUNDA, [x["gpu_t"] for x in l])]
+        if not tem_fps:
+            series.insert(0, ("Processador", DESTAQUE, [x["cpu_t"] for x in l]))
+        for nome, cor, _v in series:
+            p = Gtk.DrawingArea(valign=Gtk.Align.CENTER)
+            p.set_size_request(10, 10)
+            p.connect("draw", lambda _w, cr, cor=cor: (cr.set_source_rgb(*cor), cr.arc(5, 5, 5, 0, 6.3), cr.fill(), False)[-1])
+            topo.pack_start(p, False, False, 0)
+            topo.pack_start(rot(nome, "sub"), False, False, 0)
+        c.pack_start(topo, False, False, 0)
+        if r["aviso_evolucao"]:
+            c.pack_start(rot(r["aviso_evolucao"], "nota", quebra=True), False, False, 0)
+        area = Gtk.DrawingArea()
+        area.set_size_request(-1, 130)
+
+        def desenhar(w, cr):
+            a = w.get_allocation()
+            x0, larg, alt = 42, a.width - 84, a.height - 34
+            topo_v = max((v for _n, _c, vs in series for v in vs if v), default=1) * 1.15
+            cr.select_font_face("Sans")
+            cr.set_font_size(10)
+            for n_serie, (_n, cor, vs) in enumerate(series):
+                cr.set_source_rgb(*cor)
+                cr.set_line_width(2)
+                pts = [(x0 + larg * i / max(len(vs) - 1, 1), 14 + alt - alt * v / topo_v, v) for i, v in enumerate(vs) if v]
+                for i, (x, y, _v) in enumerate(pts):
+                    cr.line_to(x, y) if i else cr.move_to(x, y)
+                cr.stroke()
+                for x, y, v in pts:
+                    cr.arc(x, y, 3.5, 0, 6.3)
+                    cr.fill()
+                    cr.move_to(x - 7, y + 17 if n_serie else y - 8)         # um rótulo em cima, o outro embaixo
+                    cr.show_text(f"{v:.0f}")
+            cr.set_source_rgba(0.6, 0.62, 0.68, 0.9)
+            for i, x in enumerate(l):
+                if i % max(1, len(l) // 8) == 0:
+                    cr.move_to(x0 + larg * i / max(len(l) - 1, 1) - 13, a.height - 3)
+                    cr.show_text(time.strftime("%d/%m", time.localtime(x["inicio"])))
+        area.connect("draw", desenhar)
+        c.pack_start(area, False, False, 0)
         return c
 
     def _limite(self, lim):
@@ -346,7 +474,7 @@ class Relatorio(Gtk.Box):
         c.pack_start(g, False, False, 0)
         f = r["fps"]
         if f:
-            c.pack_start(rot(f"{f['quadros']} medições de quadro"
+            c.pack_start(rot(f"{f['quadros']} quadros medidos"
                              + (f" · 0,1 % piores: {f['low01']:.0f} FPS" if f["low01"] else "")
-                             + ". O MangoHud mede 10 vezes por segundo.", "sub"), False, False, 0)
+                             + ".", "sub"), False, False, 0)
         return c
