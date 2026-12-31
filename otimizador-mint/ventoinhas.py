@@ -76,10 +76,13 @@ class NVML:
             self.ok = self.l.nvmlInit_v2() == 0
         except OSError:
             self.l = None
+        self._placas = []
 
     def placas(self):
         if not self.ok:
             return []
+        if self._placas:            # a lista não muda com o PC ligado, e montá-la custa 2 ms
+            return self._placas
         n = ctypes.c_uint()
         if self.l.nvmlDeviceGetCount_v2(ctypes.byref(n)):
             return []
@@ -97,6 +100,7 @@ class NVML:
                 mn.value, mx.value = 30, 100
             r.append({"indice": i, "h": h, "nome": nome.value.decode(errors="replace"), "fans": fans.value,
                       "min": mn.value or 30, "max": mx.value or 100})
+        self._placas = r
         return r
 
     def temp(self, h):

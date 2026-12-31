@@ -56,7 +56,7 @@ cat > ~/.config/autostart/otimizador-mint-verificar.desktop <<AUTO
 Type=Application
 Name=Control Center: verificar ajustes
 Comment=Avisa se algum ajuste ligado parou de valer depois de reiniciar
-Exec=sh -c "sleep 60; $DEST/otimizador-mint-gui.py --verificar"
+Exec=sh -c "sleep 60; exec nice -n 19 ionice -c 3 $DEST/otimizador-mint-gui.py --verificar"
 NoDisplay=true
 X-GNOME-Autostart-enabled=true
 AUTO

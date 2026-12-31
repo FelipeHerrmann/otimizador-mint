@@ -218,7 +218,7 @@ class ControleMixin:
                           f"{p.get('max_w') or 0:.0f} W" if p.get("max_w") else p["fab"])
 
     def _pv_tique(self):
-        if not self.pv_w or self.conteudo.get_visible_child_name() != "placavideo":
+        if not self.pv_w or not self._ao_vivo("placavideo"):
             return True
         def trabalho():
             ps = {p["id"]: p for p in ct.gpus()}
@@ -350,7 +350,7 @@ class ControleMixin:
         return g.pagina_rolavel(conteudo)
 
     def _pr_tique(self, forcar=False):
-        if self.pr_lendo or (not forcar and self.conteudo.get_visible_child_name() != "processos"):
+        if self.pr_lendo or (not forcar and not self._ao_vivo("processos", self.pr_lista)):
             return True
         self.pr_lendo = True
 

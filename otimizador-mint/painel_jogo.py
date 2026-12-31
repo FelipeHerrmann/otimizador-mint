@@ -126,7 +126,10 @@ def cor_temp(t, lim=95):
 
 # ================================================================ leituras
 class Leitor:
-    """Lê tudo a cada segundo numa thread: a tela só desenha o que já está pronto."""
+    """Lê tudo numa thread de prioridade baixa: a tela só desenha o que já está pronto, e o jogo passa na frente.
+
+    `ritmo` é o que a tela pede: "vivo" segue o "Atualiza"; "relatorio" lê no máximo uma vez por segundo; "escondido"
+    (minimizado ou coberto por outra janela) também, e a cada 5 s se não houver jogo para gravar."""
 
     def __init__(self, ao_terminar):
         self.dados = {}
@@ -134,6 +137,7 @@ class Leitor:
         self.trava, self.parado, self.pid = threading.Lock(), False, 0
         self.intervalo = ler_intervalo()
         self.hist = {k: deque(maxlen=int(HIST / VELOCIDADES[0][0]) + 10) for k in ("cpu_t", "gpu_t", "cpu_u", "gpu_u")}
+        self.ritmo = "vivo"
         self.custo = 0.0          # quanto cada leitura leva (s), para mostrar o peso do tempo real
         self.nv = None
         try:
@@ -189,10 +193,20 @@ class Leitor:
         d["watts_max"] = self.watts_max
         d["watts_lim"] = lim.value / 1000 if l.nvmlDeviceGetEnforcedPowerLimit(h, C.byref(lim)) == 0 else None
         d["clock"] = clk.value if l.nvmlDeviceGetClockInfo(h, 0, C.byref(clk)) == 0 else None
-        d["fan"] = self.nv.velocidade(h, 0) if g.get("fans") else None
+        # a velocidade da ventoinha é a pergunta mais lenta do driver (3,6 ms): vem da leitura das ventoinhas
+        d["fan"] = next((v["pct"] for v in getattr(self, "fans", []) if v["tipo"] == "nvidia" and v["gpu"] == g["indice"]), None)
         return d
 
+    def pausa(self):
+        if self.ritmo == "escondido" and not self.jogo:
+            return max(5.0, self.intervalo)
+        return self.intervalo if self.ritmo == "vivo" else max(1.0, self.intervalo)
+
     def _laco(self):
+        try:
+            os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 10)      # no Linux vale só para esta thread
+        except OSError:
+            pass
         while not self.parado:
             t0 = time.perf_counter()
             try:
@@ -203,7 +217,7 @@ class Leitor:
             except Exception:     # noqa: BLE001 - uma leitura falhou: tenta de novo na próxima
                 pass
             self.custo = self.custo * 0.8 + (time.perf_counter() - t0) * 0.2
-            time.sleep(max(0.05, self.intervalo - (time.perf_counter() - t0)))
+            time.sleep(max(0.05, self.pausa() - (time.perf_counter() - t0)))
 
     def _ler(self):
         agora = time.time()
@@ -222,8 +236,8 @@ class Leitor:
              "lido": (disco.read_bytes - self.disco0.read_bytes) / dt if disco and self.disco0 else 0,
              "gravado": (disco.write_bytes - self.disco0.write_bytes) / dt if disco and self.disco0 else 0,
              "gpu": self._gpu()}
-        # a rotação das ventoinhas muda devagar: no tempo real elas são lidas uma vez por segundo, o resto mais rápido
-        if agora - getattr(self, "fans_t", 0) >= 0.95 or "fans" not in self.dados:
+        # a rotação das ventoinhas muda devagar e é a leitura mais cara: de 2 em 2 segundos, e só com a tela à vista
+        if (self.ritmo == "vivo" and agora - getattr(self, "fans_t", 0) >= 1.95) or "fans" not in self.dados:
             self.fans, self.estado, self.fans_t = vt.ventoinhas(), self._estado_fans(), agora
         d["fans"], d["estado_fans"] = self.fans, self.estado
         self.rede0, self.disco0, self.t0 = rede, disco, agora
@@ -527,6 +541,10 @@ class Painel(Gtk.Window):
         self.telinha = nm.Telinha(self, self.vaga, self._telinha_mudou)
         self.connect("key-press-event", self._tecla)
         self.connect("destroy", self._fechar)
+        self.minimizado = self.coberto = False
+        self.add_events(Gdk.EventMask.VISIBILITY_NOTIFY_MASK)
+        self.connect("window-state-event", self._mudou_visao)
+        self.connect("visibility-notify-event", self._mudou_visao)
         if sozinho:                       # aberto pela bandeja no começo de um jogo: o teclado continua no jogo
             self.set_focus_on_map(False)
         self.set_default_size(1600, 980)
@@ -697,6 +715,7 @@ class Painel(Gtk.Window):
         for k, b in self.abas.items():
             b.set_active(k == pagina)
         self.mexendo = False
+        self._acertar_ritmo()
         if pagina == "relatorio":
             self.relatorio.carregar(arq)
         if self.telinha.win:
@@ -823,6 +842,7 @@ class Painel(Gtk.Window):
             self._esconder_vaga()
 
     def _fechar(self, *_):
+        GLib.source_remove(self.id_tique)
         self.telinha.soltar()
         self.leitor.encerrar()
 
@@ -950,7 +970,26 @@ class Painel(Gtk.Window):
         self.leitor.intervalo = seg
         gravar_cfg("painel_intervalo", seg)
         GLib.source_remove(self.id_tique)
-        self.id_tique = GLib.timeout_add(int(seg * 1000), self._tique)
+        self.id_tique = GLib.timeout_add(int(seg * 1000) if self.leitor.ritmo == "vivo" else 1000, self._tique)
+
+    def _mudou_visao(self, _w, ev):
+        if ev.type == Gdk.EventType.WINDOW_STATE:
+            self.minimizado = bool(ev.new_window_state & Gdk.WindowState.ICONIFIED)
+        else:
+            self.coberto = ev.state == Gdk.VisibilityState.FULLY_OBSCURED
+        self._acertar_ritmo()
+        return False
+
+    def _acertar_ritmo(self):
+        antes = self.leitor.ritmo
+        self.leitor.ritmo = "escondido" if self.minimizado or self.coberto else \
+            "vivo" if self.paginas.get_visible_child_name() == "vivo" else "relatorio"
+        if self.leitor.ritmo != antes:
+            GLib.source_remove(self.id_tique)
+            self.id_tique = GLib.timeout_add(int(self.leitor.pausa() * 1000) if self.leitor.ritmo == "vivo" else 1000,
+                                             self._tique)
+            if self.leitor.ritmo == "vivo":
+                self._tique()
 
     def _tecla(self, _w, ev):
         if ev.keyval == Gdk.KEY_Escape:
@@ -966,6 +1005,10 @@ class Painel(Gtk.Window):
     def _tique(self):
         d = self.leitor.dados
         if not d:
+            return True
+        if self.leitor.ritmo != "vivo":         # nada disso está à vista; só o modo jogo automático precisa saber do jogo
+            self.h_hora.set_text(time.strftime("%H:%M"))
+            self._jogo(d)
             return True
         self.h_hora.set_text(time.strftime("%H:%M"))
         uso = self.leitor.custo / max(self.leitor.intervalo, 0.05) * 100
@@ -1009,7 +1052,9 @@ class Painel(Gtk.Window):
             self.c_es[k].set_text(f"{_v(b / 2**20, 1)} MB/s" if b >= 2**20 else f"{b / 1024:.0f} KB/s")
         self.g_temp.queue_draw()
         self.g_uso.queue_draw()
-        self._ventoinhas(d)
+        if self.leitor.fans_t != getattr(self, "fans_vistas", 0):
+            self.fans_vistas = self.leitor.fans_t
+            self._ventoinhas(d)
         return True
 
     def _desenhar_nucleos(self, area, nucleos):
@@ -1036,8 +1081,8 @@ class Painel(Gtk.Window):
 
     # ---------------------------------------------------------------- ventoinhas
     def _servico_ativo(self):
-        return subprocess.run(["systemctl", "is-active", "otimizador-mint-ventoinhas.service"], capture_output=True,
-                              text=True).stdout.strip() == "active"
+        # a pasta do serviço no cgroup existe enquanto ele roda: não precisa abrir o systemctl a cada 5 s
+        return os.path.isdir("/sys/fs/cgroup/system.slice/otimizador-mint-ventoinhas.service")
 
     def _ventoinhas(self, d):
         fans = d["fans"]

@@ -121,10 +121,12 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
 - **XRay** (`painel_jogo.py`, página Jogos, Início, bandeja ou menu de aplicativos): a tela do modo de jogo, em tela cheia
   no monitor que não é o principal. Mostra o jogo aberto, o FPS (do MangoHud), processador, placa de vídeo (NVML),
   memória, rede, disco e ventoinhas, com gráficos de 2 minutos. A curva de cada ventoinha é editável ali e grava
-  `/etc/otimizador-mint/ventoinhas.json` ao soltar o ponto. "Atualiza" vai do tempo real (0,2 s; ventoinhas a cada 1 s) a
+  `/etc/otimizador-mint/ventoinhas.json` ao soltar o ponto. "Atualiza" vai do tempo real (0,2 s; ventoinhas a cada 2 s) a
   5 s. É uma janela só: chamar de novo manda o pedido para a aberta (`--alternar`, `--navegador`, `--relatorio`,
   `--sozinho`, `--monitor N`, `--janela`). Atalhos `atalhoxray`: Ctrl+Alt+X abre e fecha, Ctrl+Alt+B é o navegador; dentro
   dele, Ctrl+B e Ctrl+R (relatórios).
+  - **Gasto:** a leitura roda numa thread com nice 10. Minimizado ou coberto, o XRay não desenha e lê a cada 5 s (1 s se houver
+    jogo para gravar); no relatório, a cada 1 s. As ventoinhas, a leitura mais cara, vão de 2 em 2 s.
   - **Modo jogo** com um interruptor e "Ligar sozinho com o jogo" (só liga se não precisar pedir a senha, e só desliga o
     que ele mesmo ligou).
   - **Navegador numa telinha** (`navegador_mini.py`): encaixa a janela do navegador da pessoa, com os logins dela, num

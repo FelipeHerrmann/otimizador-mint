@@ -1,5 +1,12 @@
 # Novidades do Control Center FH
 
+## 1.55
+- **Muito mais leve durante o jogo.** O XRay gasta menos ao vivo e quase nada quando está minimizado, coberto por outra janela ou no relatório. A leitura dos sensores roda com prioridade baixa, então o jogo sempre passa na frente. Minimizado, ele continua gravando a sessão.
+- **Control Center parado não gasta mais nada:** um ícone de "carregando" escondido se redesenhava 60 vezes por segundo o tempo todo. As páginas ao vivo param com a janela minimizada e vão mais devagar quando você está em outro programa.
+- Corrigido: **Placa de vídeo** e **Processos** não se atualizavam sozinhas. A lista de processos agora se renova a cada 3 segundos e espera se o mouse estiver num botão.
+- A conferência dos ajustes no login roda com a menor prioridade.
+- O navegador aberto pela telinha do XRay não guarda mais o tamanho pequeno para a próxima vez.
+
 ## 1.54
 - **XRay:** o monitor de jogo mudou de nome e virou a tela do modo de jogo. No topo ficam o jogo aberto, o FPS ao vivo e o **modo jogo**, que também pode ligar e desligar sozinho com o jogo.
 - **Relatório da jogatina:** o XRay grava a sessão enquanto você joga e, quando o jogo fecha, mostra o resumo: FPS médio e piores momentos, temperaturas, energia, o que segurou o FPS, programas abertos junto e a comparação com a vez anterior.

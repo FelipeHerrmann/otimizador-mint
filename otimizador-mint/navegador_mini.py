@@ -215,9 +215,11 @@ class Telinha:
     def fechar(self):
         """Fecha a janela que a telinha abriu; a emprestada só volta para o lugar dela."""
         if self.win and not self.emprestada:
-            w, self.win, self.escondida = self.win, None, False
-            w.close(GdkX11.x11_get_server_time(self.dono.get_window()))
-            self.ao_mudar("")
+            # volta ao tamanho normal antes de fechar: o navegador guarda o último tamanho para a próxima vez
+            w = self.win
+            self.soltar()
+            GLib.timeout_add(300, lambda: (w in self.tela.get_windows() and w.close(
+                GdkX11.x11_get_server_time(self.dono.get_window()) if self.dono.get_window() else 0), False)[1])
         else:
             self.soltar()
             self.ao_mudar("")

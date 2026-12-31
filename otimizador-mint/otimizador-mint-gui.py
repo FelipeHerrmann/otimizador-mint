@@ -1273,6 +1273,14 @@ def linha_lista(icone, titulo, sub, direita=None, tags=()):
     return row, d
 
 
+def girador():
+    """Spinner que só gira enquanto dá para ver. Um ativo escondido redesenhava a janela 60 vezes por segundo, para sempre."""
+    s = Gtk.Spinner()
+    s.connect("map", lambda s: s.start())
+    s.connect("unmap", lambda s: s.stop())
+    return s
+
+
 def nova_lista():
     return classe(Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE), "lista")
 
@@ -2818,6 +2826,27 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
         if nome in self.menu_rows:
             self.menu.select_row(self.menu_rows[nome])
 
+    def _ao_vivo(self, pagina, lista=None):
+        """A página deve se atualizar agora? Só aberta e visível: minimizada, para; sem o foco (com um jogo na frente,
+        por exemplo), atualiza uma vez a cada 4. Com o mouse num botão da lista ela espera, para ele não sumir no clique."""
+        if self.abas.get_visible_child_name() != pagina or self.conteudo.get_visible_child_name() != "paginas":
+            return False
+        jan = self.get_window()
+        if not jan or jan.get_state() & Gdk.WindowState.ICONIFIED:
+            return False
+        if not self.is_active():
+            self.sem_foco = getattr(self, "sem_foco", {})
+            self.sem_foco[pagina] = (self.sem_foco.get(pagina, 0) + 1) % 4
+            return self.sem_foco[pagina] == 0
+        if lista is not None and self._mouse_em_botao(lista):
+            return False
+        return True
+
+    def _mouse_em_botao(self, w):
+        if isinstance(w, Gtk.Button):
+            return bool(w.get_state_flags() & Gtk.StateFlags.PRELIGHT)
+        return isinstance(w, Gtk.Container) and any(self._mouse_em_botao(c) for c in w.get_children())
+
     def _trocou_aba(self, *_):
         aba = self.abas.get_visible_child_name()
         if inicio_gui and aba in TITULOS and self.get_visible():
@@ -2830,7 +2859,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
         if aba == "programas" and not self.ap_lidos:
             self._ler_programas()
         if aba == "monitor":
-            self._tick_monitor()
+            self._tick_monitor(forcar=True)
             if not self.disco_lido:
                 self._ler_saude_disco()
         if aba == "sistema":
@@ -3754,7 +3783,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
     def _pagina_progresso(self):
         raiz = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=28)
         topo = Gtk.Box(spacing=16)
-        self.p_icone = Gtk.Spinner(active=True)
+        self.p_icone = Gtk.Spinner()
         self.p_icone.set_size_request(40, 40)
         self.p_img_ok = classe(Gtk.Image.new_from_icon_name("emblem-ok-symbolic", Gtk.IconSize.DIALOG), "icone-redondo")
         self.p_img_ok.set_no_show_all(True)
@@ -3800,7 +3829,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
         espera = Gtk.Image.new_from_icon_name("content-loading-symbolic", Gtk.IconSize.BUTTON)
         espera.set_opacity(0.35)
         pilha.add_named(espera, "espera")
-        pilha.add_named(Gtk.Spinner(active=True), "rodando")
+        pilha.add_named(girador(), "rodando")
         pilha.add_named(Gtk.Image.new_from_icon_name("emblem-ok-symbolic", Gtk.IconSize.BUTTON), "ok")
         caixa.pack_start(pilha, False, False, 0)
         caixa.pack_start(rotulo(nome_item(iid)), True, True, 0)
@@ -4501,8 +4530,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
 
     # ---- números ao vivo (a cada 2 s, só com a página aberta)
     def _sc_tick(self):
-        if self.abas.get_visible_child_name() != "saude" or not self.sc_comps or self.sc_vivo \
-                or not self.is_active():
+        if not self.sc_comps or self.sc_vivo or not self._ao_vivo("saude"):
             return True
         self.sc_vivo = True
         comps = list(self.sc_comps)
@@ -5480,6 +5508,8 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
             if self.abas.get_visible_child_name() == "ventoinhas" and not self.vt_lido:
                 self._vt_ler(forcar=True)
             return True
+        if not self._ao_vivo("ventoinhas"):
+            return True
         self.vt_vivo = True
         ws = dict(self.vt_w)
 
@@ -5540,7 +5570,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
         for w in self.rgb_caixa.get_children():
             self.rgb_caixa.remove(w)
         linha = Gtk.Box(spacing=8)
-        linha.pack_start(Gtk.Spinner(active=True), False, False, 0)
+        linha.pack_start(girador(), False, False, 0)
         linha.pack_start(rotulo("Procurando o que tem RGB neste PC… (leva alguns segundos)", "status"), False, False, 0)
         self.rgb_caixa.pack_start(linha, False, False, 0)
         self.rgb_caixa.show_all()
@@ -8002,8 +8032,8 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
         self.m_hd_s.set_text(" · ".join(partes) + ("\nFaça backup e pense em trocar o disco" if ruim else ""))
         return False
 
-    def _tick_monitor(self):
-        if self.abas.get_visible_child_name() != "monitor":
+    def _tick_monitor(self, forcar=False):
+        if not forcar and not self._ao_vivo("monitor", self.m_lista):
             return True
         total, ocioso, iowait = ler_cpu()
         t0, o0, w0 = self.cpu_ant

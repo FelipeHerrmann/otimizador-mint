@@ -262,54 +262,92 @@ def explicar(nome, exe=""):
     return ""
 
 
-def processos(amostra=1.0):
-    """Os programas que mais pesam agora, agrupados por nome: [{nome, pids, cpu, mem, usuario, nice, explicacao}]."""
-    import psutil
-    procs = []
-    for p in psutil.process_iter(["pid", "name", "username", "nice", "exe"]):
+def _ler_processos():
+    """{pid: (nome, ticks de processador, RAM em bytes, prioridade, uid)}, com uma leitura por processo."""
+    r, pagina = {}, os.sysconf("SC_PAGE_SIZE")
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
         try:
-            p.cpu_percent(None)
-            procs.append(p)
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            fd = os.open(f"/proc/{d}/stat", os.O_RDONLY)
+            try:
+                linha, uid = os.read(fd, 1024).decode(errors="replace"), os.fstat(fd).st_uid
+            finally:
+                os.close(fd)
+            fim = linha.rindex(")")
+            c = linha[fim + 2:].split()
+            r[int(d)] = (linha[linha.index("(") + 1:fim], int(c[11]) + int(c[12]), int(c[21]) * pagina, int(c[16]), uid)
+        except (OSError, ValueError, IndexError):
             pass
-    time.sleep(amostra)
-    grupos = {}
-    ncpu = psutil.cpu_count() or 1
-    eu = psutil.Process().pid
-    for p in procs:
-        try:
-            if p.pid == eu:
-                continue
-            cpu = p.cpu_percent(None) / ncpu
-            mem = p.memory_info().rss
-            nome = p.info["name"] or "?"
-            if nome.startswith("kworker"):
-                nome = "kworker"
-            g = grupos.setdefault((nome, p.info["username"]), {"nome": nome, "pids": [], "cpu": 0.0, "mem": 0,
-                                                              "usuario": p.info["username"], "nice": p.info["nice"],
-                                                              "exe": p.info["exe"] or ""})
-            g["pids"].append(p.pid)
-            g["cpu"] += cpu
-            g["mem"] += mem
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
-            pass
-    # sem memória (threads do kernel) não interessa; quem usa pouco processador fica ordenado pela memória
-    r = sorted((g for g in grupos.values() if g["mem"] > 0),
-               key=lambda g: (round(g["cpu"]) if g["cpu"] >= 1 else 0, g["mem"]), reverse=True)
-    for g in r:
-        g["explicacao"] = explicar(g["nome"], g["exe"])
     return r
 
 
-def jogo_aberto():
-    """Nome do jogo aberto, ou ''."""
-    return jogo_processo()[0]
+def processos(amostra=1.0, quantos=30):
+    """Os programas que mais pesam agora, agrupados por nome: [{nome, pids, cpu, mem, usuario, nice, exe, explicacao}]."""
+    import pwd
+    antes, t0 = _ler_processos(), time.monotonic()
+    time.sleep(amostra)
+    depois, dt = _ler_processos(), time.monotonic() - t0
+    por_tick = 100 / os.sysconf("SC_CLK_TCK") / dt / (os.cpu_count() or 1)
+    grupos, eu = {}, os.getpid()
+    for pid, (nome, ticks, mem, nice, uid) in depois.items():
+        if pid == eu or not mem:          # sem memória são as threads do kernel: não interessam
+            continue
+        base = nome
+        if len(nome) == 15:                # o kernel corta o nome em 15 letras: o resto vem da linha de comando
+            inteiro = os.path.basename(_ler(f"/proc/{pid}/cmdline").split("\0")[0])
+            nome = inteiro if inteiro.startswith(nome) else nome
+        if uid == 0:                       # o /proc de um processo protegido aparece como do root: confere o dono de verdade
+            m = re.search(r"^Uid:\s+(\d+)", _ler(f"/proc/{pid}/status"), re.M)
+            uid = int(m.group(1)) if m else 0
+        g = grupos.setdefault((nome, uid), {"nome": nome, "pids": [], "cpu": 0.0, "mem": 0, "nice": nice})
+        g["pids"].append(pid)
+        g["mem"] += mem
+        if pid in antes and antes[pid][0] == base:
+            g["cpu"] += max(0, ticks - antes[pid][1]) * por_tick
+    # quem usa pouco processador fica ordenado pela memória
+    ordem = sorted(grupos.items(), key=lambda kv: (round(kv[1]["cpu"]) if kv[1]["cpu"] >= 1 else 0, kv[1]["mem"]),
+                   reverse=True)[:quantos]
+    r = []
+    for (nome, uid), g in ordem:
+        try:
+            g["usuario"] = pwd.getpwuid(uid).pw_name
+        except KeyError:
+            g["usuario"] = str(uid)
+        try:
+            g["exe"] = os.readlink(f"/proc/{g['pids'][0]}/exe")
+        except OSError:
+            g["exe"] = ""
+        g["explicacao"] = explicar(nome, g["exe"])
+        r.append(g)
+    return r
+
+
+_JOGO = ("", 0, "")          # (nome, pid, executável) do último jogo visto
 
 
 def jogo_processo():
-    """(nome, pid) do jogo aberto, ou ('', 0). Conta só o que é jogo de verdade: um executável dentro de steamapps/common (jogos
-    nativos da Steam) ou um .exe rodando pelo Wine/Proton (o processo é o wine-preloader). Texto de comando com
-    ".exe" no meio (um editor, um terminal) não conta."""
+    """(nome, pid) do jogo aberto, ou ('', 0). Enquanto o processo for o mesmo, a resposta é imediata."""
+    global _JOGO
+    nome, pid, exe = _JOGO
+    if pid:
+        try:
+            if os.readlink(f"/proc/{pid}/exe") == exe:
+                return nome, pid
+        except OSError:
+            pass
+    nome, pid = _procurar_jogo()
+    try:
+        _JOGO = (nome, pid, os.readlink(f"/proc/{pid}/exe") if pid else "")
+    except OSError:
+        _JOGO = ("", 0, "")
+    return nome, pid
+
+
+def _procurar_jogo():
+    """Conta só o que é jogo de verdade: um executável dentro de steamapps/common (jogos nativos da Steam) ou um .exe
+    rodando pelo Wine/Proton (o processo é o wine-preloader). Texto de comando com ".exe" no meio (um editor, um
+    terminal) não conta."""
     sistema_wine = re.compile(r"(wineserver|services|explorer|winedevice|plugplay|rpcss|svchost|steam|conhost"
                               r"|tabtip|start|winemenubuilder|steamwebhelper|crashhandler)\.exe$", re.I)
     for d in glob.glob("/proc/[0-9]*"):
