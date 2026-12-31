@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
-"""Control Center: monitor de jogo.
+"""Control Center: XRay, a tela do modo de jogo.
 
-Tela cheia no segundo monitor, sempre escura: uso e temperatura do processador e da placa de vídeo, memória, rede,
-disco e ventoinhas ao vivo, com a curva de cada ventoinha editável na hora (vale assim que você solta o ponto).
+Tela cheia no segundo monitor, sempre escura: o jogo aberto, o FPS e o modo jogo; uso e temperatura do processador e da
+placa de vídeo, memória, rede, disco e ventoinhas ao vivo, com a curva de cada ventoinha editável na hora (vale assim que
+você solta o ponto). Grava a sessão enquanto você joga e, no fim, mostra o resumo com o que dá para melhorar. O navegador
+abre numa telinha dentro dele.
+
+Uma janela só: chamar de novo com o XRay aberto manda o pedido para ele.
 
     python3 painel_jogo.py                 abre no monitor que não é o principal (ou no único)
+    python3 painel_jogo.py --navegador     mostra ou esconde a telinha do navegador (Ctrl+Alt+B)
+    python3 painel_jogo.py --alternar      abre o XRay, ou fecha se já estiver aberto (Ctrl+Alt+X)
+    python3 painel_jogo.py --relatorio     abre no relatório da última sessão
+    python3 painel_jogo.py --sozinho       abre sem tirar o foco do jogo (a bandeja usa quando um jogo começa)
     python3 painel_jogo.py --monitor N     abre no monitor N (0, 1...)
     python3 painel_jogo.py --janela        abre numa janela normal, sem tela cheia
 """
@@ -24,14 +32,17 @@ SCRIPT = os.path.join(AQUI, "otimizador-mint.sh")
 import gi  # noqa: E402
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 import psutil  # noqa: E402
 
 import controle as ct  # noqa: E402
+import navegador_mini as nm  # noqa: E402
 import saude_componentes as sc  # noqa: E402
+import sessao  # noqa: E402
 import tema  # noqa: E402
 import ventoinhas as vt  # noqa: E402
+import xray_relatorio as xr  # noqa: E402
 
 HIST = 120                       # segundos nos gráficos
 # velocidade de atualização: (segundos, nome no menu). "Tempo real" lê 5 vezes por segundo.
@@ -39,24 +50,30 @@ VELOCIDADES = [(0.2, "Tempo real"), (0.5, "0,5 s"), (1.0, "1 s"), (2.0, "2 s"), 
 CONFIG = os.path.join(os.path.expanduser("~"), ".config", "otimizador-mint.json")
 
 
-def ler_intervalo():
+def ler_cfg(chave, padrao=None):
     try:
         with open(CONFIG) as f:
-            v = float(json.load(f).get("painel_intervalo", 1.0))
-        return v if any(abs(v - x) < 0.01 for x, _n in VELOCIDADES) else 1.0
-    except (OSError, ValueError, TypeError):
-        return 1.0
+            return json.load(f).get(chave, padrao)
+    except (OSError, ValueError):
+        return padrao
 
 
-def gravar_intervalo(v):
+def gravar_cfg(chave, v):
     try:
         with open(CONFIG) as f:
             cfg = json.load(f)
     except (OSError, ValueError):
         cfg = {}
-    cfg["painel_intervalo"] = v
+    cfg[chave] = v
     with open(CONFIG, "w") as f:
         json.dump(cfg, f)
+
+
+def ler_intervalo():
+    v = ler_cfg("painel_intervalo", 1.0)
+    return v if isinstance(v, (int, float)) and any(abs(v - x) < 0.01 for x, _n in VELOCIDADES) else 1.0
+
+
 # o destaque (azul) e a segunda série dos gráficos (cinza claro)
 DESTAQUE, SEGUNDA = tema.rgb(), (0.78, 0.80, 0.84)
 LARANJA, VERDE, VERMELHO = (0.824, 0.6, 0.133), (0.247, 0.725, 0.314), (0.973, 0.318, 0.286)
@@ -75,6 +92,21 @@ window, .painel { background-color: #0e0f11; color: #e6e6e9; }
 button { background-image: none; background-color: #1c1d21; color: #e6e6e9; border: 1px solid #2b2d33;
          border-radius: 8px; padding: 6px 14px; font-weight: 600; text-shadow: none; box-shadow: none; }
 button:hover { background-color: #24262b; }
+.grande-2 { font-size: 21pt; font-weight: 700; color: #f4f4f6; }
+.medio-lista { font-size: 11.5pt; font-weight: 600; color: #f4f4f6; }
+.numero { font-size: 10.5pt; font-weight: 600; color: #e6e6e9; }
+.fps { font-size: 32pt; font-weight: 700; color: DESTAQUE_CLARO; }
+list, list row, viewport, scrolledwindow { background-color: transparent; }
+undershoot, overshoot { background: none; box-shadow: none; }
+list row { border-radius: 8px; }
+list row:hover { background-color: #1c1d21; }
+list row:selected { background-color: alpha(DESTAQUE_COR, 0.18); }
+switch { background-image: none; background-color: #2b2d33; border: 1px solid #33363d; border-radius: 14px; }
+switch:checked { background-color: DESTAQUE_COR; border-color: DESTAQUE_COR; }
+switch slider { background-image: none; background-color: #f4f4f6; border: none; border-radius: 14px; }
+switch image { color: transparent; }
+.vaga { background-color: #0b0c0d; border-radius: 8px; }
+button.perigo:hover { background-color: rgba(248,81,73,0.25); }
 button:checked, .ativo { background-image: none; background-color: alpha(DESTAQUE_COR, 0.18);
          border-color: alpha(DESTAQUE_COR, 0.6); color: #ffffff; }
 .aviso { background-color: rgba(210,153,34,0.10); border: 1px solid rgba(210,153,34,0.45); border-radius: 10px;
@@ -96,8 +128,10 @@ def cor_temp(t, lim=95):
 class Leitor:
     """Lê tudo a cada segundo numa thread: a tela só desenha o que já está pronto."""
 
-    def __init__(self):
+    def __init__(self, ao_terminar):
         self.dados = {}
+        self.gravador = sessao.Gravador(ao_terminar)
+        self.trava, self.parado, self.pid = threading.Lock(), False, 0
         self.intervalo = ler_intervalo()
         self.hist = {k: deque(maxlen=int(HIST / VELOCIDADES[0][0]) + 10) for k in ("cpu_t", "gpu_t", "cpu_u", "gpu_u")}
         self.custo = 0.0          # quanto cada leitura leva (s), para mostrar o peso do tempo real
@@ -107,6 +141,7 @@ class Leitor:
             self.placas = self.nv.placas()
         except Exception:     # noqa: BLE001
             self.placas = []
+        self.watts_max = self._watts_max()
         self.rede0 = psutil.net_io_counters()
         self.disco0 = psutil.disk_io_counters()
         self.t0 = time.time()
@@ -114,6 +149,22 @@ class Leitor:
         self.jogo_t = 0
         psutil.cpu_percent(None, percpu=True)
         threading.Thread(target=self._laco, daemon=True).start()
+
+    def _watts_max(self):
+        import ctypes as C
+        a, b = C.c_uint(), C.c_uint()
+        try:
+            if self.nv.l.nvmlDeviceGetPowerManagementLimitConstraints(self.placas[0]["h"], C.byref(a), C.byref(b)) == 0:
+                return b.value / 1000
+        except (AttributeError, IndexError):
+            pass
+        return None
+
+    def encerrar(self):
+        """O XRay vai fechar: guarda o que já foi gravado (se ele abrir de novo no mesmo jogo, a sessão continua)."""
+        with self.trava:
+            self.parado = True
+            self.gravador.terminar(avisar=False)
 
     def _gpu(self):
         import ctypes as C
@@ -135,16 +186,20 @@ class Leitor:
             d["vram"], d["vram_total"] = m.used, m.total
         w, lim, clk = C.c_uint(), C.c_uint(), C.c_uint()
         d["watts"] = w.value / 1000 if l.nvmlDeviceGetPowerUsage(h, C.byref(w)) == 0 else None
+        d["watts_max"] = self.watts_max
         d["watts_lim"] = lim.value / 1000 if l.nvmlDeviceGetEnforcedPowerLimit(h, C.byref(lim)) == 0 else None
         d["clock"] = clk.value if l.nvmlDeviceGetClockInfo(h, 0, C.byref(clk)) == 0 else None
         d["fan"] = self.nv.velocidade(h, 0) if g.get("fans") else None
         return d
 
     def _laco(self):
-        while True:
+        while not self.parado:
             t0 = time.perf_counter()
             try:
                 self._ler()
+                with self.trava:
+                    if not self.parado and len(self.hist["cpu_u"]) > 1:      # a 1ª leitura de uso sai sempre zerada
+                        self.gravador.leitura(self.dados, self.jogo, self.pid, ct.modo_jogo_ativo())
             except Exception:     # noqa: BLE001 - uma leitura falhou: tenta de novo na próxima
                 pass
             self.custo = self.custo * 0.8 + (time.perf_counter() - t0) * 0.2
@@ -173,7 +228,7 @@ class Leitor:
         d["fans"], d["estado_fans"] = self.fans, self.estado
         self.rede0, self.disco0, self.t0 = rede, disco, agora
         if agora - self.jogo_t > 5:
-            self.jogo, self.jogo_t = ct.jogo_aberto(), agora
+            (self.jogo, self.pid), self.jogo_t = ct.jogo_processo(), agora
         d["jogo"] = self.jogo
         self.hist["cpu_t"].append((agora, t))
         self.hist["cpu_u"].append((agora, d["cpu_uso"]))
@@ -228,7 +283,7 @@ class Anel(Gtk.DrawingArea):
 class Grafico(Gtk.DrawingArea):
     """Linhas dos últimos 2 minutos. series: [(nome, cor, deque)]."""
 
-    def __init__(self, maximo=100, unidade="%", altura=170):
+    def __init__(self, maximo=100, unidade="%", altura=120):
         super().__init__()
         self.series, self.maximo, self.unidade = [], maximo, unidade
         self.set_size_request(-1, altura)
@@ -288,7 +343,7 @@ class Curva(Gtk.DrawingArea):
         super().__init__()
         self.pontos, self.minimo, self.agora, self.alvo = [[30, 30], [60, 50], [80, 100]], 0, None, None
         self.ao_soltar, self.arrastando = ao_soltar, None
-        self.set_size_request(-1, 260)
+        self.set_size_request(-1, 190)
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK
                         | Gdk.EventMask.POINTER_MOTION_MASK)
         self.connect("draw", self._desenhar)
@@ -418,8 +473,8 @@ class Curva(Gtk.DrawingArea):
 
 # ================================================================ a janela
 class Painel(Gtk.Window):
-    def __init__(self, monitor=None, janela=False):
-        super().__init__(title="Control Center: monitor de jogo")
+    def __init__(self, app=None, monitor=None, janela=False, sozinho=False):
+        super().__init__(title="XRay", application=app)
         prov = Gtk.CssProvider()
         prov.load_from_data(CSS.replace(b"DESTAQUE_CLARO", tema.claro().encode())
                             .replace(b"DESTAQUE_COR", tema.destaque().encode()))
@@ -427,12 +482,17 @@ class Painel(Gtk.Window):
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
         self.get_style_context().add_class("painel")
         self.set_icon_name("otimizador-mint")
-        self.leitor = Leitor()
+        self.mexendo = False
+        self.leitor = Leitor(lambda arq: GLib.idle_add(self._sessao_terminou, arq))
         self.cfg = vt.ler_config()
         self.fan_sel = None
         self.salvando = None
         raiz = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16, margin=22)
         raiz.pack_start(self._cabecalho(), False, False, 0)
+        self.paginas = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120)
+        self.relatorio = xr.Relatorio(self._acao)
+        tudo, raiz = raiz, Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        raiz.pack_start(self._cartao_jogo(), False, False, 0)
         linha1 = Gtk.Box(spacing=16, homogeneous=True)
         self.c_cpu = self._cartao_anel("PROCESSADOR")
         self.c_gpu = self._cartao_anel("PLACA DE VÍDEO")
@@ -442,7 +502,7 @@ class Painel(Gtk.Window):
             linha1.pack_start(c["caixa"], True, True, 0)
         linha1.pack_start(self.c_es["caixa"], True, True, 0)
         raiz.pack_start(linha1, False, False, 0)
-        linha2 = Gtk.Box(spacing=16, homogeneous=True)
+        linha2 = self.linha2 = Gtk.Box(spacing=16, homogeneous=True)
         self.g_temp = Grafico(100, "°")
         self.g_temp.series = [("Processador", DESTAQUE, self.leitor.hist["cpu_t"]),
                               ("Placa de vídeo", SEGUNDA, self.leitor.hist["gpu_t"])]
@@ -452,22 +512,35 @@ class Painel(Gtk.Window):
         linha2.pack_start(self._cartao_grafico("TEMPERATURA", self.g_temp), True, True, 0)
         linha2.pack_start(self._cartao_grafico("USO", self.g_uso), True, True, 0)
         raiz.pack_start(linha2, False, False, 0)
-        raiz.pack_start(self._cartao_ventoinhas(), True, True, 0)
-        self.add(raiz)
+        self.linha3 = Gtk.Box(spacing=16, homogeneous=True)
+        self.c_vent = self._cartao_ventoinhas()
+        self.linha3.pack_start(self.c_vent, True, True, 0)
+        self.c_nav = self._cartao_navegador()
+        self.linha3.pack_start(self.c_nav, True, True, 0)
+        raiz.pack_start(self.linha3, True, True, 0)
+        rol = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.AUTOMATIC)      # monitores menores que 1080p
+        rol.add(raiz)
+        self.paginas.add_named(rol, "vivo")
+        self.paginas.add_named(self.relatorio, "relatorio")
+        tudo.pack_start(self.paginas, True, True, 0)
+        self.add(tudo)
+        self.telinha = nm.Telinha(self, self.vaga, self._telinha_mudou)
         self.connect("key-press-event", self._tecla)
-        self.connect("destroy", Gtk.main_quit)
+        self.connect("destroy", self._fechar)
+        if sozinho:                       # aberto pela bandeja no começo de um jogo: o teclado continua no jogo
+            self.set_focus_on_map(False)
         self.set_default_size(1600, 980)
         self._posicionar(monitor, janela)
         self.show_all()
         self.f_aviso.set_visible(False)
+        self.c_nav.set_visible(False)
+        self.j_msg.set_visible(False)
         self.id_tique = GLib.timeout_add(int(self.leitor.intervalo * 1000), self._tique)
         GLib.timeout_add(300, lambda: (self._tique(), False)[1])
 
     # ---------------------------------------------------------------- montagem
     def _rot(self, texto, classe, xalign=0):
-        r = Gtk.Label(label=texto, xalign=xalign)
-        r.get_style_context().add_class(classe)
-        return r
+        return xr.rot(texto, classe, xalign)
 
     def _cartao(self):
         c = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -479,9 +552,16 @@ class Painel(Gtk.Window):
         icone = Gtk.Image.new_from_icon_name("otimizador-mint", Gtk.IconSize.DND)
         icone.set_pixel_size(40)
         b.pack_start(icone, False, False, 0)
-        b.pack_start(self._rot("Monitor de jogo", "cabecalho"), False, False, 0)
-        self.h_jogo = self._rot("", "jogo")
-        b.pack_start(self.h_jogo, False, False, 12)
+        b.pack_start(self._rot("XRay", "cabecalho"), False, False, 0)
+        self.abas = {}
+        abas = Gtk.Box()
+        abas.get_style_context().add_class("linked")
+        for chave, nome in (("vivo", "Ao vivo"), ("relatorio", "Relatórios")):
+            t = Gtk.ToggleButton(label=nome, active=chave == "vivo")
+            t.connect("toggled", lambda _b, k=chave: not self.mexendo and self.mostrar(k))
+            abas.pack_start(t, False, False, 0)
+            self.abas[chave] = t
+        b.pack_start(abas, False, False, 10)
         sair = Gtk.Button(label="Sair  (Esc)")
         sair.connect("clicked", lambda *_: self.destroy())
         b.pack_end(sair, False, False, 0)
@@ -504,6 +584,247 @@ class Painel(Gtk.Window):
         self.h_hora = self._rot("", "relogio")
         b.pack_end(self.h_hora, False, False, 14)
         return b
+
+    # ---------------------------------------------------------------- o jogo
+    def _cartao_jogo(self):
+        c = self._cartao()
+        l = Gtk.Box(spacing=26)
+        tx = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER)
+        self.j_nome = self._rot("Nenhum jogo aberto", "cabecalho")
+        self.j_nome.set_ellipsize(3)
+        self.j_sub = self._rot("", "sub")
+        self.j_sub.set_ellipsize(3)
+        tx.pack_start(self.j_nome, False, False, 0)
+        tx.pack_start(self.j_sub, False, False, 0)
+        l.pack_start(tx, True, True, 0)
+        self.j_nav = Gtk.ToggleButton(label="Navegador  (Ctrl+B)", valign=Gtk.Align.CENTER)
+        self.j_nav.connect("toggled", lambda b: not self.mexendo and self.alternar_navegador())
+        l.pack_end(self.j_nav, False, False, 0)
+        modo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, valign=Gtk.Align.CENTER)
+        m1 = Gtk.Box(spacing=12)
+        m1.pack_start(self._rot("Modo jogo", "medio-lista"), False, False, 0)
+        self.j_modo = Gtk.Switch(valign=Gtk.Align.CENTER, active=ct.modo_jogo_ativo())
+        self.j_modo.connect("notify::active", lambda sw, _p: not self.mexendo and self._modo_jogo(sw.get_active()))
+        m1.pack_start(self.j_modo, False, False, 0)
+        self.j_auto = Gtk.CheckButton(label="Ligar sozinho com o jogo", active=bool(ler_cfg("xray_modo_auto", False)))
+        self.j_auto.set_tooltip_text("Quando um jogo abrir com o XRay aberto, o modo jogo liga; quando fechar, desliga.")
+        self.j_auto.connect("toggled", lambda b: gravar_cfg("xray_modo_auto", b.get_active()))
+        m1.pack_start(self.j_auto, False, False, 6)
+        modo.pack_start(m1, False, False, 0)
+        modo.pack_start(self._rot("Processador no máximo, ventoinhas em Desempenho e placa sem limite de energia", "sub"),
+                        False, False, 0)
+        l.pack_end(modo, False, False, 0)
+        self.j_fps = self._rot("", "fps", 1)
+        self.j_fps.set_tooltip_text("Quadros por segundo agora, lidos do MangoHud")
+        l.pack_end(self.j_fps, False, False, 0)
+        c.pack_start(l, False, False, 0)
+        self.j_msg = self._rot("", "sub")
+        c.pack_start(self.j_msg, False, False, 0)
+        # fica gravado: se o XRay fechar no meio do jogo, quem liga sozinho ainda desliga quando ele voltar a abrir
+        self.auto_ligou = bool(ler_cfg("xray_auto_ligou", False)) and ct.modo_jogo_ativo()
+        self.jogo_antes = "?" if self.auto_ligou else ""
+        return c
+
+    def _avisar(self, texto, seg=8):
+        self.j_msg.set_text(texto)
+        self.j_msg.set_visible(bool(texto))
+        self._aviso_n = getattr(self, "_aviso_n", 0) + 1
+        if texto:
+            GLib.timeout_add_seconds(seg, lambda n=self._aviso_n: (n == self._aviso_n and self.j_msg.set_visible(False),
+                                                                  False)[1])
+
+    def _modo_jogo(self, ligar):
+        if "--simular" in sys.argv:
+            self._avisar(f"Simulação: o modo jogo {'ligaria' if ligar else 'desligaria'} agora.")
+            return
+        self.j_modo.set_sensitive(False)
+        self._avisar("Ligando o modo jogo…" if ligar else "Desligando o modo jogo…", 60)
+
+        def trabalho():
+            import bandeja
+            bandeja.modo_jogo(ligar)
+            GLib.idle_add(pronto)
+
+        def pronto():
+            self.j_modo.set_sensitive(True)
+            self._mostrar_modo()
+            certo = ct.modo_jogo_ativo() == ligar
+            self._avisar(("Modo jogo ligado." if ligar else "Modo jogo desligado: tudo voltou como estava.") if certo else
+                         "Não deu para mudar o modo jogo.")
+            return False
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _mostrar_modo(self):
+        if self.j_modo.get_sensitive():
+            self.mexendo = True
+            self.j_modo.set_active(ct.modo_jogo_ativo())
+            self.mexendo = False
+
+    def _jogo(self, d):
+        jogo, grav = d.get("jogo") or "", self.leitor.gravador
+        self.j_nome.set_text(jogo or "Nenhum jogo aberto")
+        if jogo:
+            seg = int(grav.segundos)
+            self.j_sub.set_text(f"●  gravando a sessão · {seg // 3600}:{seg // 60 % 60:02d}:{seg % 60:02d}"
+                                + ("" if grav.fps_agora or seg < 15 else " · sem o MangoHud, o relatório sai sem o FPS"))
+        else:
+            self.j_sub.set_text("Abra um jogo (Steam, Proton ou Wine): o XRay percebe, grava a sessão e mostra o resumo no fim.")
+        self.j_fps.set_text(f"{grav.fps_agora:.0f} FPS" if jogo and grav.fps_agora else "")
+        # modo jogo junto com o jogo (só se der para ligar sem pedir senha no meio da partida)
+        if bool(jogo) != bool(self.jogo_antes):
+            self.jogo_antes = jogo
+            if jogo and self.j_auto.get_active() and not ct.modo_jogo_ativo():
+                if subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode == 0:
+                    self.auto_ligou = True
+                    gravar_cfg("xray_auto_ligou", True)
+                    self._modo_jogo(True)
+                else:
+                    self._avisar("O modo jogo não ligou sozinho porque precisa da senha: ligue por aqui.", 20)
+            elif not jogo and self.auto_ligou:
+                self.auto_ligou = False
+                gravar_cfg("xray_auto_ligou", False)
+                if ct.modo_jogo_ativo():
+                    self._modo_jogo(False)
+        self._mostrar_modo()
+
+    def _sessao_terminou(self, arq):
+        self.mostrar("relatorio", arq)
+        return False
+
+    def mostrar(self, pagina, arq=None):
+        self.paginas.set_visible_child_name(pagina)
+        self.mexendo = True
+        for k, b in self.abas.items():
+            b.set_active(k == pagina)
+        self.mexendo = False
+        if pagina == "relatorio":
+            self.relatorio.carregar(arq)
+        if self.telinha.win:
+            self.telinha.esconder(pagina != "vivo" or not self.quer_nav)
+
+    def _acao(self, tipo, valor, botao):
+        """O botão de uma melhoria do relatório."""
+        if tipo == "copiar":
+            Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(valor, -1)
+            antes = botao.get_label()
+            botao.set_label("Copiado")
+            GLib.timeout_add_seconds(2, lambda: (botao.set_label(antes), False)[1])
+        elif tipo == "modo_jogo":
+            self._modo_jogo(True)
+            self.mostrar("vivo")
+        elif tipo == "ventoinhas":
+            self.mostrar("vivo")
+            if self._servico_ativo():
+                self._perfil(valor)
+            else:
+                self._avisar("Ligue primeiro o controle das ventoinhas, no aviso amarelo abaixo.", 12)
+        elif tipo == "pagina":
+            subprocess.Popen([sys.executable, os.path.join(AQUI, "otimizador-mint-gui.py"), "--pagina", valor],
+                             start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    # ---------------------------------------------------------------- navegador
+    def _cartao_navegador(self):
+        c = self._cartao()
+        topo = Gtk.Box(spacing=8)
+        self.n_nome = self._rot("NAVEGADOR", "titulo")
+        topo.pack_start(self.n_nome, False, False, 0)
+        self.navs = nm.navegadores()
+        self.n_qual = Gtk.ComboBoxText()
+        for n in self.navs:
+            self.n_qual.append(n["id"], n["nome"])
+        if self.navs and not self.n_qual.set_active_id(ler_cfg("xray_navegador", "")):
+            self.n_qual.set_active(0)
+        self.n_qual.connect("changed", self._trocou_navegador)
+        self.n_qual.set_no_show_all(len(self.navs) < 2)
+        topo.pack_start(self.n_qual, False, False, 0)
+        for texto, dica, acao, classe in (
+                ("Fechar", "Devolve a janela ao lugar dela (ou fecha, se foi o XRay que abriu)", self.fechar_navegador, "perigo"),
+                ("Soltar", "Vira uma janela normal de novo e continua aberta", self.telinha_soltar, None)):
+            b = Gtk.Button(label=texto)
+            b.set_tooltip_text(dica)
+            b.connect("clicked", lambda _b, a=acao: a())
+            if classe:
+                b.get_style_context().add_class(classe)
+            topo.pack_end(b, False, False, 0)
+        self.n_grande = Gtk.ToggleButton(label="Ampliar")
+        self.n_grande.set_tooltip_text("Usa também o espaço dos gráficos e das ventoinhas")
+        self.n_grande.connect("toggled", lambda _b: self._espaco_nav())
+        topo.pack_end(self.n_grande, False, False, 0)
+        c.pack_start(topo, False, False, 0)
+        self.vaga = Gtk.EventBox()
+        self.vaga.get_style_context().add_class("vaga")
+        self.vaga.set_size_request(480, 320)
+        self.n_msg = self._rot("", "sub", 0.5)
+        self.vaga.add(self.n_msg)
+        c.pack_start(self.vaga, True, True, 0)
+        self.quer_nav = False
+        return c
+
+    def alternar_navegador(self, mostrar=None):
+        """Mostra ou esconde a telinha. Escondida, a janela fica só minimizada e volta na hora."""
+        if mostrar is None:
+            mostrar = not self.quer_nav
+        if mostrar and not (self.navs and self.telinha.disponivel()):
+            self._avisar("Nenhum navegador encontrado neste PC." if not self.navs else
+                         "A telinha precisa do X11 e da biblioteca libwnck (pacote gir1.2-wnck-3.0).")
+            mostrar = False
+        self.quer_nav = mostrar
+        self._botao_nav()
+        self._espaco_nav()
+        if not mostrar:
+            self.telinha.esconder(True)
+            return
+        self.mostrar("vivo")
+        if not self.telinha.win:
+            # depois que o espaço existe na tela, para a janela já nascer no lugar
+            GLib.timeout_add(120, lambda: (self.quer_nav and self.telinha.abrir(self._nav()), False)[1])
+
+    def _botao_nav(self):
+        self.mexendo = True
+        self.j_nav.set_active(self.quer_nav)
+        self.mexendo = False
+
+    def _nav(self):
+        return next((n for n in self.navs if n["id"] == self.n_qual.get_active_id()), self.navs[0])
+
+    def _trocou_navegador(self, combo):
+        gravar_cfg("xray_navegador", combo.get_active_id())
+        if self.quer_nav:
+            self.telinha.fechar()
+            self.quer_nav = False
+            self.alternar_navegador(True)
+
+    def _esconder_vaga(self):
+        self.quer_nav = False
+        self._botao_nav()
+        self._espaco_nav()
+
+    def _espaco_nav(self):
+        """O navegador divide a linha com as ventoinhas; ampliado, fica com a dos gráficos também."""
+        grande = self.quer_nav and self.n_grande.get_active()
+        self.c_nav.set_visible(self.quer_nav)
+        self.c_vent.set_visible(not grande)
+        self.linha2.set_visible(not grande)
+
+    def fechar_navegador(self):
+        self.quer_nav = False
+        self.telinha.fechar()
+        self._esconder_vaga()
+
+    def telinha_soltar(self):
+        self.quer_nav = False
+        self.telinha.soltar()
+        self._esconder_vaga()
+
+    def _telinha_mudou(self, msg):
+        self.n_msg.set_text(msg)
+        self.n_nome.set_text((self._nav()["nome"] if self.navs else "navegador").upper())
+        if not self.telinha.win and not msg and self.quer_nav:      # a pessoa fechou o navegador por ele mesmo
+            self._esconder_vaga()
+
+    def _fechar(self, *_):
+        self.telinha.soltar()
+        self.leitor.encerrar()
 
     def _cartao_anel(self, titulo):
         c = self._cartao()
@@ -579,15 +900,17 @@ class Painel(Gtk.Window):
         c.pack_start(self.f_aviso, False, False, 0)
         corpo = Gtk.Box(spacing=18)
         self.f_lista = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.f_lista.set_size_request(430, -1)
+        self.f_lista.set_size_request(390, -1)
         corpo.pack_start(self.f_lista, False, False, 0)
         lado = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.f_nome = self._rot("Escolha uma ventoinha à esquerda", "medio")
+        self.f_nome.set_ellipsize(3)
         lado.pack_start(self.f_nome, False, False, 0)
         self.curva = Curva(self._curva_mudou)
         lado.pack_start(self.curva, True, True, 0)
         self.f_msg = self._rot("Arraste os pontos: vale assim que você solta. Clique duplo põe um ponto; botão direito "
                                "tira.", "sub")
+        self.f_msg.set_ellipsize(3)
         lado.pack_start(self.f_msg, False, False, 0)
         corpo.pack_start(lado, True, True, 0)
         c.pack_start(corpo, True, True, 0)
@@ -625,7 +948,7 @@ class Painel(Gtk.Window):
     def _trocou_velocidade(self, combo):
         seg = float(combo.get_active_id())
         self.leitor.intervalo = seg
-        gravar_intervalo(seg)
+        gravar_cfg("painel_intervalo", seg)
         GLib.source_remove(self.id_tique)
         self.id_tique = GLib.timeout_add(int(seg * 1000), self._tique)
 
@@ -634,6 +957,10 @@ class Painel(Gtk.Window):
             self.destroy()
         elif ev.keyval == Gdk.KEY_F11:
             self._alternar_tela()
+        elif ev.state & Gdk.ModifierType.CONTROL_MASK and ev.keyval in (Gdk.KEY_b, Gdk.KEY_B):
+            self.alternar_navegador()
+        elif ev.state & Gdk.ModifierType.CONTROL_MASK and ev.keyval in (Gdk.KEY_r, Gdk.KEY_R):
+            self.mostrar("vivo" if self.paginas.get_visible_child_name() == "relatorio" else "relatorio")
 
     # ---------------------------------------------------------------- atualização
     def _tique(self):
@@ -642,8 +969,8 @@ class Painel(Gtk.Window):
             return True
         self.h_hora.set_text(time.strftime("%H:%M"))
         uso = self.leitor.custo / max(self.leitor.intervalo, 0.05) * 100
-        self.h_custo.set_text(f"o monitor usa ~{_v(uso, 1)} % de um núcleo")
-        self.h_jogo.set_text(f"●  {d['jogo']}" if d.get("jogo") else "nenhum jogo aberto")
+        self.h_custo.set_text(f"o XRay usa ~{_v(uso, 1)} % de um núcleo")
+        self._jogo(d)
         # processador
         c = self.c_cpu
         t = d["cpu_t"]
@@ -776,7 +1103,7 @@ class Painel(Gtk.Window):
         self.mexendo = False
         r = vt.regra(self.cfg, v)
         fonte = dict(vt.fontes()).get(r.get("fonte") or v["fonte_padrao"], "processador")
-        self.f_nome.set_text(f"{v['nome']} · segue a temperatura: {fonte}")
+        self.f_nome.set_text(f"{v['nome'].split(' (')[0]} · segue: {fonte}")
         pts = r.get("curva") or vt.PERFIS["equilibrado"][1 if v["tipo"] == "nvidia" else 0]
         self.curva.definir(pts, v.get("min", 0))
         if r["modo"] != "curva":
@@ -849,12 +1176,34 @@ class Painel(Gtk.Window):
         threading.Thread(target=trabalho, daemon=True).start()
 
 
-def main():
-    a = sys.argv[1:]
-    monitor = int(a[a.index("--monitor") + 1]) if "--monitor" in a else None
-    Painel(monitor, "--janela" in a)
-    Gtk.main()
+class App(Gtk.Application):
+    """Uma instância só: os atalhos e a bandeja chamam o programa de novo e o pedido chega aqui."""
+
+    def __init__(self):
+        super().__init__(application_id="br.felipeherrmann.XRay", flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE
+                         | (Gio.ApplicationFlags.NON_UNIQUE if "--simular" in sys.argv else 0))
+        self.win = None
+
+    def do_command_line(self, linha):
+        a = linha.get_arguments()[1:]
+        nova = self.win is None
+        if not nova and "--alternar" in a:
+            self.win.destroy()
+            return 0
+        if nova:
+            monitor = int(a[a.index("--monitor") + 1]) if "--monitor" in a else None
+            self.win = Painel(self, monitor, "--janela" in a, "--sozinho" in a)
+            self.win.connect("destroy", lambda *_: setattr(self, "win", None))
+        if "--navegador" in a:
+            self.win.alternar_navegador(True if nova else None)
+        elif "--relatorio" in a:
+            self.win.mostrar("relatorio")
+            if not nova:
+                self.win.present()
+        elif not nova and "--sozinho" not in a:
+            self.win.present()
+        return 0
 
 
 if __name__ == "__main__":
-    main()
+    App().run(sys.argv)

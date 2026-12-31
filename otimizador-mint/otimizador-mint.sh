@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.53"
+VERSAO="1.54"
 APP="Control Center"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -3041,6 +3041,9 @@ $corpo
 toggle_hud=Shift_R+F12
 toggle_logging=Shift_L+F2
 output_folder=$HOME/MangoHud
+# grava o FPS sozinho, 10 medições por segundo (uns 4 MB por hora): o relatório de sessão do XRay usa
+autostart_log=1
+log_interval=100
 CONF
         mkdir -p "$HOME/MangoHud"
     fi
@@ -3146,6 +3149,8 @@ REGRAS_UNIT="/etc/systemd/system/otimizador-mint-regras.service"
 CONTROLE_SIS_DIR="/usr/local/lib/otimizador-mint/controle"
 BANDEJA_AUTO="$HOME/.config/autostart/control-center-fh-bandeja.desktop"
 ATALHO_JOGO="/commands/custom/<Primary><Alt>j"
+ATALHO_XRAY="/commands/custom/<Primary><Alt>x"
+ATALHO_NAVEGADOR="/commands/custom/<Primary><Alt>b"
 
 controle_copiar() {     # o controle.py e o que ele importa, numa pasta do root (o serviço não lê a pasta do usuário)
     local aqui; aqui=$(dirname "$(readlink -f "$0")")
@@ -3325,6 +3330,35 @@ otim_atalhojogooff() {
     [ "$SIMULAR" -eq 1 ] && return 0
     xfconf-query -c xfce4-keyboard-shortcuts -p "$ATALHO_JOGO" -r
     registrar_item atalhojogooff
+}
+
+otim_atalhoxray() {
+    titulo "Atalhos do XRay: Ctrl+Alt+X abre e fecha, Ctrl+Alt+B mostra e esconde o navegador"
+    local aqui par tecla cmd atual; aqui=$(dirname "$(readlink -f "$0")")
+    command -v xfconf-query >/dev/null || { falhou "o atalho precisa do XFCE (xfconf-query)"; return 1; }
+    for par in "$ATALHO_XRAY|--alternar" "$ATALHO_NAVEGADOR|--navegador"; do
+        tecla=${par%|*}; cmd="/usr/bin/python3 $aqui/painel_jogo.py ${par#*|}"
+        atual=$(xfconf-query -c xfce4-keyboard-shortcuts -p "$tecla" 2>/dev/null)
+        if [ -n "$atual" ] && [[ "$atual" != *painel_jogo.py* ]]; then
+            log "  ${tecla##*/} já é usado por: $atual (não mexi)"; continue
+        fi
+        [ "$SIMULAR" -eq 1 ] && { log "  [simulação] criaria o atalho ${tecla##*/}"; continue; }
+        xfconf-query -c xfce4-keyboard-shortcuts -p "$tecla" -n -t string -s "$cmd" 2>/dev/null \
+            || xfconf-query -c xfce4-keyboard-shortcuts -p "$tecla" -s "$cmd"
+    done
+    [ "$SIMULAR" -eq 1 ] || registrar_item atalhoxray
+}
+otim_atalhoxrayoff() {
+    command -v xfconf-query >/dev/null || return 0
+    local tecla achou=0
+    for tecla in "$ATALHO_XRAY" "$ATALHO_NAVEGADOR"; do
+        [[ "$(xfconf-query -c xfce4-keyboard-shortcuts -p "$tecla" 2>/dev/null)" == *painel_jogo.py* ]] || continue
+        [ "$achou" -eq 0 ] && titulo "Atalhos do XRay removidos"
+        achou=1
+        [ "$SIMULAR" -eq 1 ] || xfconf-query -c xfce4-keyboard-shortcuts -p "$tecla" -r
+    done
+    [ "$SIMULAR" -eq 1 ] || [ "$achou" -eq 0 ] || registrar_item atalhoxrayoff
+    return 0
 }
 
 # ntsync: os jogos do Windows (Proton/Wine) sincronizam as threads pelo kernel, sem ir e voltar ao wineserver
@@ -3528,6 +3562,7 @@ reverter() {
     otim_regrasoff
     otim_bandejaoff
     otim_atalhojogooff
+    otim_atalhoxrayoff
     ram_tmp_off
     ram_cache_off
     ram_apps_off
@@ -3639,7 +3674,7 @@ executar() {
         case "$i" in
             cache|lixeira|navegadores|compositor|compositoroff|animacoes|animacoesoff|psdoff|firefox|firefoxoff) ;;
             videogpuoff|harpyram|harpyramoff|jogosgpu|jogosgpuoff|temphist|temphistoff|mangohudoff|appsramoff) ;;
-            bandeja|bandejaoff|atalhojogo|atalhojogooff) ;;
+            bandeja|bandejaoff|atalhojogo|atalhojogooff|atalhoxray|atalhoxrayoff) ;;
             videogpu) vainfo >/dev/null 2>&1 || precisa_root=1 ;;
             lazytime|lazytimeoff) [ -n "${OTIM_FSTAB:-}" ] || precisa_root=1 ;;
             appsram) command -v vmtouch >/dev/null || precisa_root=1 ;;
@@ -3775,6 +3810,8 @@ executar() {
             bandejaoff) otim_bandejaoff ;;
             atalhojogo) otim_atalhojogo ;;
             atalhojogooff) otim_atalhojogooff ;;
+            atalhoxray) otim_atalhoxray ;;
+            atalhoxrayoff) otim_atalhoxrayoff ;;
             tmpram) ram_tmp ;;
             tmpramoff) ram_tmp_off ;;
             cacheram) ram_cache ;;

@@ -1,6 +1,6 @@
 """Control Center: a cor de destaque do tema, escolhida pelo usuário (Configurações > Aparência).
 
-Todas as janelas (a principal, o monitor de jogo, as ferramentas e a bandeja) leem a cor daqui, e o ícone do app é
+Todas as janelas (a principal, o XRay, as ferramentas e a bandeja) leem a cor daqui, e o ícone do app é
 redesenhado com ela.
 """
 import json

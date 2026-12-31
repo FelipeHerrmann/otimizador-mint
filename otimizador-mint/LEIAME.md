@@ -93,7 +93,7 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
 
 ### Aparência (versão 1.47)
 - **Cor de destaque** em Configurações > Aparência (oito prontas ou qualquer outra). Fica em `~/.config/otimizador-mint.json`
-  (`destaque`) e é lida pelo `tema.py`: a janela recarrega o CSS na hora, o monitor de jogo e a bandeja usam ao abrir
+  (`destaque`) e é lida pelo `tema.py`: a janela recarrega o CSS na hora, o XRay e a bandeja usam ao abrir
   (a bandeja reabre sozinha), e o ícone instalado em `~/.local/share/icons` é redesenhado com a cor.
 
 ### Controle (versão 1.41)
@@ -118,12 +118,26 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
 - **Firewall e conexões**: `ufw` (bloqueia o que chega, deixa sair tudo), os programas escutando portas (`ss`) e o uso de
   rede por programa (`nethogs`, instalado na primeira medida).
 - **Relatório do PC**: HTML e PDF (pelo WebKit) em `~/Documentos`, com os números de série escondidos por padrão.
-- **Monitor de jogo** (`painel_jogo.py`, página Jogos, bandeja ou menu de aplicativos): tela cheia no monitor que não
-  é o principal, com processador, placa de vídeo (NVML), memória, rede, disco e ventoinhas a cada segundo e os gráficos
-  de 2 minutos. A curva de cada ventoinha é editável ali e grava `/etc/otimizador-mint/ventoinhas.json` ao soltar o ponto
-  (o serviço das ventoinhas segue em até 2 s). `--monitor N` escolhe a tela; `--janela` abre sem tela cheia. O menu
-  "Atualiza" vai do tempo real (0,2 s; as ventoinhas são lidas a cada 1 s) a 5 s e fica em `painel_intervalo`. Com
-  "Abrir o monitor de jogo sozinho", a bandeja o abre quando percebe um jogo.
+- **XRay** (`painel_jogo.py`, página Jogos, Início, bandeja ou menu de aplicativos): a tela do modo de jogo, em tela cheia
+  no monitor que não é o principal. Mostra o jogo aberto, o FPS (do MangoHud), processador, placa de vídeo (NVML),
+  memória, rede, disco e ventoinhas, com gráficos de 2 minutos. A curva de cada ventoinha é editável ali e grava
+  `/etc/otimizador-mint/ventoinhas.json` ao soltar o ponto. "Atualiza" vai do tempo real (0,2 s; ventoinhas a cada 1 s) a
+  5 s. É uma janela só: chamar de novo manda o pedido para a aberta (`--alternar`, `--navegador`, `--relatorio`,
+  `--sozinho`, `--monitor N`, `--janela`). Atalhos `atalhoxray`: Ctrl+Alt+X abre e fecha, Ctrl+Alt+B é o navegador; dentro
+  dele, Ctrl+B e Ctrl+R (relatórios).
+  - **Modo jogo** com um interruptor e "Ligar sozinho com o jogo" (só liga se não precisar pedir a senha, e só desliga o
+    que ele mesmo ligou).
+  - **Navegador numa telinha** (`navegador_mini.py`): encaixa a janela do navegador da pessoa, com os logins dela, num
+    espaço do XRay (libwnck; precisa de X11). Quem aceita `--new-window` abre uma janela nova; o Harpy, que só tem uma,
+    empresta a que estiver aberta e ela volta ao lugar ao fechar. O teclado continua no jogo.
+  - **Relatórios** (`sessao.py`, `xray_relatorio.py`): com o XRay aberto e um jogo rodando, uma linha por segundo vai para
+    `~/.local/share/otimizador-mint/sessoes/` (ficam as 60 últimas, só neste PC; menos de 1 minuto é descartado). No fim do
+    jogo o resumo abre sozinho: FPS médio e 1 % piores, temperaturas, energia, o que segurou o FPS, os programas abertos
+    junto, a comparação com a sessão anterior do mesmo jogo e as melhorias, cada uma justificada por um número da sessão.
+    O FPS precisa do MangoHud ligado pelo app (ele grava 10 medições por segundo em `~/MangoHud`, uns 4 MB por hora) e do
+    jogo aberto com `mangohud`.
+- **Atalhos rápidos do Início** (`inicio_gui.py`): até 12, de qualquer página ou ação, na ordem que a pessoa quiser
+  (`atalhos` no `~/.config/otimizador-mint.json`). "Os que eu mais uso" preenche pelo contador `uso`.
 - **Serviços do app em segundo plano** (Configurações): ventoinhas, histórico de temperaturas, bandeja, guardião, regras, Wi-Fi e
   perfil dos navegadores, com a RAM e o processador de cada um e o botão de desligar. **Pausar durante os jogos**: o
   histórico (a cada 30 s) e a bandeja (a cada 15 s, se o histórico estiver desligado) procuram um jogo aberto e criam

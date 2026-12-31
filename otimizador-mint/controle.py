@@ -302,7 +302,12 @@ def processos(amostra=1.0):
 
 
 def jogo_aberto():
-    """Nome do jogo aberto, ou ''. Conta só o que é jogo de verdade: um executável dentro de steamapps/common (jogos
+    """Nome do jogo aberto, ou ''."""
+    return jogo_processo()[0]
+
+
+def jogo_processo():
+    """(nome, pid) do jogo aberto, ou ('', 0). Conta só o que é jogo de verdade: um executável dentro de steamapps/common (jogos
     nativos da Steam) ou um .exe rodando pelo Wine/Proton (o processo é o wine-preloader). Texto de comando com
     ".exe" no meio (um editor, um terminal) não conta."""
     sistema_wine = re.compile(r"(wineserver|services|explorer|winedevice|plugplay|rpcss|svchost|steam|conhost"
@@ -316,11 +321,13 @@ def jogo_aberto():
         arg0 = argv[0].decode(errors="replace") if argv and argv[0] else ""
         m = re.search(r"/steamapps/common/([^/]+)/", exe)
         if m and not re.match(r"(Proton|Steamworks|SteamLinuxRuntime|Steam Linux Runtime)", m.group(1)):
-            return m.group(1)
+            return m.group(1), int(d[6:])
         if re.search(r"wine(64)?(-preloader)?$", os.path.basename(exe)) and arg0.lower().endswith(".exe") \
                 and not sistema_wine.search(arg0):
-            return re.split(r"[\\/]", arg0)[-1]
-    return ""
+            # pelo Proton, a pasta do jogo na Steam dá um nome melhor que o do executável
+            pasta = re.search(r"steamapps[\\/]common[\\/]([^\\/]+)[\\/]", arg0)
+            return (pasta.group(1) if pasta else re.split(r"[\\/]", arg0)[-1]), int(d[6:])
+    return "", 0
 
 
 def ler_regras(caminho=REGRAS_CONF):

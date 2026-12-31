@@ -1,5 +1,14 @@
 # Novidades do Control Center FH
 
+## 1.54
+- **XRay:** o monitor de jogo mudou de nome e virou a tela do modo de jogo. No topo ficam o jogo aberto, o FPS ao vivo e o **modo jogo**, que também pode ligar e desligar sozinho com o jogo.
+- **Relatório da jogatina:** o XRay grava a sessão enquanto você joga e, quando o jogo fecha, mostra o resumo: FPS médio e piores momentos, temperaturas, energia, o que segurou o FPS, programas abertos junto e a comparação com a vez anterior.
+  - **O que dá para melhorar:** cada sugestão diz o número que a justifica, e algumas têm um botão que já resolve.
+  - Para ter o FPS, o jogo precisa abrir com o MangoHud (página Jogos). Quem já usava deve escolher o estilo de novo.
+- **Navegador numa telinha** dentro do XRay, com o navegador que você já tem e os seus logins. **Ampliar** aumenta, **Soltar** devolve a janela.
+- **Ctrl+Alt+X** abre e fecha o XRay e **Ctrl+Alt+B** mostra e esconde o navegador, até de dentro do jogo (ligue na página Jogos).
+- **Atalhos rápidos no Início:** até 12, na ordem que você quiser, com a opção de usar os que você mais abre.
+
 ## 1.53
 - **Limpeza profunda** (página Limpeza): apaga todo o lixo, de qualquer idade. Antes, **Ver o que sai** mostra cada parte com o tamanho, e você desmarca o que quiser manter.
   - Sai: cache de todos os programas e navegadores, cache de apps como Discord, VS Code e Spotify, miniaturas, cache dos Flatpaks, caches de programação (npm, Cargo, Yarn), restos da Steam, relatórios de travamento, logs antigos, lixeiras, pacotes do APT, kernels antigos e runtimes Flatpak sem uso.

@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")"
 DEST=~/.local/share/otimizador-mint/app
 mkdir -p "$DEST" ~/.local/bin ~/.local/share/applications
-install -m 755 otimizador-mint.sh otimizador-mint-gui.py harpy-ram.py desinstalador.py saude_discos.py saude_componentes.py ventoinhas.py rgb.py ferramentas.py ferramentas_gui.py controle.py controle_gui.py bandeja.py painel_jogo.py tema.py limpeza_profunda.py "$DEST/"
+install -m 755 otimizador-mint.sh otimizador-mint-gui.py harpy-ram.py desinstalador.py saude_discos.py saude_componentes.py ventoinhas.py rgb.py ferramentas.py ferramentas_gui.py controle.py controle_gui.py bandeja.py painel_jogo.py tema.py limpeza_profunda.py sessao.py navegador_mini.py xray_relatorio.py inicio_gui.py "$DEST/"
 install -m 644 openrgb-usb.rules "$DEST/"
 install -m 644 otimizador-mint.svg "$DEST/"
 [ -f NOVIDADES.md ] && install -m 644 NOVIDADES.md "$DEST/"
@@ -30,24 +30,24 @@ Keywords=limpeza;otimizar;cache;zram;desempenho;saude;ventoinha;fan;rgb;jogos;ot
 Actions=MonitorJogo;Terminal;
 
 [Desktop Action MonitorJogo]
-Name=Monitor de jogo
+Name=XRay
 Exec=/usr/bin/python3 $DEST/painel_jogo.py
 
 [Desktop Action Terminal]
 Name=Abrir versão de terminal
 Exec=xfce4-terminal -e "$DEST/otimizador-mint.sh"
 DESK
-# o monitor de jogo também aparece sozinho no menu de aplicativos
+# o XRay (a tela do modo de jogo) também aparece sozinho no menu de aplicativos
 cat > ~/.local/share/applications/control-center-fh-monitor-jogo.desktop <<DESK
 [Desktop Entry]
 Type=Application
-Name=Monitor de jogo (Control Center)
-Comment=Uso, temperatura e ventoinhas ao vivo, em tela cheia no segundo monitor
+Name=XRay (Control Center)
+Comment=A tela do modo de jogo: FPS, temperaturas, ventoinhas, navegador e o resumo da jogatina
 Exec=/usr/bin/python3 $DEST/painel_jogo.py
 Icon=otimizador-mint
 Terminal=false
 Categories=Game;
-Keywords=fps;jogo;monitor;temperatura;ventoinha;fan;
+Keywords=xray;fps;jogo;relatorio;monitor;temperatura;ventoinha;fan;
 DESK
 # confere 1 minuto depois do login se os ajustes ligados continuam valendo (só avisa, não muda nada)
 mkdir -p ~/.config/autostart

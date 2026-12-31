@@ -37,7 +37,11 @@ PERMITIDOS = {
     "controle.py": "Placa de vídeo, processos, atualizações, firewall e relatório",
     "controle_gui.py": "Páginas do controle",
     "bandeja.py": "Ícone na bandeja e modo jogo",
-    "painel_jogo.py": "Monitor de jogo em tela cheia",
+    "painel_jogo.py": "XRay: a tela do modo de jogo",
+    "sessao.py": "XRay: gravação e análise das sessões",
+    "xray_relatorio.py": "XRay: relatório da sessão",
+    "navegador_mini.py": "XRay: navegador numa telinha",
+    "inicio_gui.py": "Atalhos rápidos do Início",
     "tema.py": "Cores e aparência",
     "limpeza_profunda.py": "Limpeza profunda (todo o lixo, de qualquer idade)",
     "openrgb-usb.rules": "Permissões do OpenRGB só pelo USB (derivadas das regras oficiais, GPL-2.0)",
@@ -130,7 +134,8 @@ RECURSOS = [
                                   "erros de hardware, SMART explicado e aviso no login quando surge um problema."),
         ("Ventoinhas e RGB", "Curva de cada ventoinha com travas de segurança, e o OpenRGB embutido para cor, efeito e "
                              "brilho."),
-        ("Monitor de jogo", "Tela cheia no segundo monitor com uso, temperaturas e ventoinhas ao vivo."),
+        ("XRay", "A tela do modo de jogo no segundo monitor: FPS, temperaturas, ventoinhas, o navegador numa telinha e o "
+                 "resumo da jogatina com o que dá para melhorar."),
         ("Ferramentas e testes", "Benchmark, histórico de temperaturas e testes de teclado, tela, som, microfone, "
                                  "webcam e controle."),
     ]),

@@ -52,6 +52,15 @@ try:
 except ImportError:
     class ControleMixin:
         pass
+try:
+    import inicio_gui  # noqa: E402
+    inicio_gui.g = ferramentas_gui.g
+    AtalhosMixin = inicio_gui.AtalhosMixin
+except ImportError:
+    inicio_gui = None
+
+    class AtalhosMixin:
+        pass
 
 
 # ================================================================ utilidades
@@ -836,6 +845,10 @@ ITENS = [
      "Liga e desliga o modo jogo de qualquer lugar: processador no máximo, ventoinhas em Desempenho e placa de vídeo "
      "sem limite de energia. Desligando, tudo volta como estava",
      lambda p, s: False, lambda s: s["xfce"]),
+    ("atalhoxray", "desempenho", "input-keyboard-symbolic", "Ctrl+Alt+X: XRay, e Ctrl+Alt+B: navegador",
+     "De qualquer lugar, até de dentro do jogo: o primeiro abre e fecha o XRay; o segundo mostra e esconde a telinha "
+     "do navegador dentro dele",
+     lambda p, s: False, lambda s: s["xfce"]),
     ("apps", "desempenho", "utilities-system-monitor-symbolic", "Ferramentas extras",
      "Instala o btop (monitor) e o BleachBit (limpeza)", lambda p, s: False, SEMPRE),
 ]
@@ -846,7 +859,8 @@ NOMES.update({"gpu": "Placa de vídeo: manter em todo boot", "gpuoff": "Placa de
               "nethogs": "Instalando o nethogs", "pontorestauracao": "Criando o ponto de restauração (Timeshift)",
               "atualizarapt": "Atualizando o sistema", "atualizarflatpak": "Atualizando os Flatpaks",
               "atualizarfirmware": "Atualizando o firmware", "bandejaoff": "Tirando o ícone da bandeja",
-              "atalhojogooff": "Removendo o atalho Ctrl+Alt+J"})
+              "atalhojogooff": "Removendo o atalho Ctrl+Alt+J",
+              "atalhoxrayoff": "Removendo os atalhos do XRay"})
 NOMES.update({"ap-ponto": "Criar o ponto de restauração", "ap-fechar": "Fechar os programas",
               "ap-pacotes": "Remover os pacotes e as dependências sem uso", "ap-flatpak": "Remover os flatpaks",
               "ap-snap": "Remover os snaps", "ap-programas": "Remover programas instalados à mão",
@@ -885,7 +899,7 @@ REINICIO = {"grub": "vale no próximo boot", "preempt": "vale no próximo boot",
 SEM_SENHA = {"cache", "lixeira", "navegadores", "compositor", "psdoff", "firefox", "firefoxoff", "appsramoff",
              "harpyram", "harpyramoff", "videogpu", "videogpuoff", "compositoroff", "animacoes", "animacoesoff",
              "jogosgpu", "jogosgpuoff", "temphist", "temphistoff", "mangohudoff", "bandeja", "bandejaoff",
-             "atalhojogo", "atalhojogooff"}
+             "atalhojogo", "atalhojogooff", "atalhoxray", "atalhoxrayoff"}
 
 
 def cache_na_ram():
@@ -1099,6 +1113,8 @@ button.toggle:checked, .efeito:checked, .linked button:checked {
 .botao-principal label { color: white; }
 .botao-secundario { border-radius: 10px; padding: 9px 18px; }
 .ferramenta { border-radius: 12px; padding: 14px; }
+.atalho { padding: 12px 14px; }
+.atalho image { color: @destaque; }
 switch { background-image: none; background-color: alpha(@theme_fg_color, 0.16); border: none;
          border-radius: 14px; min-width: 44px; min-height: 22px; padding: 2px; }
 switch image { color: transparent; -gtk-icon-source: none; }
@@ -1205,6 +1221,8 @@ def classe(w, *nomes):
 
 
 def rotulo(texto="", *classes, xalign=0, wrap=False, chars=None):
+    if "cartao-titulo" in classes or "grupo-menu" in classes:
+        texto = texto.replace(" ", "\u00a0")      # com letter-spacing, o GTK reservava duas linhas para títulos com espaço
     r = Gtk.Label(label=texto, xalign=xalign, wrap=wrap)
     if chars:
         r.set_max_width_chars(chars)
@@ -1862,10 +1880,15 @@ def estado_jogos(sis):
     at = sh("xfconf-query", "-c", "xfce4-keyboard-shortcuts", "-p", "/commands/custom/<Primary><Alt>j").strip() \
         if shutil.which("xfconf-query") else ""
     e["atalhojogo"] = ("bandeja.py --modo-jogo" in at, "bandeja.py --modo-jogo" in at, "")
+    at = sh("xfconf-query", "-c", "xfce4-keyboard-shortcuts", "-p", "/commands/custom/<Primary><Alt>x").strip() \
+        if shutil.which("xfconf-query") else ""
+    e["atalhoxray"] = ("painel_jogo.py" in at, "painel_jogo.py" in at, "")
     mh = ler_arq(MANGOHUD_CONF)
     mh_conf = "Gerado pelo Control Center" in mh or "Gerado pelo Otimizador Mint" in mh
     e["mangohud"] = (mh_conf and bool(shutil.which("mangohud")), mh_conf,
-                     ("só o FPS" if "(minimo)" in mh else "completo") if mh_conf else "")
+                     ("só o FPS" if "(minimo)" in mh else "completo")
+                     + ("" if "autostart_log" in mh else "; escolha o estilo de novo para gravar o FPS no relatório do XRay")
+                     if mh_conf else "")
     env = ler_arq(SHADER_ENV)
     mesa = re.search(r"MESA_SHADER_CACHE_MAX_SIZE=(\d+)G", env)
     nv = re.search(r"DISK_CACHE_SIZE=(\d+)", env)
@@ -2314,7 +2337,7 @@ PAGINAS = [
         ("rede", "Rede", "network-wireless-symbolic", "Análise, DNS mais rápido e ajustes de pacotes"),
         ("navegador", "Navegador", "web-browser-symbolic", "Perfil na RAM, extensões, cache e chaveiro"),
         ("jogos", "Jogos", "applications-games-symbolic",
-         "Frametime estável, o jogo na placa certa e o monitor de jogo"),
+         "XRay, modo jogo, frametime estável e o jogo na placa certa"),
         ("inicializacao", "Inicialização", "system-run-symbolic",
          "Boot, o que mais atrasa, programas e serviços que abrem com o sistema"),
     ]),
@@ -2358,7 +2381,7 @@ PAGINA_DO_AJUSTE = {
     "rede": "rede", "redeplus": "rede", "wifi": "rede", "dns": "rede",
     "psd": "navegador", "firefox": "navegador", "harpyram": "navegador",
     "grub": "inicializacao", "aptrapido": "atualizacoes", "guardiao": "sistema", "apps": "sistema",
-    "bandeja": "sistema", "atalhojogo": "sistema",
+    "bandeja": "sistema", "atalhojogo": "sistema", "atalhoxray": "jogos",
     "bootlimpo": "inicializacao", "manutencao": "inicializacao", "initramfs": "inicializacao",
     "hwpboost": "processador", "preempt": "processador", "videogpu": "placavideo",
     "mglru": "memoria", "memfluida": "memoria",
@@ -2564,7 +2587,7 @@ def pango_md(texto):
 
 
 # ================================================================ janela
-class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWindow):
+class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.ApplicationWindow):
     # ================================================ ABA OTIMIZAR
     def _cartao(self, titulo, icone, barra=True):
         c = classe(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6), "cartao")
@@ -2797,6 +2820,11 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
 
     def _trocou_aba(self, *_):
         aba = self.abas.get_visible_child_name()
+        if inicio_gui and aba in TITULOS and self.get_visible():
+            if aba == "inicio":
+                self._atalho_modo()
+            else:
+                inicio_gui.contar(aba)
         if aba == "espaco" and not self.espaco_carregado:
             self.analisar_espaco()
         if aba == "programas" and not self.ap_lidos:
@@ -2831,6 +2859,8 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
         for i, c in enumerate((c1, c2, c3, c4)):
             grade.attach(c, i, 0, 1, 1)
         raiz.pack_start(grade, False, False, 0)
+        if inicio_gui:
+            self._secao_atalhos(raiz)
 
         # otimização recomendada
         rec = classe(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10), "cartao", "destaque")
@@ -7025,6 +7055,8 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
     # ================================================ JOGOS
     def _pagina_jogos(self):
         conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
+        if inicio_gui:
+            self._secao_xray(conteudo)
         conteudo.pack_start(rotulo("Seu hardware", "secao"), False, False, 0)
         self.jg_hw = nova_lista()
         conteudo.pack_start(self.jg_hw, False, False, 0)
@@ -7055,21 +7087,6 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
             lista.add(linha_lista("utilities-system-monitor-symbolic", "Estilo do MangoHud",
                                   "Só o FPS (discreto, no canto) ou completo (FPS, frametime, processador, placa "
                                   "de vídeo e memória).", estilos)[0])
-        b_painel = classe(Gtk.Button(label="Abrir"), "botao-secundario")
-        b_painel.connect("clicked", lambda *_: subprocess.Popen([sys.executable, os.path.join(AQUI, "painel_jogo.py")]
-                                                                 + (["--simular"] if SIMULAR else []),
-                                                                 start_new_session=True))
-        lista.add(linha_lista("utilities-system-monitor-symbolic", "Monitor de jogo",
-                              "Tela cheia no segundo monitor, sempre escura: uso e temperatura do processador e da "
-                              "placa de vídeo, memória, rede, disco e as ventoinhas ao vivo, com a curva de cada "
-                              "ventoinha editável na hora. Esc fecha; F11 alterna entre tela cheia e janela.",
-                              b_painel)[0])
-        sw_painel = Gtk.Switch(active=ler_config().get("painel_auto", False))
-        sw_painel.set_valign(Gtk.Align.CENTER)
-        sw_painel.connect("notify::active", lambda sw, _p: gravar_config(painel_auto=sw.get_active()))
-        lista.add(linha_lista("applications-games-symbolic", "Abrir o monitor de jogo sozinho",
-                              "Quando um jogo abre (Steam, Proton ou Wine), o monitor de jogo aparece no segundo "
-                              "monitor. Precisa do ícone na bandeja ligado (ela é que percebe o jogo).", sw_painel)[0])
         conteudo.pack_start(lista, False, False, 0)
         conteudo.pack_start(rotulo(
             "Também ajudam nos jogos, em outras páginas: Memória sem travadinhas e Proteger o que você está usando "
@@ -7077,6 +7094,45 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, Gtk.ApplicationWin
             "(Disco). O cache de shaders nunca é apagado pela Limpeza.", "intro", wrap=True), False, False, 0)
         threading.Thread(target=self._ler_hardware_jogos, daemon=True).start()
         return pagina_rolavel(conteudo)
+
+    def _secao_xray(self, conteudo):
+        """O XRay e o modo jogo, em destaque no topo da página."""
+        card = classe(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12), "cartao", "destaque")
+        topo = Gtk.Box(spacing=14)
+        topo.pack_start(classe(Gtk.Image.new_from_icon_name("applications-games-symbolic", Gtk.IconSize.DIALOG),
+                               "icone-redondo"), False, False, 0)
+        tx = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        tx.pack_start(rotulo("XRay", "linha-titulo-grande"), False, False, 0)
+        tx.pack_start(rotulo("A tela do modo de jogo, em tela cheia no segundo monitor: FPS, uso, temperaturas e ventoinhas "
+                             "ao vivo, e o navegador numa telinha. Enquanto está aberto, ele grava a sessão; quando o jogo "
+                             "fecha, mostra o resumo e o que dá para melhorar.", "linha-sub", wrap=True, chars=70),
+                      False, False, 0)
+        topo.pack_start(tx, True, True, 0)
+        for nome, args, estilo in (("Abrir o XRay", (), "botao-principal"), ("Relatórios", ("--relatorio",), "botao-secundario")):
+            b = classe(Gtk.Button(label=nome, valign=Gtk.Align.CENTER), estilo)
+            b.connect("clicked", lambda _b, a=args: self._abrir_xray(*a))
+            topo.pack_start(b, False, False, 0)
+        card.pack_start(topo, False, False, 0)
+        conteudo.pack_start(card, False, False, 0)
+        lista = nova_lista()
+        b_modo = classe(Gtk.Button(), "botao-secundario")
+
+        def mostrar():
+            b_modo.set_label("Desligar" if _ct.modo_jogo_ativo() else "Ligar")
+        import controle as _ct
+        mostrar()
+        b_modo.connect("clicked", lambda b: self._alternar_modo_jogo(b, mostrar))
+        lista.add(linha_lista("power-profile-performance-symbolic", "Modo jogo",
+                              "Processador no máximo, ventoinhas em Desempenho e placa de vídeo sem limite de energia. "
+                              "Ao desligar, tudo volta como estava. O XRay também liga e desliga sozinho com o jogo, se "
+                              "você marcar lá.", b_modo)[0])
+        sw_painel = Gtk.Switch(active=ler_config().get("painel_auto", False), valign=Gtk.Align.CENTER)
+        sw_painel.connect("notify::active", lambda sw, _p: gravar_config(painel_auto=sw.get_active()))
+        lista.add(linha_lista("applications-games-symbolic", "Abrir o XRay sozinho",
+                              "Quando um jogo abre (Steam, Proton ou Wine), o XRay aparece no segundo monitor sem tirar o "
+                              "foco do jogo. Precisa do ícone na bandeja ligado: é ele que percebe o jogo.", sw_painel)[0])
+        lista.add(self._linha_ajuste("atalhoxray")) if self.sis["xfce"] else None
+        conteudo.pack_start(lista, False, False, 0)
 
     def _copiar_texto(self, texto, botao):
         Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(texto, -1)

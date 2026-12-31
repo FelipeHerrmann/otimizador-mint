@@ -184,7 +184,7 @@ class Bandeja:
                                      ("ciclo", "Ciclo de cores"), ("off", "Apagar")], self._rgb, radio=False)
         self._submenu("Brilho do monitor", "brilho", [(n, n) for n in fe.ler_presets()], self._brilho, radio=False)
         self.menu.append(Gtk.SeparatorMenuItem())
-        painel = Gtk.MenuItem(label="Monitor de jogo (no segundo monitor)")
+        painel = Gtk.MenuItem(label="XRay (no segundo monitor)")
         painel.connect("activate", lambda *_: abrir_painel())
         self.menu.append(painel)
         abrir = Gtk.MenuItem(label=f"Abrir o {APP}")
@@ -232,7 +232,7 @@ class Bandeja:
         if jogo:
             if not getattr(self, "pausada", False):
                 if painel_auto():
-                    abrir_painel()
+                    abrir_painel("--sozinho")
                 self.pausada = True
                 self.ind.set_icon_full(icone_png("pausa", "ok"), "Pausado durante o jogo")
                 self.info.set_label(f"Pausado durante o jogo: {jogo}")
@@ -341,7 +341,7 @@ class Bandeja:
 
 
 def painel_auto():
-    """A opção "abrir o monitor de jogo sozinho quando um jogo começar" (página Jogos)."""
+    """A opção "abrir o XRay sozinho quando um jogo começar" (página Jogos)."""
     try:
         with open(os.path.join(os.path.expanduser("~"), ".config", "otimizador-mint.json")) as f:
             return json.load(f).get("painel_auto", False)
@@ -349,11 +349,9 @@ def painel_auto():
         return False
 
 
-def abrir_painel():
-    """Abre o monitor de jogo (se já estiver aberto, não abre outro)."""
-    if subprocess.run(["pgrep", "-f", "painel_jogo.py"], capture_output=True).returncode == 0:
-        return
-    subprocess.Popen([sys.executable, os.path.join(AQUI, "painel_jogo.py")], start_new_session=True,
+def abrir_painel(*args):
+    """Abre o XRay; se já estiver aberto, ele mesmo recebe o pedido (é uma janela só)."""
+    subprocess.Popen([sys.executable, os.path.join(AQUI, "painel_jogo.py"), *args], start_new_session=True,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
