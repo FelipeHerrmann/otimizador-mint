@@ -1,5 +1,14 @@
 # Novidades do Control Center FH
 
+## 1.60
+Revisão geral: cada comando, cada botão e cada par ligar/desligar foi testado.
+- Corrigido: desligar o tempo do **menu do GRUB** (ou "Desfazer tudo") trazia de volta o arquivo inteiro de antes e apagava outros ajustes do boot. Agora volta só a linha do tempo.
+- Corrigido: desligar o **guardião** apagava os arquivos do serviço de prioridade dos jogos e do limite da placa de vídeo, que parariam no próximo boot.
+- Corrigido: remover o **RGB** desligava também o brilho do monitor pelo PC.
+- Corrigido: "Otimizar o disco" religava o **TRIM semanal** mesmo se você tivesse desligado no interruptor dele.
+- Desligar o earlyoom devolve a configuração original dele.
+- **Boot:** acender as luzes RGB não segura mais o boot (eram uns 3 segundos).
+
 ## 1.59
 - **Modo jogo do seu jeito:** o botão **Personalizar**, na página Jogos e no XRay, liga e desliga cada parte. Cada uma avisa quando não mudaria nada no seu PC.
   - Já existiam: processador no máximo, ventoinhas (agora você escolhe o perfil) e placa de vídeo sem limite de energia.

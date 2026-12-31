@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.59"
+VERSAO="1.60"
 APP="Control Center"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -872,14 +872,23 @@ EOF
     [ "$SIMULAR" -eq 0 ] && rm -f "$SEM_GUARDIAO"
     return 0
 }
+# a cópia do controle.py sai quando ninguém mais a usa
+controle_se_sobrar() {
+    [ -f "$REGRAS_UNIT" ] || [ -f "$GPU_UNIT" ] || { [ -d "$GUARDIAO_DIR/controle" ] && root rm -rf "$GUARDIAO_DIR/controle"; }
+    [ -d "$GUARDIAO_DIR" ] && [ -z "$(ls -A "$GUARDIAO_DIR")" ] && root rmdir "$GUARDIAO_DIR"
+    return 0
+}
 otim_guardiao() { guardiao_instalar; }
 otim_guardiaooff() {
     [ "$SIMULAR" -eq 0 ] && touch "$SEM_GUARDIAO"     # não reinstala sozinho depois
-    [ -f "$GUARDIAO_UNIT.timer" ] || [ -d "$GUARDIAO_DIR" ] || return 0
+    [ -f "$GUARDIAO_UNIT.timer" ] || [ -f "$GUARDIAO_DIR/otimizador-mint.sh" ] || return 0
     titulo "Guardião desligado: os ajustes continuam, mas ninguém reaplica sozinho"
     root systemctl disable --now otimizador-mint-guardiao.timer
     root rm -f "$GUARDIAO_UNIT.timer" "$GUARDIAO_UNIT.service"
-    root rm -rf "$GUARDIAO_DIR" /var/lib/otimizador-mint
+    # a subpasta "controle" é do serviço de prioridade dos jogos e do limite da placa de vídeo: não é do guardião
+    root find "$GUARDIAO_DIR" -mindepth 1 -maxdepth 1 ! -name controle -exec rm -rf {} +
+    root rm -rf /var/lib/otimizador-mint
+    controle_se_sobrar
     root systemctl daemon-reload
 }
 
@@ -992,9 +1001,9 @@ otim_preload() {
 otim_disco() {
     case "$TIPO_DISCO" in
         HD)   titulo "HD detectado: agendador BFQ (o sistema responde melhor com o disco ocupado)" ;;
-        SSD)  titulo "SSD detectado: agendador mq-deadline e TRIM semanal" ;;
-        NVMe) titulo "SSD NVMe detectado: sem agendador extra (none) e TRIM semanal" ;;
-        eMMC) titulo "Memória eMMC detectada: agendador mq-deadline e TRIM semanal" ;;
+        SSD)  titulo "SSD detectado: agendador mq-deadline" ;;
+        NVMe) titulo "SSD NVMe detectado: sem agendador extra (none)" ;;
+        eMMC) titulo "Memória eMMC detectada: agendador mq-deadline" ;;
         Virtual) titulo "Máquina virtual ($VIRT): sem agendador extra (quem organiza o disco é o hospedeiro)" ;;
     esac
     # uma regra para cada tipo: vale também para discos extras e pendrives/HDs externos
@@ -1018,10 +1027,6 @@ EOF
     fi
     root udevadm control --reload-rules
     root udevadm trigger --subsystem-match=block
-    if [ "$TIPO_DISCO" != "HD" ] && [ "$TIPO_DISCO" != "Virtual" ]; then
-        root systemctl enable --now fstrim.timer
-        log "  TRIM semanal ligado: o SSD sabe quais blocos estão livres e grava sempre rápido"
-    fi
     [ "$SIMULAR" -eq 0 ] && [ -n "$DISCO_RAIZ" ] && log "  agendador de $DISCO_RAIZ agora: $(cat "/sys/block/$DISCO_RAIZ/queue/scheduler" 2>/dev/null)"
 }
 
@@ -2030,7 +2035,7 @@ OPENRGB_SHA="d556c2273b0ef863dbee7ffdb438304b382add5d685c93c60758b42de3b0268d"
 OPENRGB_DIR="$HOME/.local/share/otimizador-mint/openrgb"
 OPENRGB_UDEV="/etc/udev/rules.d/60-otimizador-openrgb.rules"
 OPENRGB_SMBUS="/etc/udev/rules.d/61-otimizador-openrgb-smbus.rules"
-OPENRGB_I2C="/etc/modules-load.d/otimizador-i2c-dev.conf"
+OPENRGB_I2C="/etc/modules-load.d/otimizador-rgb-i2c.conf"     # o brilho do monitor tem o arquivo dele (DDC_I2C)
 
 otim_ventoinhas() {
     titulo "Controle das ventoinhas (velocidade fixa ou curva por temperatura)"
@@ -2195,11 +2200,11 @@ After=systemd-udevd.service systemd-udev-trigger.service local-fs.target
 Wants=systemd-udev-trigger.service
 
 [Service]
-Type=oneshot
+# "simple" para o boot não esperar: acender as luzes leva uns 3 segundos
+Type=simple
 RemainAfterExit=yes
 Environment=HOME=/root QT_QPA_PLATFORM=offscreen CCFH_RGB_PASTA=$RGB_SIS_DIR CCFH_RGB_ESCOLHA=$HOME/.config/otimizador-mint/rgb.json
-ExecStartPre=/bin/sleep 2
-ExecStart=/usr/bin/python3 -I $RGB_SIS_DIR/rgb.py --reaplicar
+ExecStart=/bin/sh -c 'sleep 2; exec /usr/bin/python3 -I $RGB_SIS_DIR/rgb.py --reaplicar'
 ExecStop=/usr/bin/python3 -I $RGB_SIS_DIR/rgb.py --apagar
 TimeoutSec=60
 
@@ -2410,6 +2415,7 @@ otim_zramoff() {
 otim_earlyoomoff() {
     titulo "Anti-travamento (earlyoom) desligado"
     systemctl list-unit-files earlyoom.service >/dev/null 2>&1 && root systemctl disable --now earlyoom
+    [ -f "$BACKUP_DIR/earlyoom.orig" ] && root cp -a "$BACKUP_DIR/earlyoom.orig" /etc/default/earlyoom
     if [ -f "$BACKUP_DIR/systemd-oomd-desligado" ]; then
         root systemctl enable --now systemd-oomd.socket systemd-oomd.service
         root rm -f "$BACKUP_DIR/systemd-oomd-desligado"
@@ -2519,8 +2525,12 @@ otim_compositoroff() {
 otim_gruboff() {
     if [ -f "$BACKUP_DIR/grub.orig" ]; then
         titulo "Menu do GRUB de volta ao tempo original"
-        root cp -a "$BACKUP_DIR/grub.orig" /etc/default/grub
-        root update-grub
+        # só a linha do tempo: o arquivo guarda também outros ajustes (preempt, zswap) e o que você tiver mudado
+        local linha; linha=$(grep -m1 '^GRUB_TIMEOUT=' "$BACKUP_DIR/grub.orig")
+        if [ -n "$linha" ] && [ "$linha" != "$(grep -m1 '^GRUB_TIMEOUT=' /etc/default/grub)" ]; then
+            root sed -i "s/^GRUB_TIMEOUT=.*/$linha/" /etc/default/grub
+            root update-grub
+        fi
     else
         titulo "GRUB: o app não mudou o tempo do menu (nada a desfazer)"
     fi
@@ -3189,6 +3199,7 @@ otim_gpuoff() {
     titulo "Placa de vídeo de volta ao padrão de fábrica"
     root systemctl disable otimizador-mint-gpu.service 2>/dev/null
     root rm -f "$GPU_UNIT" /etc/otimizador-mint/gpu.json
+    controle_se_sobrar
     root systemctl daemon-reload
     local aqui; aqui=$(dirname "$(readlink -f "$0")")
     root python3 -I "$aqui/controle.py" --gpu-padrao
@@ -3241,6 +3252,7 @@ otim_regrasoff() {
     root systemctl disable --now otimizador-mint-regras.service 2>/dev/null
     root rm -f "$REGRAS_UNIT"
     root systemctl daemon-reload
+    controle_se_sobrar
     registrar_item regrasoff
 }
 
@@ -3528,10 +3540,7 @@ reverter() {
     restaurar_sysctl_de_fora
     root sysctl --system
     root systemctl restart systemd-journald
-    if [ -f "$BACKUP_DIR/grub.orig" ]; then
-        root cp -a "$BACKUP_DIR/grub.orig" /etc/default/grub
-        root update-grub
-    fi
+    [ -f "$BACKUP_DIR/grub.orig" ] && otim_gruboff
     command -v xfconf-query >/dev/null && run xfconf-query -c xfwm4 -p /general/use_compositing -s true
     if [ -s "$ESTADO_SERVICOS" ]; then
         local religar=""; while read -r k; do religar+=" ligar:$k"; done <"$ESTADO_SERVICOS"
@@ -3575,6 +3584,7 @@ reverter() {
     otim_mangohudoff
     otim_temphistoff
     otim_ddcnvidiaoff
+    [ -f "$DDC_I2C" ] && root rm -f "$DDC_I2C"
     otim_gpuoff
     otim_regrasoff
     otim_bandejaoff
@@ -3855,6 +3865,7 @@ executar() {
             redeplusoff) rede_pacotes_off ;;
             dnsusar=*) dns_usar "${item#*=}" ;;
             eth=*) rede_eth "${item#*=}" ;;
+            *) falhou "ajuste desconhecido: $item" ;;
         esac
         [ ${#FALHAS[@]} -eq "$falhas_antes" ] && registrar_item "$item"
     done

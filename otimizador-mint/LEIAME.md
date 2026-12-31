@@ -33,7 +33,7 @@ Iguais em todos: limpeza do APT/Flatpak/caches/temporários, agendador de disco,
 
 ## HD, SSD e NVMe
 - **Otimizar o disco** usa o agendador certo para cada tipo: BFQ no HD (prioriza o que você usa),
-  mq-deadline no SSD SATA e "none" no NVMe (o próprio SSD tem dezenas de filas). Em SSD também liga o TRIM semanal.
+  mq-deadline no SSD SATA e "none" no NVMe (o próprio SSD tem dezenas de filas). O TRIM semanal tem um interruptor só dele.
 - **NVMe sem economia de energia (APST)**: o SSD não "cochila" entre acessos; acaba com travadinhas de meio
   segundo de alguns modelos. Vale no próximo boot (refaz o initramfs) e gasta um pouco mais de bateria.
 - **Desempenho máximo na bateria** também deixa o link PCIe/SATA do SSD sem economia.
