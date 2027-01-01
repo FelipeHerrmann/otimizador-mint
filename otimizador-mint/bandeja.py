@@ -127,7 +127,7 @@ def modo_jogo(ligar=None, quieto=False):
     muda_cpu = c["cpu"] and ct.modo_cpu() != "desempenho"
     muda_vent = c["ventoinhas"] and ct.servico_ventoinhas()
     watts = {g["id"]: g for g in (ct.gpus() if c["gpu"] else []) if g.get("max_w") and g["limite_w"] < g["max_w"] - 0.5}
-    if (muda_cpu or muda_vent or watts) and not liberar_sudo():
+    if (muda_cpu or muda_vent or watts or c["tarefas"]) and not liberar_sudo():
         notificar("Modo jogo", "Não deu para ligar: senha não informada.", "dialog-warning")
         return False
     # tudo anotado antes de mudar a primeira coisa: se algo cair no meio, dá para devolver
@@ -140,6 +140,8 @@ def modo_jogo(ligar=None, quieto=False):
         antes["gpu"] = {i: g["limite_w"] for i, g in watts.items()}
     if c["notificacoes"]:
         antes["dnd"] = _dnd()
+    if c["tarefas"]:
+        antes["tarefas"] = True       # o serviço que segura as tarefas olha esta marca: sem ela, ele solta tudo sozinho
     _guardar(antes)
     if muda_cpu and not script(ct.itens_modo_cpu("desempenho")):
         falhou.append("o processador")
@@ -147,6 +149,8 @@ def modo_jogo(ligar=None, quieto=False):
         falhou.append("as ventoinhas")
     if watts and not gpu_watts({i: g["max_w"] for i, g in watts.items()}):
         falhou.append("a placa de vídeo")
+    if c["tarefas"] and not script(["tarefasjogo"]):
+        falhou.append("as tarefas de fundo")
     if not quieto:
         notificar("Modo jogo ligado", ct.modo_jogo_resumo(c) + ". Ctrl+Alt+J desliga."
                   + (f" Não deu para mudar: {', '.join(falhou)}." if falhou else ""), "applications-games")

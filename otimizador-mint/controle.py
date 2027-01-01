@@ -908,6 +908,8 @@ MODO_PARTES = [
     ("notificacoes", "Silenciar as notificações", "Nenhum aviso aparece por cima do jogo.", False),
     ("brilho", "Brilho do monitor no ajuste Jogo", "O ajuste é o de Saúde dos componentes > Monitores. Leva alguns "
      "segundos.", False),
+    ("tarefas", "Segurar as tarefas de fundo", "Atualizações automáticas, índice de arquivos, TRIM e manutenção esperam o "
+     "jogo fechar. O que já começou termina.", False),
     ("xray", "Abrir o XRay", "No segundo monitor, sem tirar o foco do jogo.", False),
 ]
 CONFIG_APP = os.path.join(os.path.expanduser("~"), ".config", "otimizador-mint.json")
@@ -947,7 +949,7 @@ def modo_jogo_resumo(c=None):
     perfil = {"silencioso": "Silencioso", "equilibrado": "Equilibrado", "desempenho": "Desempenho",
               "maximo": "Máximo"}[c["perfil"]]
     textos = {"cpu": "processador no máximo", "ventoinhas": f"ventoinhas em {perfil}",
-              "gpu": "placa sem limite de energia", "notificacoes": "sem notificações", "brilho": "brilho de jogo",
+              "gpu": "placa sem limite de energia", "notificacoes": "sem notificações", "brilho": "brilho de jogo", "tarefas": "tarefas de fundo esperando",
               "xray": "XRay aberto"}
     partes = [textos[k] for k, *_ in MODO_PARTES if c[k]]
     if not partes:

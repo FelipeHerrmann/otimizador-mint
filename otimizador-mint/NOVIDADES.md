@@ -1,5 +1,10 @@
 # Novidades do Control Center FH
 
+## 1.62
+- **Modo jogo: segurar as tarefas de fundo** (em **Personalizar**, desligado de início). Com um jogo aberto, as atualizações automáticas, o índice de arquivos, o TRIM, a desfragmentação e a manutenção do sistema esperam. Evita engasgos do nada, principalmente em HD.
+  - Quando o modo jogo desliga, tudo volta em alguns segundos, sem pedir senha, e o que perdeu a hora roda depois. Se o PC reiniciar ou o modo jogo ficar ligado por mais de 12 horas, também volta.
+  - O que já tinha começado termina: nenhuma atualização é cortada no meio.
+
 ## 1.61
 **XRay**
 - **Ctrl+Alt+M leva o mouse do jogo para o XRay**, e de novo volta para o jogo.

@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.61"
+VERSAO="1.62"
 APP="Control Center"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -3346,6 +3346,44 @@ otim_bandejaoff() {
     pkill -f "/bandeja.py$" 2>/dev/null
     registrar_item bandejaoff
 }
+# Modo jogo: as tarefas de fundo esperam o jogo fechar. Nada é gravado em /etc: um serviço temporário para os
+# agendadores e fica olhando o modo-jogo.json; quando o modo jogo desliga (ou depois de 12 horas), religa só os que
+# parou e que continuam habilitados. Reiniciar o PC também devolve tudo.
+TAREFAS_JOGO="apt-daily apt-daily-upgrade anacron man-db plocate-updatedb updatedb mlocate dpkg-db-backup fwupd-refresh
+logrotate e2scrub_all fstrim xfs_scrub_all systemd-tmpfiles-clean mintupdate-automation-upgrade mintupdate-automation-autoremove
+otimizador-mint-desfrag"
+TAREFAS_JOGO_UNIT="otimizador-mint-tarefas-jogo"
+TAREFAS_JOGO_PASSO="${OTIM_TAREFAS_PASSO:-10}"
+segurar_timers() {   # segurar_timers "" TIMER...  (do sistema)   ou   segurar_timers --user TIMER...
+    local u="$1" t lista="" soltar="" ctl="systemctl${1:+ $1}" quem=(root); shift
+    [ -n "$u" ] && quem=(run)
+    $ctl is-active --quiet "$TAREFAS_JOGO_UNIT.service" && "${quem[@]}" $ctl stop "$TAREFAS_JOGO_UNIT.service"
+    for t in "$@"; do
+        $ctl is-active --quiet "$t.timer" 2>/dev/null || continue
+        lista+=" $t.timer"; soltar+="$ctl is-enabled --quiet $t.timer && $ctl --no-block start $t.timer; "
+    done
+    [ -n "$lista" ] || return 0
+    # "$$" = "$" para o systemd. No ExecStopPost não pode haver nenhum "$": num daemon-reload (apt, guardião) o systemd
+    # dobra os "$" do serviço temporário, e os agendadores não voltariam
+    "${quem[@]}" systemd-run ${u:+"$u"} --quiet --collect --unit="$TAREFAS_JOGO_UNIT" \
+        --description="Control Center: tarefas de fundo esperando o jogo fechar" \
+        -p "ExecStopPost=/bin/sh -c '${soltar}true'" \
+        /bin/sh -c "$ctl stop$lista; i=0; while grep -qs '\"tarefas\"' \"\$\$0\" && [ \$\$i -lt 4320 ]; do sleep $TAREFAS_JOGO_PASSO; i=\$\$((i + 1)); done" \
+        "$HOME/.local/share/otimizador-mint/modo-jogo.json"
+    log "  esperando:$(sed 's/\.timer//g' <<<"$lista")"
+}
+otim_tarefasjogo() {
+    titulo "Tarefas de fundo esperam o jogo fechar"
+    # shellcheck disable=SC2086
+    segurar_timers "" $TAREFAS_JOGO
+    segurar_timers --user otimizador-mint-limpeza
+}
+otim_tarefasjogooff() {
+    systemctl --user is-active --quiet "$TAREFAS_JOGO_UNIT.service" 2>/dev/null && run systemctl --user stop "$TAREFAS_JOGO_UNIT.service"
+    systemctl is-active --quiet "$TAREFAS_JOGO_UNIT.service" || return 0
+    titulo "Tarefas de fundo liberadas"
+    root systemctl stop "$TAREFAS_JOGO_UNIT.service"
+}
 otim_atalhojogo() {
     titulo "Atalho Ctrl+Alt+J: liga e desliga o modo jogo"
     local aqui; aqui=$(dirname "$(readlink -f "$0")")
@@ -3603,6 +3641,7 @@ reverter() {
     otim_gpuoff
     otim_regrasoff
     otim_bandejaoff
+    otim_tarefasjogooff
     otim_atalhojogooff
     otim_atalhoxrayoff
     ram_tmp_off
@@ -3852,6 +3891,8 @@ executar() {
             atualizarfirmware) otim_atualizarfirmware ;;
             bandeja) otim_bandeja ;;
             bandejaoff) otim_bandejaoff ;;
+            tarefasjogo) otim_tarefasjogo ;;
+            tarefasjogooff) otim_tarefasjogooff ;;
             atalhojogo) otim_atalhojogo ;;
             atalhojogooff) otim_atalhojogooff ;;
             clipes) otim_clipes ;;

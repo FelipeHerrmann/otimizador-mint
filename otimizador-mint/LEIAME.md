@@ -129,6 +129,9 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
     jogo para gravar); no relatório, a cada 1 s. As ventoinhas, a leitura mais cara, vão de 2 em 2 s.
   - **Personalizar o modo jogo** (`modo_jogo_gui.py`; a escolha fica em `modo_jogo` no `~/.config/otimizador-mint.json`): as
     partes são `MODO_PARTES`, no `controle.py`. O estado de antes de cada parte mudada é guardado antes de mudar a primeira.
+    **Segurar as tarefas de fundo** (`tarefasjogo` no script): o serviço temporário `otimizador-mint-tarefas-jogo` para os
+    agendadores ativos da lista `TAREFAS_JOGO` e os religa quando a marca `tarefas` some do `modo-jogo.json`, em até 10 s
+    (ou depois de 12 h). Nada vai para o `/etc`. As cópias agendadas do Timeshift, que usam o cron, não esperam.
   - **Modo jogo** com um interruptor e "Ligar sozinho com o jogo" (só liga se não precisar pedir a senha, e só desliga o
     que ele mesmo ligou).
   - **Navegador numa telinha** (`navegador_mini.py`): encaixa a janela do navegador da pessoa, com os logins dela, num
