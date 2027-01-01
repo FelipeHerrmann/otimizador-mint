@@ -4461,7 +4461,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
                 import saude_componentes
                 import teclado_mouse
                 caixa.pack_start(teclado_mouse.QuadroEntrada(
-                    self, saude_componentes.dispositivos_entrada(), ler_config().get("formato_teclado", "auto"),
+                    self, saude_componentes.dispositivos_entrada(), ler_config().get("formato_teclado", "completo"),
                     lambda f: gravar_config(formato_teclado=f)), False, False, 0)
             except ImportError:       # cópia incompleta: o cartão segue sem o desenho
                 pass

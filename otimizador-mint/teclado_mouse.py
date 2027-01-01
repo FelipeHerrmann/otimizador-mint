@@ -4,7 +4,6 @@ Só vê o que chega à janela do Control Center: nada de /dev/input, nada com ou
 memória enquanto a página existe e não são gravadas; só o formato escolhido vai para o arquivo de configuração.
 O texto de cada tecla vem do layout em uso (br, us, pt...), e o USB não informa o formato do aparelho: daí a escolha.
 """
-import glob
 import math
 import re
 
@@ -17,7 +16,7 @@ from gi.repository import Gdk, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 
 import tema  # noqa: E402
 
-FORMATOS = [("auto", "Formato automático"), ("completo", "Completo"), ("tkl", "Sem teclado numérico"),
+FORMATOS = [("completo", "Completo (100%)"), ("tkl", "Sem teclado numérico"),
             ("notebook", "Notebook"), ("notebooknum", "Notebook com numérico")]
 FIXOS = {9: "Esc", 22: "←", 23: "Tab", 36: "Enter", 66: "Caps", 50: "Shift", 62: "Shift", 37: "Ctrl", 105: "Ctrl",
          133: "Win", 134: "Win", 64: "Alt", 65: "", 108: "AltGr", 135: "Menu", 107: "PrtSc", 78: "ScrLk", 127: "Pause",
@@ -44,19 +43,6 @@ def e_notebook():
             return f.read().strip() in ("8", "9", "10", "14", "31", "32")
     except OSError:
         return False
-
-
-def tela_larga():
-    """Notebook de 15 polegadas ou mais costuma ter o teclado numérico. O EDID da tela embutida diz a largura em cm."""
-    for c in glob.glob("/sys/class/drm/*eDP*/edid") + glob.glob("/sys/class/drm/*LVDS*/edid"):
-        try:
-            with open(c, "rb") as f:
-                d = f.read(23)
-        except OSError:
-            continue
-        if len(d) > 21 and d[21]:
-            return d[21] >= 33
-    return False
 
 
 def embutido(nome):
@@ -375,9 +361,10 @@ def _caminho(cr, pontos, r):
 class QuadroEntrada(Gtk.Box):
     """O desenho, o que está apertado e os botões. `janela` é de onde vêm as teclas."""
 
-    def __init__(self, janela, aparelhos, formato="auto", gravar=None):
+    def __init__(self, janela, aparelhos, formato="completo", gravar=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.janela, self.gravar, self.formato = janela, gravar, formato
+        self.janela, self.gravar = janela, gravar
+        self.formato = formato if formato in dict(FORMATOS) else "completo"      # a 1.63 podia guardar "auto"
         self.ultimas = []
         self.relogio = 0
         teclados = [d["nome"] for d in aparelhos if "teclado" in d["papeis"]]
@@ -403,7 +390,7 @@ class QuadroEntrada(Gtk.Box):
         self.combo = Gtk.ComboBoxText()
         for ident, nome in FORMATOS:
             self.combo.append(ident, nome)
-        self.combo.set_active_id(formato if formato in dict(FORMATOS) else "auto")
+        self.combo.set_active_id(self.formato)
         self.combo.set_tooltip_text("O teclado não informa o formato dele ao PC. Se o desenho não parecer com o seu, "
                                     "escolha aqui.")
         self.combo.connect("changed", self._trocou_formato)
@@ -456,11 +443,8 @@ class QuadroEntrada(Gtk.Box):
 
     # ---- formato
     def _aplicar_formato(self):
-        f = self.formato
-        if f == "auto" or f not in dict(FORMATOS):
-            f = ("notebooknum" if tela_larga() else "notebook") if self.teclado == "Teclado do notebook" else "completo"
-        if f != self.des.formato:
-            self.des.formato = f
+        if self.formato != self.des.formato:
+            self.des.formato = self.formato
             self.des.refazer()
 
     def _trocou_formato(self, combo):
@@ -499,7 +483,6 @@ class QuadroEntrada(Gtk.Box):
         d = self._aparelho(ev)
         if d and nome_limpo(d.get_name()) != self.teclado:
             self.teclado = nome_limpo(d.get_name())
-            self._aplicar_formato()
         if c not in self.des.apertadas:            # segurar a tecla repete o evento: conta uma vez só
             nome = self.des.nome(c, ev)
             self.des.apertadas[c] = nome

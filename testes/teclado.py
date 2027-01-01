@@ -86,8 +86,8 @@ cx = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin=12)
 campo = Gtk.Entry()
 b = Gtk.Button(label="Outro botão")
 b.connect("clicked", lambda *_: cliques.append(1))
-q = tm.QuadroEntrada(j, [{"nome": "Teclado de teste", "papeis": {"teclado"}}, {"nome": "Mouse X", "papeis": {"mouse"}}],
-                     "auto", gravado.append)
+q = tm.QuadroEntrada(j, [{"nome": "Teclado do notebook", "papeis": {"teclado"}}, {"nome": "Mouse X", "papeis": {"mouse"}}],
+                     "auto", gravado.append)          # "auto": o que a 1.63 podia ter guardado
 cx.add(campo); cx.add(b); cx.add(q)
 j.add(cx)
 j.show_all()
@@ -97,6 +97,7 @@ X.XSetInputFocus(D, C.c_ulong(j.get_window().get_xid() if hasattr(j.get_window()
 j.move(0, 0)
 espera(.4)
 d = q.des
+confere("começa no 100%, mesmo no notebook", d.formato == "completo" and q.combo.get_active_id() == "completo" and not gravado)
 confere("layout br vira ABNT2", any(c == 97 for c, *_r in d.teclas) and d.rotulos[47][0] == "Ç", d.rotulos[47])
 confere("acentos nas teclas mortas", d.rotulos[34] == ("´", "`") and d.rotulos[48] == ("~", "^"),
         (d.rotulos[34], d.rotulos[48]))
@@ -151,7 +152,7 @@ tecla(38, 0)
 q.limpar()
 confere("limpar", not d.vistas and not d.botoes_vistos and q.r_ultimas.get_text() == "Últimas: nenhuma")
 
-for f, _n in tm.FORMATOS[1:]:
+for f, _n in tm.FORMATOS:
     q.combo.set_active_id(f); espera()
     confere(f"formato {f} cabe no cartão", d._unidade(a.width) * (d.larg + tm.LARGURA_MOUSE) <= a.width and d.formato == f)
     d.touchpad = f.startswith("notebook"); d.queue_draw(); espera()
