@@ -4456,6 +4456,15 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
         caixa.pack_start(w["grade"], False, False, 0)
         for icone, titulo, texto in c.get("faixas", []):
             caixa.pack_start(self._faixa(icone, titulo, texto), False, False, 0)
+        if c["tipo"] == "entrada":
+            try:
+                import saude_componentes
+                import teclado_mouse
+                caixa.pack_start(teclado_mouse.QuadroEntrada(
+                    self, saude_componentes.dispositivos_entrada(), ler_config().get("formato_teclado", "auto"),
+                    lambda f: gravar_config(formato_teclado=f)), False, False, 0)
+            except ImportError:       # cópia incompleta: o cartão segue sem o desenho
+                pass
 
         # ---- testes
         botoes = []

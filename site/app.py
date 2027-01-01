@@ -44,6 +44,7 @@ PERMITIDOS = {
     "navegador_mini.py": "XRay: navegador numa telinha",
     "modo_jogo_gui.py": "Personalizar o modo jogo",
     "inicio_gui.py": "Atalhos rápidos do Início",
+    "teclado_mouse.py": "Desenho do teclado e do mouse ao vivo",
     "tema.py": "Cores e aparência",
     "limpeza_profunda.py": "Limpeza profunda (todo o lixo, de qualquer idade)",
     "openrgb-usb.rules": "Permissões do OpenRGB só pelo USB (derivadas das regras oficiais, GPL-2.0)",

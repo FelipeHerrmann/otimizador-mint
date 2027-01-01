@@ -1,5 +1,10 @@
 # Novidades do Control Center FH
 
+## 1.63
+- **Saúde > Teclado, mouse e controles: desenho do teclado e do mouse ao vivo.** A tecla acende enquanto está apertada e fica marcada depois que respondeu, então dá para achar a que não funciona. O mouse mostra os botões, os laterais e a rodinha; no notebook, também o touchpad.
+  - As teclas seguem o seu layout (ABNT2, internacional, português...). O formato é escolhido sozinho e dá para trocar: completo, sem numérico ou notebook.
+  - Só funciona com o Control Center na frente, e nada do que você digita é gravado.
+
 ## 1.62
 - **Modo jogo: segurar as tarefas de fundo** (em **Personalizar**, desligado de início). Com um jogo aberto, as atualizações automáticas, o índice de arquivos, o TRIM, a desfragmentação e a manutenção do sistema esperam. Evita engasgos do nada, principalmente em HD.
   - Quando o modo jogo desliga, tudo volta em alguns segundos, sem pedir senha, e o que perdeu a hora roda depois. Se o PC reiniciar ou o modo jogo ficar ligado por mais de 12 horas, também volta.

@@ -72,6 +72,8 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
   embutido, e a bateria dos que informam (Logitech, Bluetooth, controles; receptores 2.4 GHz genéricos não informam).
   **Teste de teclado (antighosting):** quantas teclas ele registra ao mesmo tempo e quais já responderam. **Teste de
   clique:** cliques de cada botão e clique duplo sem querer (dois cliques em menos de 60 ms = chattering).
+  **Desenho ao vivo** (`teclado_mouse.py`, versão 1.63): o teclado e o mouse ou touchpad, com o que está apertado aceso. Usa
+  só os eventos da janela (nada de `/dev/input`), e a única coisa gravada é `formato_teclado`, no `otimizador-mint.json`.
 
 ### Ferramentas (versão 1.37)
 - **Histórico de temperaturas** (processador e placa de vídeo): gráfico de 1, 6, 24 ou 48 horas com a máxima e a média.
