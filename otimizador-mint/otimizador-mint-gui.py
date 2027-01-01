@@ -851,7 +851,7 @@ ITENS = [
      lambda p, s: False, lambda s: not s["vm"]),
     ("atalhoxray", "desempenho", "input-keyboard-symbolic", "Atalhos do XRay, de dentro do jogo",
      "Com Ctrl+Alt: X abre e fecha o XRay · M leva o mouse até ele e volta para o jogo · B mostra o navegador · N marca "
-     "“travou aqui” · G salva os últimos 30 segundos",
+     "“travou aqui” · G salva os últimos 30 segundos · K, duas vezes, fecha o jogo travado",
      lambda p, s: False, lambda s: s["xfce"]),
     ("apps", "desempenho", "utilities-system-monitor-symbolic", "Ferramentas extras",
      "Instala o btop (monitor) e o BleachBit (limpeza)", lambda p, s: False, SEMPRE),
@@ -1896,8 +1896,9 @@ def estado_jogos(sis):
     e["atalhojogo"] = ("bandeja.py --modo-jogo" in at, "bandeja.py --modo-jogo" in at, "")
     at = sh("xfconf-query", "-c", "xfce4-keyboard-shortcuts", "-p", "/commands/custom/<Primary><Alt>x").strip() \
         if shutil.which("xfconf-query") else ""
-    novo = "painel_jogo.py" in at and "--mouse" in sh("xfconf-query", "-c", "xfce4-keyboard-shortcuts", "-p",
-                                                     "/commands/custom/<Primary><Alt>m")
+    # o K entrou por último; se outro programa já usava a tecla, não há o que corrigir
+    novo = "painel_jogo.py" in at and sh("xfconf-query", "-c", "xfce4-keyboard-shortcuts", "-p",
+                                         "/commands/custom/<Primary><Alt>k").strip() != ""
     e["atalhoxray"] = (novo, "painel_jogo.py" in at, "" if novo or "painel_jogo.py" not in at else
                        "há atalhos novos: clique em Corrigir")
     conf = os.path.exists("/etc/otimizador-mint/prioridade-jogo")

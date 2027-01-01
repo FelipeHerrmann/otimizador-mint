@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.64"
+VERSAO="1.65"
 APP="Control Center"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -3161,8 +3161,10 @@ BANDEJA_AUTO="$HOME/.config/autostart/control-center-fh-bandeja.desktop"
 ATALHO_JOGO="/commands/custom/<Primary><Alt>j"
 ATALHO_XRAY="/commands/custom/<Primary><Alt>x"
 ATALHO_NAVEGADOR="/commands/custom/<Primary><Alt>b"
-ATALHOS_XRAY=("$ATALHO_XRAY|--alternar" "$ATALHO_NAVEGADOR|--navegador" "/commands/custom/<Primary><Alt>m|--mouse"
-              "/commands/custom/<Primary><Alt>n|--marcar" "/commands/custom/<Primary><Alt>g|--clipe")
+ATALHOS_XRAY=("$ATALHO_XRAY|painel_jogo.py --alternar" "$ATALHO_NAVEGADOR|painel_jogo.py --navegador"
+              "/commands/custom/<Primary><Alt>m|painel_jogo.py --mouse" "/commands/custom/<Primary><Alt>n|painel_jogo.py --marcar"
+              "/commands/custom/<Primary><Alt>g|painel_jogo.py --clipe" "/commands/custom/<Primary><Alt>k|controle.py --fechar-jogo")
+ATALHOS_NOSSOS='/(painel_jogo|controle)\.py --'
 GRAVADOR_CLIPES="com.dec05eba.gpu_screen_recorder"
 
 controle_copiar() {     # o controle.py e o que ele importa, numa pasta do root (o serviço não lê a pasta do usuário)
@@ -3403,13 +3405,13 @@ otim_atalhojogooff() {
 }
 
 otim_atalhoxray() {
-    titulo "Atalhos do XRay (Ctrl+Alt+): X abre, B navegador, M leva o mouse, N marca uma travada, G salva um clipe"
+    titulo "Atalhos do XRay (Ctrl+Alt+): X abre, B navegador, M leva o mouse, N marca uma travada, G salva um clipe, K duas vezes fecha o jogo travado"
     local aqui par tecla cmd atual; aqui=$(dirname "$(readlink -f "$0")")
     command -v xfconf-query >/dev/null || { falhou "o atalho precisa do XFCE (xfconf-query)"; return 1; }
     for par in "${ATALHOS_XRAY[@]}"; do
-        tecla=${par%|*}; cmd="/usr/bin/python3 $aqui/painel_jogo.py ${par#*|}"
+        tecla=${par%|*}; cmd="/usr/bin/python3 $aqui/${par#*|}"
         atual=$(xfconf-query -c xfce4-keyboard-shortcuts -p "$tecla" 2>/dev/null)
-        if [ -n "$atual" ] && [[ "$atual" != *painel_jogo.py* ]]; then
+        if [ -n "$atual" ] && [[ ! "$atual" =~ $ATALHOS_NOSSOS ]]; then
             log "  ${tecla##*/} já é usado por: $atual (não mexi)"; continue
         fi
         [ "$SIMULAR" -eq 1 ] && { log "  [simulação] criaria o atalho ${tecla##*/}"; continue; }
@@ -3422,7 +3424,7 @@ otim_atalhoxrayoff() {
     command -v xfconf-query >/dev/null || return 0
     local tecla achou=0
     for tecla in "${ATALHOS_XRAY[@]%|*}"; do
-        [[ "$(xfconf-query -c xfce4-keyboard-shortcuts -p "$tecla" 2>/dev/null)" == *painel_jogo.py* ]] || continue
+        [[ "$(xfconf-query -c xfce4-keyboard-shortcuts -p "$tecla" 2>/dev/null)" =~ $ATALHOS_NOSSOS ]] || continue
         [ "$achou" -eq 0 ] && titulo "Atalhos do XRay removidos"
         achou=1
         [ "$SIMULAR" -eq 1 ] || xfconf-query -c xfce4-keyboard-shortcuts -p "$tecla" -r

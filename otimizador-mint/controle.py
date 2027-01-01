@@ -7,8 +7,10 @@ relatório do PC e o modo jogo. Só a parte que lê e mede; as páginas ficam em
     python3 controle.py --gpu-testar W C M (root) aplica só agora, sem gravar: energia W, clock +C e memória +M MHz
     python3 controle.py --regras           (root) o serviço das regras de prioridade
     python3 controle.py --relatorio ARQ    gera o relatório do PC em HTML
+    python3 controle.py --fechar-jogo      fecha à força o jogo travado, na segunda vez em 3 s (Ctrl+Alt+K)
 """
 import ctypes as C
+import fcntl
 import glob
 import gzip
 import html
@@ -410,6 +412,127 @@ def _procurar_jogo():
         return "", 0
     _mem, pid, nome = max(achados)
     return nome, pid
+
+
+# ---------------------------------------------------------------- fechar o jogo travado (Ctrl+Alt+K, duas vezes)
+SEGUNDA_VEZ = 3.0           # segundos para apertar de novo
+
+
+def _familia(pid):
+    """(pasta do jogo na Steam, pasta do Wine/Proton dele): o que reconhece os processos deste jogo, e só deste."""
+    try:
+        exe = os.readlink(f"/proc/{pid}/exe")
+    except OSError:
+        return None
+    m = re.search(r"/steamapps/common/([^/]+)/", exe)
+    amb = dict(x.split("=", 1) for x in _ler(f"/proc/{pid}/environ").split("\0") if "=" in x)
+    return (m.group(1) if m and not _NAO_E_JOGO.match(m.group(1)) else "",
+            amb.get("STEAM_COMPAT_DATA_PATH") or amb.get("WINEPREFIX") or "")
+
+
+def _da_familia(pasta, prefixo):
+    """Os processos vivos do jogo: o próprio, o anticheat, o lançador, o wineserver... Nunca a Steam nem outro jogo."""
+    achados = []
+    for d in glob.glob("/proc/[0-9]*"):
+        pid = int(d[6:])
+        try:
+            if os.stat(d).st_uid != os.getuid() or not do_jogo(pid) \
+                    or open(d + "/stat").read().rsplit(")", 1)[1].split()[0] in "ZX":
+                continue
+        except (OSError, IndexError):
+            continue
+        f = _familia(pid)
+        if f and ((pasta and f[0] == pasta) or (prefixo and f[1] == prefixo)
+                  or (not pasta and not f[0] and f[1] == prefixo)):
+            achados.append(pid)
+    return achados
+
+
+def fechar_jogo(pid):
+    """Pede para fechar e, em 2,5 s, encerra à força o que sobrou. Devolve os processos que nem assim saíram."""
+    f = _familia(pid)
+    if not f:
+        return []
+    for sinal, espera in ((signal.SIGTERM, 2.5), (signal.SIGKILL, 3.0)):
+        fim = time.monotonic() + espera
+        avisados = set()
+        while True:
+            vivos = _da_familia(*f)
+            if not vivos:
+                return []
+            for p in vivos:
+                if p not in avisados:       # também os que o jogo abriu enquanto fechava
+                    avisados.add(p)
+                    try:
+                        os.kill(p, sinal)
+                    except OSError:
+                        pass
+            if time.monotonic() > fim:
+                break
+            time.sleep(.1)
+    return _da_familia(*f)
+
+
+def _esperar_soltar(tecla=b"k", limite=3.0):
+    """Segurar a tecla repete o atalho: só conta quando ela é solta, para isso não valer como "duas vezes"."""
+    try:
+        x = C.CDLL("libX11.so.6")
+        x.XOpenDisplay.restype = C.c_void_p
+        x.XStringToKeysym.restype = C.c_ulong
+        tela = x.XOpenDisplay(None)
+        if not tela:
+            return
+        cod = x.XKeysymToKeycode(C.c_void_p(tela), C.c_ulong(x.XStringToKeysym(tecla))) & 0xff
+        mapa, fim = (C.c_ubyte * 32)(), time.monotonic() + limite
+        while time.monotonic() < fim:
+            x.XQueryKeymap(C.c_void_p(tela), mapa)
+            if not mapa[cod // 8] >> (cod % 8) & 1:
+                break
+            time.sleep(.02)
+        x.XCloseDisplay(C.c_void_p(tela))
+    except (OSError, AttributeError):
+        pass
+
+
+def atalho_fechar_jogo():
+    def avisar(titulo, texto, icone="applications-games"):
+        try:
+            subprocess.run(["notify-send", "-a", "Control Center", "-i", icone, "-t", "4000", titulo, texto],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+    os.makedirs(DADOS, exist_ok=True)
+    with open(os.path.join(os.environ.get("XDG_RUNTIME_DIR") or DADOS, "otimizador-mint-fechar-jogo"), "a+") as marca:
+        try:
+            fcntl.flock(marca, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return "repetido"           # a tecla segurada, ou o jogo já está sendo fechado
+        _esperar_soltar()
+        nome, pid = jogo_processo()
+        if not pid:
+            avisar("Nenhum jogo aberto", "Não há o que fechar.")
+            return "sem jogo"
+        marca.seek(0)
+        antes = marca.read().split()
+        agora = time.monotonic()
+        segunda = len(antes) == 2 and antes[0] == str(pid) and 0 <= agora - float(antes[1]) <= SEGUNDA_VEZ
+        marca.seek(0)
+        marca.truncate()
+        if segunda:
+            marca.flush()
+            restou = fechar_jogo(pid)
+        else:
+            marca.write(f"{pid} {agora}")
+    if not segunda:
+        avisar(f"Fechar {nome}?", "Aperte Ctrl+Alt+K de novo em 3 segundos. O que não foi salvo no jogo se perde.")
+        return "primeira"
+    if restou:
+        avisar(f"{nome} não fechou", "Ele está preso no sistema. Salve o que der e reinicie o PC pelo menu.",
+               "dialog-warning")
+        return "preso"
+    avisar(f"{nome} foi fechado", "Ele foi encerrado à força, junto com o que o Proton abriu.")
+    return "fechado"
 
 
 def ler_regras(caminho=REGRAS_CONF):
@@ -1129,6 +1252,8 @@ if __name__ == "__main__":
         sys.exit(1 if erros else 0)
     elif a[:1] == ["--regras"]:
         servico_regras()
+    elif a[:1] == ["--fechar-jogo"]:
+        print(atalho_fechar_jogo())
     elif a[:1] == ["--relatorio"] and len(a) >= 2:
         print(relatorio(a[1], esconder_serie="--com-serie" not in a))
     else:

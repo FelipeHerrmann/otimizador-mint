@@ -1,5 +1,10 @@
 # Novidades do Control Center FH
 
+## 1.65
+- **Ctrl+Alt+K fecha o jogo travado**, só pelo teclado. Aperte duas vezes em até 3 segundos. Evita reiniciar o PC no botão.
+  - Fecha só o jogo e o que o Proton abriu com ele. A Steam e os outros programas continuam abertos.
+  - Quem já usava os atalhos do XRay deve clicar em **Corrigir**, na página Jogos, para ganhar o novo.
+
 ## 1.64
 - **Desenho do teclado:** começa sempre no formato completo (100%). Os outros continuam na lista, e a sua escolha fica guardada.
 

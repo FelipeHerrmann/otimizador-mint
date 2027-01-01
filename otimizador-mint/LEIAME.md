@@ -125,7 +125,8 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
   memória, rede, disco e ventoinhas, com gráficos de 2 minutos. A curva de cada ventoinha é editável ali e grava
   `/etc/otimizador-mint/ventoinhas.json` ao soltar o ponto. "Atualiza" vai do tempo real (0,2 s; ventoinhas a cada 2 s) a
   5 s. É uma janela só: chamar de novo manda o pedido para a aberta (`--alternar`, `--navegador`, `--relatorio`,
-  `--sozinho`, `--monitor N`, `--janela`). Atalhos `atalhoxray`, com Ctrl+Alt: X abre e fecha, B navegador, M mouse, N marca, G clipe; dentro
+  `--sozinho`, `--monitor N`, `--janela`). Atalhos `atalhoxray`, com Ctrl+Alt: X abre e fecha, B navegador, M mouse, N marca, G clipe, K (duas vezes)
+  fecha o jogo travado (`controle.py --fechar-jogo`, sem depender da janela do XRay; teste em `testes/fechar_jogo.sh`); dentro
   dele, Ctrl+B e Ctrl+R (relatórios).
   - **Gasto:** a leitura roda numa thread com nice 10. Minimizado ou coberto, o XRay não desenha e lê a cada 5 s (1 s se houver
     jogo para gravar); no relatório, a cada 1 s. As ventoinhas, a leitura mais cara, vão de 2 em 2 s.
