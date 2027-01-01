@@ -834,8 +834,8 @@ ITENS = [
      lambda s: s.get("jg_hibrido") and not s.get("jg_principal") and s.get("jg_fab") in ("NVIDIA", "AMD")),
     ("mangohud", "desempenho", "utilities-system-monitor-symbolic", "MangoHud: FPS e frametime na tela",
      "Mostra por cima do jogo o FPS, o gráfico do frametime (as travadinhas aparecem como picos), o uso e a "
-     "temperatura do processador e da placa de vídeo. Shift direito + F12 mostra e esconde; cada quadro é "
-     "medido para o relatório do XRay. Para usar num jogo da Steam: mangohud gamemoderun %command%",
+     "temperatura do processador e da placa de vídeo. Shift direito + F12 mostra e esconde. É só para quem quer ver por "
+     "cima do jogo: o XRay mede o FPS sozinho. Num jogo da Steam: mangohud gamemoderun %command%",
      lambda p, s: False, lambda s: bool(s.get("jg_lancadores")) and not s["vm"]),
     ("bandeja", "desempenho", "computer-symbolic", "Ícone na bandeja",
      "Perto do relógio: a temperatura do processador no próprio ícone e, no menu, a da placa de vídeo, o modo do "
@@ -7149,15 +7149,15 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
                             "já vem ajustada para as placas deste PC.")
         lista = nova_lista()
         caixa = Gtk.Box(spacing=6)
-        opcao = "mangohud gamemoderun %command%" if os.path.exists(MANGOHUD_CONF) else "gamemoderun %command%"
+        opcao = "gamemoderun %command%"
         b = classe(Gtk.Button(label="Copiar"), "botao-secundario")
         b.connect("clicked", lambda *_: self._copiar_texto(opcao, b))
         caixa.pack_start(b, False, False, 0)
-        lista.add(linha_lista("dialog-information-symbolic", "Ligar o GameMode e o MangoHud num jogo da Steam"
-                              if "mangohud" in opcao else "Ligar o GameMode num jogo da Steam",
+        lista.add(linha_lista("dialog-information-symbolic", "Ligar o GameMode num jogo da Steam",
                               "Clique com o botão direito no jogo > Propriedades > Opções de inicialização e cole: "
-                              f"{opcao}. No Lutris e no Heroic há as opções “GameMode” e “MangoHud” nas "
-                              "configurações do jogo.", caixa)[0])
+                              f"{opcao}. Se já houver algo lá, ponha gamemoderun antes do %command% e mantenha o resto. Para ver o "
+                              "MangoHud por cima do jogo, mangohud vem antes de gamemoderun. No Lutris e no Heroic, as duas "
+                              "opções ficam nas configurações do jogo.", caixa)[0])
         if shutil.which("mangohud"):
             estilos = Gtk.Box(spacing=6)
             for rot, modo in (("Só o FPS", "minimo"), ("Completo", "completo")):

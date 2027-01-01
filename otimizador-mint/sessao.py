@@ -2,7 +2,8 @@
 """Control Center: as sessões de jogo que o XRay grava, e o resumo com melhorias de cada uma.
 
 Enquanto o XRay está aberto e há um jogo rodando, cada leitura (no máximo uma por segundo) vira uma linha em
-~/.local/share/otimizador-mint/sessoes/. Fica só neste PC. O FPS vem do registro do MangoHud, quando ele está ligado.
+~/.local/share/otimizador-mint/sessoes/. Fica só neste PC. O FPS vem do fps_nativo.py, que mede de fora do jogo;
+se ele não der conta (jogo no Wayland), do registro do MangoHud, se estiver ligado.
 
     python3 sessao.py              lista as sessões
     python3 sessao.py ARQUIVO      mostra a análise de uma (JSON)
@@ -15,6 +16,7 @@ import sys
 import time
 
 import controle
+import fps_nativo
 
 CASA = os.path.expanduser("~")
 PASTA = os.path.join(CASA, ".local", "share", "otimizador-mint", "sessoes")
@@ -23,7 +25,6 @@ FPS_LOGS = os.path.join(CASA, ".local", "share", "otimizador-mint", "fps")     #
 HORAS = os.path.join(PASTA, "horas.json")          # tempo jogado, que fica mesmo quando a sessão antiga sai
 ANTES = os.path.join(PASTA, "antes.json")          # {jogo: sessão marcada como "antes"}
 INDICE = os.path.join(PASTA, "indice.json")        # os números principais de cada sessão, para a evolução
-MANGOHUD_CONF = os.path.join(CASA, ".config", "MangoHud", "MangoHud.conf")
 MINIMO = 60                      # sessões com menos que isto (s) não são guardadas
 GUARDAR = 60                     # quantas sessões ficam
 COLUNAS = ["t", "cpu", "cpu_pico", "cpu_t", "cpu_clk", "gpu", "gpu_t", "gpu_w", "gpu_w_lim", "gpu_clk", "vram", "ram",
@@ -177,6 +178,7 @@ class Gravador:
         self.pid = self.t0 = self.ultimo = self.visto = self.segundos = 0
         self.linhas, self.t_ferr = [], 0
         self.fps_agora, self.gamemode, self.mangohud = None, False, False
+        self.nativo = fps_nativo.Nativo()
 
     # o XRay chama a cada leitura; d é o dicionário do Leitor
     def leitura(self, d, jogo, pid, modo_jogo=False):
@@ -193,13 +195,15 @@ class Gravador:
         if not self.arq or not jogo or agora - self.ultimo < 0.95:
             return
         g = d.get("gpu") or {}
-        quadros = self.leitor_fps.novos(self.t0)
+        quadros = [(1000 / ms, ms) for ms in self.nativo.novos() if ms > 0]
+        if not quadros and not self.nativo.medindo():
+            quadros = self.leitor_fps.novos(self.t0)
         self.fps_agora = len(quadros) * 1000 / sum(ft for _f, ft in quadros) if quadros else \
             (self.fps_agora if agora - self.fps_t < 4 else None)
         if quadros:
             self.fps_t = agora
             for _f, ft in quadros:
-                k = f"{min(ft, 2000):.{2 if ft < 10 else 1}f}"
+                k = fps_nativo.chave(ft)
                 self.hist[k] = self.hist.get(k, 0) + 1
         self._linha([round(agora - self.t0, 1), _r(d.get("cpu_uso")), _r(max(d.get("nucleos") or [0])), _r(d.get("cpu_t")),
                      _r(d.get("cpu_clk")), g.get("uso"), g.get("temp"), _r(g.get("watts")), _r(g.get("watts_lim")),
@@ -803,22 +807,16 @@ def melhorias(r, c):
         add("bom", "Sobrou desempenho",
             f"Em {lim['folga']:.0f} % do tempo nem o processador nem a placa de vídeo estavam no limite: ou o FPS está "
             "limitado (VSync ou limite do jogo), ou dá para subir a qualidade gráfica.")
-    grava = "autostart_log" in _ler(MANGOHUD_CONF)
-    comando = ("mangohud " if grava else "") + "gamemoderun %command%"
-    copiar = ("copiar", comando, "Copiar o comando")
+    copiar = ("copiar", "gamemoderun %command%", "Copiar o comando")
     sem_gamemode = r["gamemode"] is not None and r["gamemode"] < 50 and (r["modo_jogo"] or 0) < 50
-    if not fps and not grava:
+    if not fps:
         add("dica", "Falta o FPS neste relatório",
-            "Ligue o MangoHud na página Jogos (se já estiver ligado, escolha o estilo de novo): ele passa a gravar o FPS "
-            "sozinho, e o próximo relatório traz a média e as travadinhas.", ("pagina", "jogos", "Abrir a página Jogos"))
-    elif not fps:
-        add("dica", "Falta o FPS neste relatório",
-            "O jogo abriu sem o MangoHud. Cole este comando nas opções de inicialização dele na Steam: o próximo relatório "
-            "traz a média de FPS e as travadinhas" + (", e o GameMode liga junto." if sem_gamemode else "."), copiar)
-    if sem_gamemode and (fps or not grava):
+            "Nenhum quadro foi medido. As sessões até a versão 1.65 precisavam do MangoHud; agora o XRay mede sozinho, "
+            "desde que o jogo apareça na tela com o XRay aberto.")
+    if sem_gamemode:
         add("dica", "O jogo abriu sem o GameMode",
-            "Cole este comando nas opções de inicialização do jogo na Steam: ele liga sozinho os ajustes de desempenho "
-            "enquanto o jogo está aberto.", copiar)
+            "Nas opções de inicialização do jogo na Steam, ponha gamemoderun antes de %command%, mantendo o resto: ele liga "
+            "sozinho os ajustes de desempenho enquanto o jogo está aberto.", copiar)
     if not any(x["nivel"] in ("forte", "media") for x in out):
         out.insert(0, {"nivel": "bom", "titulo": "Nada de errado nesta sessão",
                        "texto": "Temperaturas, memória e programas de fundo ficaram em ordem.", "acao": None})

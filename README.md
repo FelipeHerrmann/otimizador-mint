@@ -18,7 +18,7 @@ com segurança e botão de desfazer. (Antes se chamava Otimizador Mint.)
 - **Disco:** desfragmentação para HD (ext4, XFS, Btrfs) e TRIM para SSD, com explicações e modo automático.
 - **CPU e RAM:** modo do processador (governor, EPP e turbo) na hora ou fixo; /tmp, cache e apps direto na RAM.
 - **Jogos:** detecta as placas de vídeo e ajusta para elas o GameMode (processador e placa no máximo só durante o
-  jogo), um cache de shaders maior, o ntsync para o Proton, o MangoHud (FPS e frametime na tela) e, em notebook com
+  jogo), um cache de shaders maior, o ntsync para o Proton, o MangoHud (FPS por cima do jogo; o XRay mede sem ele) e, em notebook com
   duas placas, os jogos na dedicada.
 - **Saúde dos componentes:** processador, placa de vídeo, memória RAM, placa-mãe, bateria e discos, com temperatura
   ao vivo, erros de hardware, cada pente de RAM e o canal, teste de carga do processador, teste completo da memória,

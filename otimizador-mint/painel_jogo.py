@@ -50,7 +50,7 @@ import xray_relatorio as xr  # noqa: E402
 
 HIST = 120                       # segundos nos gráficos
 LINHAS = (("cpu", "gpu", "mem", "es"), ("fps", "temp", "uso", "som"), ("vent",))
-NOMES_CARTAO = {"cpu": "Processador", "gpu": "Placa de vídeo", "mem": "Memória", "es": "Rede, ping e disco", "fps": "Gráfico do FPS",
+NOMES_CARTAO = {"cpu": "Processador", "gpu": "Placa de vídeo", "mem": "Memória", "es": "Rede, ping e disco", "fps": "FPS e frametime",
                 "temp": "Gráfico de temperatura", "uso": "Gráfico de uso", "som": "Som por programa", "vent": "Ventoinhas"}
 # velocidade de atualização: (segundos, nome no menu). "Tempo real" lê 5 vezes por segundo.
 VELOCIDADES = [(0.2, "Tempo real"), (0.5, "0,5 s"), (1.0, "1 s"), (2.0, "2 s"), (5.0, "5 s")]
@@ -170,6 +170,7 @@ class Leitor:
         self.t0 = time.time()
         self.jogo = ""
         self.jogo_t = 0
+        self.fps = None
         psutil.cpu_percent(None, percpu=True)
         threading.Thread(target=self._laco, daemon=True).start()
 
@@ -188,6 +189,7 @@ class Leitor:
         with self.trava:
             self.parado = True
             self.ping.ligar(False)
+            self.gravador.nativo.ligar(False)
             self.gravador.terminar(avisar=False)
 
     def _gpu(self):
@@ -263,10 +265,14 @@ class Leitor:
         self.rede0, self.disco0, self.t0 = rede, disco, agora
         if agora - self.jogo_t > 5:
             (self.jogo, self.pid), self.jogo_t = ct.jogo_processo(), agora
+            self.gravador.nativo.ligar(bool(self.jogo))
+        # o medidor próprio dá o FPS do último meio segundo; sem ele, vale o que o MangoHud grava
+        nativo = self.gravador.nativo
+        self.fps = None if not self.jogo else nativo.fps() if nativo.medindo() else self.gravador.fps_agora
         d["jogo"] = self.jogo
         self.ping.ligar(self.ritmo == "vivo" or bool(self.jogo))
         d["ping"], d["perda"] = self.ping.agora, self.ping.perda
-        self.hist["fps"].append((agora, self.gravador.fps_agora if self.jogo else None))
+        self.hist["fps"].append((agora, self.fps))
         self.hist["cpu_t"].append((agora, t))
         self.hist["cpu_u"].append((agora, d["cpu_uso"]))
         g = d["gpu"]
@@ -375,6 +381,67 @@ class Grafico(Gtk.DrawingArea):
             cr.set_source_rgb(*cor)
             cr.set_line_width(2.4)
             cr.stroke()
+
+
+class GraficoQuadros(Gtk.DrawingArea):
+    """O tempo de cada quadro nos últimos 10 segundos. Linha reta = jogo liso; cada pico é uma travadinha."""
+    SEGUNDOS = 10
+
+    def __init__(self, nativo, altura=104):
+        super().__init__()
+        self.nativo, self.vazio = nativo, ""
+        self.set_size_request(-1, altura)
+        self.connect("draw", self._desenhar)
+
+    def _desenhar(self, _w, cr):
+        a = self.get_allocation()
+        x0, y0, w, h = 40, 8, a.width - 48, a.height - 26
+        ms = self.nativo.janela(self.SEGUNDOS)
+        cr.select_font_face("Sans")
+        cr.set_font_size(10)
+        meio = sorted(ms)[len(ms) // 2] if ms else 10
+        # a escala segue o ritmo do jogo: um pico enorme encosta no topo em vez de achatar o resto
+        topo = next((t for t in (10, 20, 40, 60, 100, 200, 400) if t >= meio * 2.5), 800)
+        for i in range(5):
+            y = y0 + h - h * i / 4
+            cr.set_source_rgba(1, 1, 1, 0.06)
+            cr.move_to(x0, y)
+            cr.line_to(x0 + w, y)
+            cr.stroke()
+            cr.set_source_rgba(0.6, 0.66, 0.85, 0.8)
+            cr.move_to(2, y + 4)
+            cr.show_text(f"{topo * i / 4:g}".replace(".", ",") + (" ms" if i == 4 else ""))
+        cr.set_source_rgba(0.6, 0.66, 0.85, 0.7)
+        if not ms:
+            ext = cr.text_extents(self.vazio)
+            cr.move_to(x0 + (w - ext.width) / 2, y0 + h / 2 - 6)
+            cr.show_text(self.vazio)
+            return
+        cr.move_to(x0, a.height - 4)
+        cr.show_text(f"{self.SEGUNDOS} s atrás")
+        cr.move_to(x0 + w - 30, a.height - 4)
+        cr.show_text("agora")
+        # vários quadros caem no mesmo ponto da tela: fica o pior e o melhor de cada um, senão a travadinha sumiria
+        colunas, t = {}, 0.0
+        for q in reversed(ms):
+            x = int(w * (1 - t / (self.SEGUNDOS * 1000)))
+            c = colunas.setdefault(x, [q, q])
+            c[0], c[1] = min(c[0], q), max(c[1], q)
+            t += q
+        primeiro = True
+        for x in sorted(c for c in colunas if c >= 0):
+            for q in colunas[x]:
+                y = y0 + h - h * min(q, topo) / topo
+                cr.move_to(x0 + x, y) if primeiro else cr.line_to(x0 + x, y)
+                primeiro = False
+        cr.set_source_rgb(*DESTAQUE)
+        cr.set_line_width(1.6)
+        cr.stroke()
+        for x, (_q, q) in colunas.items():
+            if q > max(3 * meio, 25) and x >= 0:             # a mesma conta de travadinha do relatório
+                cr.set_source_rgb(*LARANJA)
+                cr.arc(x0 + x, y0 + h - h * min(q, topo) / topo, 3, 0, 6.3)
+                cr.fill()
 
 
 class Curva(Gtk.DrawingArea):
@@ -545,7 +612,9 @@ class Painel(Gtk.Window):
         h = self.leitor.hist
         self.g_fps = Grafico(60, "")
         self.g_fps.series = [("FPS", DESTAQUE, h["fps"])]
-        self.g_fps.vazio = "Abra o jogo com o MangoHud para ver o FPS"
+        self.g_fps.vazio = "Abra um jogo para ver o FPS"
+        self.g_quadros = GraficoQuadros(self.leitor.gravador.nativo)
+        self.g_quadros.vazio = self.g_fps.vazio
         self.g_temp = Grafico(100, "°")
         self.g_temp.series = [("Processador", DESTAQUE, h["cpu_t"]), ("Placa de vídeo", SEGUNDA, h["gpu_t"])]
         self.g_uso = Grafico(100, "%")
@@ -553,7 +622,7 @@ class Painel(Gtk.Window):
         raiz.pack_start(self.linha2, False, False, 0)
         # os cartões que a pessoa pode tirar, pôr e ordenar
         self.cartoes = {"cpu": self.c_cpu["caixa"], "gpu": self.c_gpu["caixa"], "mem": self.c_mem["caixa"],
-                        "es": self.c_es["caixa"], "fps": self._cartao_grafico("FPS", self.g_fps),
+                        "es": self.c_es["caixa"], "fps": self._cartao_fps(),
                         "temp": self._cartao_grafico("TEMPERATURA", self.g_temp), "uso": self._cartao_grafico("USO", self.g_uso),
                         "som": xe.CartaoSom(self._rot)}
         self.linha3 = Gtk.Box(spacing=16, homogeneous=True)
@@ -661,8 +730,13 @@ class Painel(Gtk.Window):
         b_marca.connect("clicked", lambda *_: self.marcar())
         b_tela = Gtk.Button(label="Montar a tela")
         b_tela.connect("clicked", self._escolher_tela)
-        for i, b in enumerate((self.j_nav, self.j_clipe, b_marca, b_tela)):
-            g.attach(b, i % 2, i // 2, 1, 1)
+        self.j_ver_fps = Gtk.ToggleButton(label="FPS", active=dict(self._tela()[1])["fps"])
+        self.j_ver_fps.set_tooltip_text("Mostra ou esconde o FPS e o frametime. O relatório mede do mesmo jeito.")
+        self.j_ver_fps.connect("toggled", self._mostrar_fps)
+        for i, b in enumerate((self.j_nav, self.j_ver_fps, self.j_clipe)):
+            g.attach(b, i * 2, 0, 2, 1)
+        for i, b in enumerate((b_marca, b_tela)):
+            g.attach(b, i * 3, 1, 3, 1)
         l.pack_end(g, False, False, 0)
         modo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, valign=Gtk.Align.CENTER)
         m1 = Gtk.Box(spacing=12)
@@ -684,7 +758,7 @@ class Painel(Gtk.Window):
         modo.pack_start(self.j_resumo, False, False, 0)
         l.pack_end(modo, False, False, 0)
         self.j_fps = self._rot("", "fps", 1)
-        self.j_fps.set_tooltip_text("Quadros por segundo agora, lidos do MangoHud")
+        self.j_fps.set_tooltip_text("Quadros por segundo agora, medidos pelo próprio XRay")
         l.pack_end(self.j_fps, False, False, 0)
         c.pack_start(l, False, False, 0)
         self.j_alerta = self._rot("", "alerta")
@@ -744,10 +818,10 @@ class Painel(Gtk.Window):
             seg = int(grav.segundos)
             self.j_sub.set_text(f"●  gravando a sessão · {seg // 3600}:{seg // 60 % 60:02d}:{seg % 60:02d}"
                                 + (" · prioridade máxima" if (ct.estado_regras() or {}).get("threads") else "")
-                                + ("" if grav.fps_agora or seg < 15 else " · sem o MangoHud, o relatório sai sem o FPS"))
+                                + (" · jogo escondido, sem FPS para medir" if grav.nativo.estado == "p" else ""))
         else:
             self.j_sub.set_text("Abra um jogo (Steam, Proton ou Wine): o XRay percebe, grava a sessão e mostra o resumo no fim.")
-        self.j_fps.set_text(f"{grav.fps_agora:.0f} FPS" if jogo and grav.fps_agora else "")
+        self.j_fps.set_text(f"{self.leitor.fps:.0f} FPS" if self.leitor.fps and self.j_ver_fps.get_active() else "")
         # modo jogo junto com o jogo (só se der para ligar sem pedir senha no meio da partida)
         if bool(jogo) != bool(self.jogo_antes):
             self.jogo_antes = jogo
@@ -973,6 +1047,78 @@ class Painel(Gtk.Window):
         c.pack_start(graf, True, True, 0)
         return c
 
+    def _cartao_fps(self):
+        c = self._cartao()
+        topo = Gtk.Box(spacing=6)
+        topo.get_style_context().add_class("apertado")
+        topo.pack_start(self._rot("FPS", "titulo"), True, True, 0)
+        pilha = Gtk.Stack()
+        pilha.add_named(self.g_quadros, "ms")
+        pilha.add_named(self.g_fps, "fps")
+        grupo, salvo = None, ler_cfg("xray_fps_grafico", "ms")
+        for chave, nome, dica in (("ms", "Frametime", "O tempo de cada quadro, nos últimos 10 segundos"),
+                                  ("fps", "2 min", "O FPS dos últimos 2 minutos")):
+            b = Gtk.RadioButton.new_with_label_from_widget(grupo, nome)
+            grupo = grupo or b
+            b.set_mode(False)
+            b.set_tooltip_text(dica)
+            b.connect("toggled", lambda b, k=chave: b.get_active() and (pilha.set_visible_child_name(k),
+                                                                        gravar_cfg("xray_fps_grafico", k)))
+            topo.pack_start(b, False, False, 0)
+            if chave == salvo:
+                GLib.idle_add(b.set_active, True)
+        zerar = Gtk.Button(label="Zerar")
+        zerar.set_tooltip_text("Recomeça a média e os piores momentos a partir de agora: bom para medir um trecho")
+        zerar.connect("clicked", self._zerar_fps)
+        topo.pack_start(zerar, False, False, 0)
+        c.pack_start(topo, False, False, 0)
+        g = Gtk.Grid(column_homogeneous=True, column_spacing=8)
+        self.f_num = {}
+        for i, (k, nome, dica) in enumerate((
+                ("media", "média", "FPS médio desde que o jogo abriu, ou desde o Zerar"),
+                ("low1", "1% low", "Em 99% do tempo o FPS ficou acima disto. Perto da média = jogo liso"),
+                ("low01", "0,1% low", "As piores travadinhas. Aparece depois de 3.000 quadros"),
+                ("ms", "frametime", "Quanto cada quadro levou no último segundo"))):
+            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            self.f_num[k] = self._rot("—", "medio")
+            col.pack_start(self.f_num[k], False, False, 0)
+            col.pack_start(self._rot(nome, "sub"), False, False, 0)
+            col.set_tooltip_text(dica)
+            g.attach(col, i, 0, 1, 1)
+        c.pack_start(g, False, False, 0)
+        c.pack_start(pilha, True, True, 0)
+        return c
+
+    def _zerar_fps(self, *_):
+        self.leitor.gravador.nativo.zerar()
+        self.fps_t = 0
+        self._numeros_fps()
+
+    def _numeros_fps(self):
+        """Média e piores momentos, no máximo uma vez por segundo."""
+        if time.monotonic() - getattr(self, "fps_t", 0) < .95:
+            return
+        self.fps_t = time.monotonic()
+        grav = self.leitor.gravador
+        nativo = grav.nativo
+        with nativo.trava:
+            conta = dict(nativo.medida)
+        r = sessao.fps_resumo(conta if conta or nativo.medindo() else getattr(grav, "hist", {})) if self.leitor.jogo else None
+        for k in ("media", "low1", "low01"):
+            self.f_num[k].set_text(f"{r[k]:.0f}" if r and r[k] else "—")
+        ms = nativo.janela(1) if self.leitor.fps else []
+        self.f_num["ms"].set_text(_v(sum(ms) / len(ms), 1) + " ms" if ms else
+                                  _v(1000 / self.leitor.fps, 1) + " ms" if self.leitor.fps else "—")
+
+    def _mostrar_fps(self, b):
+        """O botão FPS do topo: tira e põe o cartão e o número grande. O relatório continua medindo."""
+        if self.mexendo:
+            return
+        tela = self._tela()
+        tela[1] = [(k, b.get_active() if k == "fps" else v) for k, v in tela[1]]
+        gravar_cfg("xray_tela", {str(i): [list(x) for x in l] for i, l in enumerate(tela)})
+        self._montar_tela()
+
     def _cartao_ventoinhas(self):
         c = self._cartao()
         topo = Gtk.Box(spacing=10)
@@ -1070,6 +1216,9 @@ class Painel(Gtk.Window):
             caixa.show_all()
         for k in ("cpu", "gpu", "mem"):                 # as barrinhas dos núcleos são só do processador
             getattr(self, "c_" + k)["nucleos"].set_visible(True)
+        self.mexendo = True
+        self.j_ver_fps.set_active(dict(self._tela()[1])["fps"])
+        self.mexendo = False
         self._espaco_nav()
 
     def _escolher_tela(self, *_):
@@ -1342,7 +1491,10 @@ class Painel(Gtk.Window):
         for k in ("rx", "tx", "lido", "gravado"):
             b = d[k]
             self.c_es[k].set_text(f"{_v(b / 2**20, 1)} MB/s" if b >= 2**20 else f"{b / 1024:.0f} KB/s")
-        self.g_fps.queue_draw()
+        if self.j_ver_fps.get_active():
+            self._numeros_fps()
+            self.g_quadros.queue_draw()
+            self.g_fps.queue_draw()
         self.g_temp.queue_draw()
         self.g_uso.queue_draw()
         if self.leitor.fans_t != getattr(self, "fans_vistas", 0):

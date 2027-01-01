@@ -121,7 +121,7 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
   rede por programa (`nethogs`, instalado na primeira medida).
 - **Relatório do PC**: HTML e PDF (pelo WebKit) em `~/Documentos`, com os números de série escondidos por padrão.
 - **XRay** (`painel_jogo.py`, página Jogos, Início, bandeja ou menu de aplicativos): a tela do modo de jogo, em tela cheia
-  no monitor que não é o principal. Mostra o jogo aberto, o FPS (do MangoHud), processador, placa de vídeo (NVML),
+  no monitor que não é o principal. Mostra o jogo aberto, o FPS, processador, placa de vídeo (NVML),
   memória, rede, disco e ventoinhas, com gráficos de 2 minutos. A curva de cada ventoinha é editável ali e grava
   `/etc/otimizador-mint/ventoinhas.json` ao soltar o ponto. "Atualiza" vai do tempo real (0,2 s; ventoinhas a cada 2 s) a
   5 s. É uma janela só: chamar de novo manda o pedido para a aberta (`--alternar`, `--navegador`, `--relatorio`,
@@ -144,8 +144,10 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
     `~/.local/share/otimizador-mint/sessoes/` (ficam as 60 últimas, só neste PC; menos de 1 minuto é descartado). No fim do
     jogo o resumo abre sozinho: FPS médio e 1 % piores, temperaturas, energia, o que segurou o FPS, os programas abertos
     junto, a comparação com a sessão anterior do mesmo jogo e as melhorias, cada uma justificada por um número da sessão.
-    O FPS precisa do MangoHud ligado pelo app e do jogo aberto com `mangohud`: cada quadro vai para
-    `~/.local/share/otimizador-mint/fps` (uns 25 MB por hora) e sai depois de lido.
+  - **FPS e frametime** (`fps_nativo.py`, teste em `testes/fps.py`): um processo à parte ouve a extensão DAMAGE do X na janela do
+    jogo; cada troca da janela inteira é um quadro. Nada entra no jogo. Mede o que chega à tela, no X11. Se não der conta, vale o
+    registro do MangoHud em `~/.local/share/otimizador-mint/fps` (uns 25 MB por hora, apagado depois de lido). O botão FPS
+    esconde o cartão; a medição continua para o relatório.
   - **Momentos ruins** (`sessao.momentos`): segundos com quadro 3 vezes mais lento que o normal ou FPS abaixo de 60 % da
     mediana, com o que estava no limite em volta. **Antes e depois** (`sessao.comparar`): médias de trechos de 30 s; só é
     diferença se passar de 2 erros padrão e de 3 %. **Evolução** usa o `indice.json`; o tempo jogado, o `horas.json`.

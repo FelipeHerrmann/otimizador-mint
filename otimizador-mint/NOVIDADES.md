@@ -1,5 +1,11 @@
 # Novidades do Control Center FH
 
+## 1.66
+- **XRay: FPS e frametime sem o MangoHud.** O XRay mede sozinho, de fora do jogo, sem nenhum comando na Steam. Serve para Vulkan, OpenGL e Proton.
+  - **Cartão FPS:** média, 1% low, 0,1% low e frametime, com o gráfico de cada quadro dos últimos 10 segundos (as travadinhas ficam marcadas) ou o FPS dos últimos 2 minutos. **Zerar** recomeça a conta, para medir só um trecho.
+  - **O botão FPS**, no topo, mostra ou esconde tudo isso. O relatório continua medindo.
+- O MangoHud agora é só para quem quer ver os números por cima do jogo.
+
 ## 1.65
 - **Ctrl+Alt+K fecha o jogo travado**, só pelo teclado. Aperte duas vezes em até 3 segundos. Evita reiniciar o PC no botão.
   - Fecha só o jogo e o que o Proton abriu com ele. A Steam e os outros programas continuam abertos.
