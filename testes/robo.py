@@ -68,6 +68,7 @@ def dialogos():
         if t is w or not t.get_visible() or not isinstance(t,Gtk.Window) or t.get_window_type()==Gtk.WindowType.POPUP: continue
         vistos.setdefault(t.get_title() or type(t).__name__,0); k=t.get_title() or type(t).__name__; vistos[k]+=1
         if isinstance(t,Gtk.MessageDialog): t.response(Gtk.ResponseType.YES if vistos[k]%2 else Gtk.ResponseType.NO); continue
+        if isinstance(t,(Gtk.ColorChooserDialog,Gtk.FileChooserDialog)): t.response(Gtk.ResponseType.CANCEL); continue      # peças internas do GTK: clicar nelas derruba o Python
         if id(t) not in mexidos:
             mexidos.add(id(t)); antes=ONDE[0]
             for c in filhos(t,[]):
