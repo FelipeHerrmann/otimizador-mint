@@ -16,6 +16,7 @@ CENARIOS = {"escondido": "gravando escondido, o jogo fecha e o relatório aparec
             "encerrar": "encerrar com o jogo aberto mostra o relatório, e no fim sai um só, completo",
             "curto": "sessão curta demais: o XRay escondido sai sem mostrar nada",
             "desligado": "com a opção desligada, fechar é fechar",
+            "sobra": "o processo do jogo fecha, o launcher dele fica aberto, e o relatório vem em poucos segundos",
             "segundo": "outro jogo começa: sai do relatório que abriu sozinho"}
 
 if len(sys.argv) < 2:
@@ -49,7 +50,7 @@ if len(sys.argv) < 2:
                 saida = f.read() or "não terminou"
             ok = "CERTO" in saida
             erros += not ok
-            print("ok   " if ok else "ERRO ", CENARIOS[c], "" if ok else "\n" + saida[-1200:])
+            print("ok   " if ok else "ERRO ", CENARIOS[c], saida.split("\n")[0] if ok and c == "sobra" else "" if ok else "\n" + saida[-1200:])
         wm.terminate()
         tela.terminate()
     sys.exit(bool(erros))
@@ -66,10 +67,27 @@ from gi.repository import GLib  # noqa: E402
 
 pj.sessao.MINIMO = 60 if c == "curto" else 3
 jogo = {"p": None, "nome": ""}
-pj.ct.jogo_processo = lambda: (jogo["nome"], jogo["p"].pid) if jogo["p"] and jogo["p"].poll() is None else ("", 0)
+if c != "sobra":                            # este usa a detecção de verdade, com executáveis numa pasta de jogo falsa
+    pj.ct.jogo_processo = lambda procurar=False: (jogo["nome"], jogo["p"].pid) if jogo["p"] and jogo["p"].poll() is None else ("", 0)
+    pj.ct.memoria_processo = lambda pid: 100 if jogo["p"] and jogo["p"].pid == pid and jogo["p"].poll() is None else 0
+launcher = []
+
+
+def processo_falso(nome, mb):
+    import shutil
+    exe = os.path.expanduser(f"~/steamapps/common/Jogo de teste/{nome}")
+    os.makedirs(os.path.dirname(exe), exist_ok=True)
+    shutil.copy(os.path.realpath(sys.executable), exe)
+    return subprocess.Popen([exe, "-c", f"import time; x = bytearray(b'1') * ({mb} << 20); time.sleep(300)"])
 
 
 def abre(nome="Jogo de teste"):
+    if c == "sobra":                        # o launcher abre antes e continua aberto depois
+        launcher.append(processo_falso("launcher", 30))
+        time.sleep(6)
+        jogo.update(nome=nome, p=processo_falso("jogo", 300))
+        time.sleep(11)
+        return
     jogo.update(nome=nome, p=subprocess.Popen(["sleep", "300"]))
 
 
@@ -129,6 +147,14 @@ def passos():
         assert espera(lambda: app.win.leitor.gravador.arq, 5), "parou de gravar com o jogo aberto"
         na_tela(app.win.fechar)
     jogo["p"].kill()
+    if c == "sobra":
+        t = time.time()
+        assert espera(no_relatorio, 9), "com o launcher aberto, o relatório não apareceu"
+        print(f"relatório em {time.time() - t:.1f} s")
+        time.sleep(4)
+        assert na_tela(lambda: no_relatorio() and not app.win.leitor.gravador.arq), "voltou a gravar o launcher"
+        assert sessoes() == ["Jogo de teste"], sessoes()
+        return
     if c == "curto":
         assert espera(lambda: app.win is None, 25), "devia ter saído"
         assert not sessoes(), "guardou a sessão curta"
@@ -150,6 +176,8 @@ def roteiro():
     finally:
         if jogo["p"]:
             jogo["p"].kill()
+        for p in launcher:
+            p.kill()
     print("CERTO", flush=True)
     os._exit(0)
 

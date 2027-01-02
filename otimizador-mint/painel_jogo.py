@@ -172,6 +172,7 @@ class Leitor:
         self.t0 = time.time()
         self.jogo = ""
         self.jogo_t = 0
+        self.vigia = ct.VigiaJogo()
         self.fps = None
         psutil.cpu_percent(None, percpu=True)
         threading.Thread(target=self._laco, daemon=True).start()
@@ -222,7 +223,7 @@ class Leitor:
         return d
 
     def pausa(self):
-        if self.ritmo == "escondido" and not self.jogo:
+        if self.ritmo == "escondido" and not self.jogo and not self.gravador.arq:
             return max(5.0, self.intervalo)
         return self.intervalo if self.ritmo == "vivo" else max(1.0, self.intervalo)
 
@@ -265,8 +266,9 @@ class Leitor:
             self.fans, self.estado, self.fans_t = vt.ventoinhas(), self._estado_fans(), agora
         d["fans"], d["estado_fans"] = self.fans, self.estado
         self.rede0, self.disco0, self.t0 = rede, disco, agora
-        if agora - self.jogo_t > 5:
-            (self.jogo, self.pid), self.jogo_t = ct.jogo_processo(), agora
+        # com um jogo aberto, confere o processo dele a cada leitura (é barato): fechou, o relatório vem logo
+        if self.jogo or agora - self.jogo_t > (1 if self.gravador.arq else 5):
+            (self.jogo, self.pid), self.jogo_t = self.vigia.ver(), agora
             self.gravador.nativo.ligar(bool(self.jogo))
         # o medidor próprio dá o FPS do último meio segundo; sem ele, vale o que o MangoHud grava
         nativo = self.gravador.nativo

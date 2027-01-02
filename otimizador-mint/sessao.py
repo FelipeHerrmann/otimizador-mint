@@ -185,12 +185,13 @@ class Gravador:
     def leitura(self, d, jogo, pid, modo_jogo=False):
         agora = time.time()
         if jogo:
-            self.visto = agora
+            self.visto, self.pid = agora, pid
             if self.arq and jogo != self.jogo:
                 self.terminar()
             if not self.arq:
                 self._comecar(d, jogo, pid, agora)
-        elif self.arq and agora - self.visto > 12:       # sumiu mesmo (não foi só uma troca de processo)
+        elif self.arq and agora - self.visto > (3 if self.segundos >= MINIMO else 12):
+            # no começo espera mais: pode ser só o launcher dando lugar ao jogo
             self.terminar()
             return
         if not self.arq or not jogo or agora - self.ultimo < 0.95:

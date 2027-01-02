@@ -1,5 +1,9 @@
 # Novidades do Control Center FH
 
+## 1.68
+- **O relatório do XRay vem logo que o processo do jogo fecha**, em poucos segundos (antes levava até 17).
+- Corrigido: se o launcher ou outro programa do jogo continuasse aberto, o XRay achava que o jogo não tinha fechado, e o relatório não aparecia.
+
 ## 1.67
 - **O relatório do XRay aparece sozinho** quando você fecha o jogo ou desliga o modo jogo.
   - Vale mesmo com o XRay fechado: com um jogo aberto, fechar o XRay só o esconde, e ele continua gravando. Ligar o modo jogo também começa a gravação, e com o ícone na bandeja ligado ela começa em qualquer jogo.

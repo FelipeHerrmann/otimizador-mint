@@ -342,11 +342,45 @@ def jogo_aberto():
 _JOGO = ("", 0, "")          # (nome, pid, executável) do último jogo visto
 
 
-def jogo_processo():
+def memoria_processo(pid):
+    """Páginas de RAM que o processo ocupa, ou 0 se ele já fechou."""
+    try:
+        os.readlink(f"/proc/{pid}/exe")              # um processo morto que ninguém recolheu ainda não tem mais isto
+        return int(_ler(f"/proc/{pid}/statm").split()[1])
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+class VigiaJogo:
+    """Segue o processo do jogo em si. Quando ele fecha, o que sobra do mesmo jogo (launcher, relatório de erros) não conta
+    como jogo aberto: ocupa bem menos memória do que o jogo ocupava."""
+    def __init__(self):
+        self.nome, self.pid, self.pico, self.t = "", 0, 0, 0
+
+    def ver(self):
+        agora = time.monotonic()
+        mem = memoria_processo(self.pid) if self.pid else 0
+        if mem and agora - self.t < 10:
+            self.pico = max(self.pico, mem)
+            return self.nome, self.pid
+        self.t = agora
+        nome, pid = jogo_processo(procurar=True)     # de tempos em tempos também: o launcher pode ter aberto o jogo
+        mem = memoria_processo(pid) if pid else 0
+        if not mem or (pid != self.pid and nome == self.nome and mem < self.pico * .4):
+            if not mem:
+                self.nome, self.pico = "", 0
+            self.pid = 0
+            return "", 0
+        self.pico = max(self.pico, mem) if nome == self.nome else mem
+        self.nome, self.pid = nome, pid
+        return nome, pid
+
+
+def jogo_processo(procurar=False):
     """(nome, pid) do jogo aberto, ou ('', 0). Enquanto o processo for o mesmo, a resposta é imediata."""
     global _JOGO
     nome, pid, exe = _JOGO
-    if pid:
+    if pid and not procurar:
         try:
             if os.readlink(f"/proc/{pid}/exe") == exe:
                 return nome, pid
