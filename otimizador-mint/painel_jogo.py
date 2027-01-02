@@ -14,6 +14,8 @@ Uma janela só: chamar de novo com o XRay aberto manda o pedido para ele.
     python3 painel_jogo.py --marcar        marca "travou aqui" na sessão (Ctrl+Alt+N)
     python3 painel_jogo.py --clipe         salva os últimos 30 segundos em vídeo (Ctrl+Alt+G)
     python3 painel_jogo.py --alternar      abre o XRay, ou fecha se já estiver aberto (Ctrl+Alt+X)
+    python3 painel_jogo.py --gravar        só grava, escondido, e aparece com o relatório quando o jogo fechar
+    python3 painel_jogo.py --encerrar      encerra a sessão de agora e mostra o relatório dela
     python3 painel_jogo.py --relatorio     abre no relatório da última sessão
     python3 painel_jogo.py --sozinho       abre sem tirar o foco do jogo (a bandeja usa quando um jogo começa)
     python3 painel_jogo.py --monitor N     abre no monitor N (0, 1...)
@@ -149,9 +151,9 @@ class Leitor:
     `ritmo` é o que a tela pede: "vivo" segue o "Atualiza"; "relatorio" lê no máximo uma vez por segundo; "escondido"
     (minimizado ou coberto por outra janela) também, e a cada 5 s se não houver jogo para gravar."""
 
-    def __init__(self, ao_terminar):
+    def __init__(self, ao_terminar, ao_descartar=None):
         self.dados = {}
-        self.gravador = sessao.Gravador(ao_terminar)
+        self.gravador = sessao.Gravador(ao_terminar, ao_descartar)
         self.trava, self.parado, self.pid = threading.Lock(), False, 0
         self.intervalo = ler_intervalo()
         self.hist = {k: deque(maxlen=int(HIST / VELOCIDADES[0][0]) + 10) for k in ("cpu_t", "gpu_t", "cpu_u", "gpu_u", "fps")}
@@ -582,7 +584,7 @@ class Curva(Gtk.DrawingArea):
 
 # ================================================================ a janela
 class Painel(Gtk.Window):
-    def __init__(self, app=None, monitor=None, janela=False, sozinho=False):
+    def __init__(self, app=None, monitor=None, janela=False, sozinho=False, escondido=False):
         super().__init__(title="XRay", application=app)
         prov = Gtk.CssProvider()
         prov.load_from_data(CSS.replace(b"DESTAQUE_CLARO", tema.claro().encode())
@@ -592,7 +594,9 @@ class Painel(Gtk.Window):
         self.get_style_context().add_class("painel")
         self.set_icon_name("otimizador-mint")
         self.mexendo = False
-        self.leitor = Leitor(lambda arq: GLib.idle_add(self._sessao_terminou, arq))
+        self.leitor = Leitor(lambda arq: GLib.idle_add(self._sessao_terminou, arq),
+                             lambda: GLib.idle_add(self._sessao_curta))
+        self.nasceu, self.mostrou_sozinho = time.time(), False
         self.cfg = vt.ler_config()
         self.fan_sel = None
         self.salvando = None
@@ -641,6 +645,7 @@ class Painel(Gtk.Window):
         self.telinha = nm.Telinha(self, self.vaga, self._telinha_mudou)
         self.connect("key-press-event", self._tecla)
         self.connect("destroy", self._fechar)
+        self.connect("delete-event", lambda *_: (self.fechar(), True)[1])
         self.minimizado = self.coberto = False
         self.add_events(Gdk.EventMask.VISIBILITY_NOTIFY_MASK)
         self.connect("window-state-event", self._mudou_visao)
@@ -649,12 +654,16 @@ class Painel(Gtk.Window):
             self.set_focus_on_map(False)
         self.set_default_size(1600, 980)
         self._posicionar(monitor, janela)
-        self.show_all()
+        tudo.show_all()
+        self.realize()
+        if not escondido:
+            self.show()
         self.f_aviso.set_visible(False)
         self.j_msg.set_visible(False)
         self.j_alerta.set_visible(False)
         self._montar_tela()
         self.id_tique = GLib.timeout_add(int(self.leitor.intervalo * 1000), self._tique)
+        self._acertar_ritmo()
         GLib.timeout_add(300, lambda: (self._tique(), False)[1])
 
     # ---------------------------------------------------------------- montagem
@@ -682,7 +691,7 @@ class Painel(Gtk.Window):
             self.abas[chave] = t
         b.pack_start(abas, False, False, 10)
         sair = Gtk.Button(label="Sair  (Esc)")
-        sair.connect("clicked", lambda *_: self.destroy())
+        sair.connect("clicked", lambda *_: self.fechar())
         b.pack_end(sair, False, False, 0)
         self.b_tela = Gtk.Button(label="Janela  (F11)")
         self.b_tela.connect("clicked", lambda *_: self._alternar_tela())
@@ -784,7 +793,7 @@ class Painel(Gtk.Window):
         modo_jogo_gui.personalizar(self, lambda msg: (self.j_resumo.set_text(ct.modo_jogo_resumo()), self._avisar(msg)),
                                    "--simular" in sys.argv, ("medio-lista", "sub", "nota"))
 
-    def _modo_jogo(self, ligar):
+    def _modo_jogo(self, ligar, sozinho=False):
         if "--simular" in sys.argv:
             self._avisar(f"Simulação: o modo jogo {'ligaria' if ligar else 'desligaria'} agora.")
             return
@@ -793,7 +802,7 @@ class Painel(Gtk.Window):
 
         def trabalho():
             import bandeja
-            bandeja.modo_jogo(ligar)
+            bandeja.modo_jogo(ligar, encerrar=False)
             GLib.idle_add(pronto)
 
         def pronto():
@@ -802,6 +811,8 @@ class Painel(Gtk.Window):
             certo = ct.modo_jogo_ativo() == ligar
             self._avisar(("Modo jogo ligado." if ligar else "Modo jogo desligado: tudo voltou como estava.") if certo else
                          "Não deu para mudar o modo jogo.")
+            if certo and not ligar and not sozinho:        # desligar o modo jogo é encerrar a jogatina
+                self.encerrar_sessao()
             return False
         threading.Thread(target=trabalho, daemon=True).start()
 
@@ -825,18 +836,26 @@ class Painel(Gtk.Window):
         # modo jogo junto com o jogo (só se der para ligar sem pedir senha no meio da partida)
         if bool(jogo) != bool(self.jogo_antes):
             self.jogo_antes = jogo
+            if jogo and self.mostrou_sozinho:              # outro jogo começou: sai do relatório que abriu sozinho
+                self.mostrar("vivo")
+            if jogo and ct.modo_jogo_ativo() and "--simular" not in sys.argv:
+                threading.Thread(target=self._conferir_perfil, args=(jogo,), daemon=True).start()
             if jogo and self.j_auto.get_active() and not ct.modo_jogo_ativo():
                 if subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode == 0:
                     self.auto_ligou = True
                     gravar_cfg("xray_auto_ligou", True)
-                    self._modo_jogo(True)
+                    self._modo_jogo(True, sozinho=True)
                 else:
                     self._avisar("O modo jogo não ligou sozinho porque precisa da senha: ligue por aqui.", 20)
             elif not jogo and self.auto_ligou:
                 self.auto_ligou = False
                 gravar_cfg("xray_auto_ligou", False)
                 if ct.modo_jogo_ativo():
-                    self._modo_jogo(False)
+                    self._modo_jogo(False, sozinho=True)
+        if not self.get_visible() and not jogo and not grav.arq and not ct.modo_jogo_ativo() \
+                and time.time() - self.nasceu > 60:        # escondido e sem nada para gravar: não há por que ficar
+            GLib.idle_add(self.destroy)
+            return
         self._mostrar_modo()
         self._cuidar_clipes(jogo)
         lista = self.alertas.ver(d)
@@ -845,11 +864,60 @@ class Painel(Gtk.Window):
         if jogo and lista and ler_cfg("xray_notificar", True):
             self.alertas.notificar(lista)
 
+    @staticmethod
+    def _conferir_perfil(jogo):
+        import bandeja
+        bandeja.modo_jogo_conferir(jogo)
+
     def _sessao_terminou(self, arq):
+        """O jogo fechou (ou a pessoa encerrou): o relatório aparece sozinho, mesmo com o XRay escondido."""
         self.mostrar("relatorio", arq)
+        self.mostrou_sozinho = True
+        if ct.relatorio_auto():
+            self.aparecer()
+        elif not self.get_visible():
+            self.destroy()
         return False
 
+    def _sessao_curta(self):
+        if not self.get_visible():
+            if not self.leitor.jogo:
+                self.destroy()
+        else:
+            self._avisar("A sessão durou menos de 1 minuto: curta demais para um relatório.", 12)
+        return False
+
+    def encerrar_sessao(self):
+        """Fecha a sessão agora e mostra o relatório. Com o jogo ainda aberto, a gravação continua na mesma sessão."""
+        with self.leitor.trava:
+            self.leitor.gravador.terminar()
+
+    # ---------------------------------------------------------------- esconder e aparecer
+    def aparecer(self, foco=True):
+        """Mostra a janela, venha ela de escondida, minimizada ou de trás das outras."""
+        self.set_focus_on_map(foco)
+        if not self.get_visible():
+            self._posicionar(self.monitor, not self.cheia)
+            self.show()
+        if self.minimizado:
+            self.deiconify()
+        if foco:
+            g = self.get_window()
+            self.present_with_time(nm.GdkX11.x11_get_server_time(g) if isinstance(g, nm.GdkX11.X11Window)
+                                   else Gdk.CURRENT_TIME)
+        self._acertar_ritmo()
+
+    def fechar(self):
+        """Fecha o XRay. Com um jogo aberto ele só se esconde: continua gravando, para o relatório sair no fim."""
+        if ct.relatorio_auto() and self.leitor.jogo and self.leitor.gravador.arq:
+            self.telinha_soltar()
+            self.hide()
+            self._acertar_ritmo()
+        else:
+            self.destroy()
+
     def mostrar(self, pagina, arq=None):
+        self.mostrou_sozinho = False
         self.paginas.set_visible_child_name(pagina)
         self.mexendo = True
         for k, b in self.abas.items():
@@ -1420,7 +1488,7 @@ class Painel(Gtk.Window):
 
     def _acertar_ritmo(self):
         antes = self.leitor.ritmo
-        self.leitor.ritmo = "escondido" if self.minimizado or self.coberto else \
+        self.leitor.ritmo = "escondido" if self.minimizado or self.coberto or not self.get_visible() else \
             "vivo" if self.paginas.get_visible_child_name() == "vivo" else "relatorio"
         if self.leitor.ritmo != antes:
             GLib.source_remove(self.id_tique)
@@ -1431,7 +1499,7 @@ class Painel(Gtk.Window):
 
     def _tecla(self, _w, ev):
         if ev.keyval == Gdk.KEY_Escape:
-            self.destroy()
+            self.fechar()
         elif ev.keyval == Gdk.KEY_F11:
             self._alternar_tela()
         elif ev.state & Gdk.ModifierType.CONTROL_MASK and not ev.state & Gdk.ModifierType.MOD1_MASK \
@@ -1679,13 +1747,24 @@ class App(Gtk.Application):
     def do_command_line(self, linha):
         a = linha.get_arguments()[1:]
         nova = self.win is None
+        if "--encerrar" in a:
+            if not nova:
+                self.win.encerrar_sessao()
+            return 0
+        if not nova and "--gravar" in a:
+            return 0
         if not nova and "--alternar" in a:
-            self.win.destroy()
+            if self.win.get_visible():
+                self.win.fechar()
+            else:
+                self.win.aparecer()
             return 0
         if nova:
             monitor = int(a[a.index("--monitor") + 1]) if "--monitor" in a else None
-            self.win = Painel(self, monitor, "--janela" in a, "--sozinho" in a)
+            self.win = Painel(self, monitor, "--janela" in a, "--sozinho" in a, "--gravar" in a)
             self.win.connect("destroy", lambda *_: setattr(self, "win", None))
+        elif not self.win.get_visible() and "--marcar" not in a and "--clipe" not in a:
+            self.win.aparecer(foco="--sozinho" not in a)
         if "--navegador" in a:
             self.win.alternar_navegador(True if nova else None)
         elif "--mouse" in a:

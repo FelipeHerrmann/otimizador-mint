@@ -58,7 +58,7 @@ for mod, arv in arvores.items():
     variaveis = {n.id for n in ast.walk(arv) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)} \
         | {n.arg for n in ast.walk(arv) if isinstance(n, ast.arg)}
     apelidos = {k: v for k, v in apelidos.items() if k not in variaveis}
-    if mod in ("controle_gui", "ferramentas_gui", "inicio_gui"):
+    if mod in ("controle_gui", "ferramentas_gui", "inicio_gui", "extras_gui"):
         apelidos["g"] = "otimizador-mint-gui"          # o módulo da janela principal
     for n in ast.walk(arv):
         if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and isinstance(n.ctx, ast.Load) \

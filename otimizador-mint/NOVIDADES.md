@@ -1,5 +1,16 @@
 # Novidades do Control Center FH
 
+## 1.67
+- **O relatório do XRay aparece sozinho** quando você fecha o jogo ou desliga o modo jogo.
+  - Vale mesmo com o XRay fechado: com um jogo aberto, fechar o XRay só o esconde, e ele continua gravando. Ligar o modo jogo também começa a gravação, e com o ícone na bandeja ligado ela começa em qualquer jogo.
+  - Para desligar: Jogos > Relatório quando o jogo fechar. Sessões com menos de 1 minuto não têm relatório.
+- **Perfil por jogo:** em Personalizar, escolha um jogo e monte o modo jogo só dele. Troca sozinho quando o jogo abre.
+- **Limite de FPS** no modo jogo, para um jogo mais constante, com menos calor e barulho. Só vale em jogo aberto com o MangoHud.
+- **Parar a carga da bateria em 80%** (Processador e energia), nos notebooks que têm esse controle.
+- **Teste de velocidade** com ping, histórico e comparação com o seu plano. Ele diz se o gargalo é o Wi-Fi, o cabo ou a operadora.
+- **Exportar e importar os ajustes** (Configurações), para depois de formatar ou para outro PC.
+- **Arquivos duplicados** (Espaço em disco): compara o conteúdo inteiro e manda as cópias para a lixeira.
+
 ## 1.66
 - **XRay: FPS e frametime sem o MangoHud.** O XRay mede sozinho, de fora do jogo, sem nenhum comando na Steam. Serve para Vulkan, OpenGL e Proton.
   - **Cartão FPS:** média, 1% low, 0,1% low e frametime, com o gráfico de cada quadro dos últimos 10 segundos (as travadinhas ficam marcadas) ou o FPS dos últimos 2 minutos. **Zerar** recomeça a conta, para medir só um trecho.

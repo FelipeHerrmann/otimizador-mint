@@ -172,8 +172,9 @@ class LeitorFps:
 class Gravador:
     """Recebe as leituras do XRay e grava a sessão enquanto houver jogo aberto."""
 
-    def __init__(self, ao_terminar=None):
+    def __init__(self, ao_terminar=None, ao_descartar=None):
         self.ao_terminar = ao_terminar or (lambda arq: None)
+        self.ao_descartar = ao_descartar or (lambda: None)       # acabou, mas era curta demais para ter relatório
         self.arq = self.jogo = None
         self.pid = self.t0 = self.ultimo = self.visto = self.segundos = 0
         self.linhas, self.t_ferr = [], 0
@@ -280,6 +281,7 @@ class Gravador:
         if seg < MINIMO:
             if avisar:                    # o jogo fechou; se foi o XRay que fechou, a sessão pode continuar depois
                 _remover(arq)
+                self.ao_descartar()
             return None
         contar_horas(arq, seg)
         fixas = set(ler_antes().values())

@@ -140,6 +140,11 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
   - **Navegador numa telinha** (`navegador_mini.py`): encaixa a janela do navegador da pessoa, com os logins dela, num
     espaço do XRay (libwnck; precisa de X11). Quem aceita `--new-window` abre uma janela nova; o Harpy, que só tem uma,
     empresta a que estiver aberta e ela volta ao lugar ao fechar. O teclado continua no jogo.
+  - **Relatório sozinho** (`relatorio_auto`, ligado de fábrica): `--gravar` abre o XRay escondido, só gravando (quem chama é o modo
+    jogo ao ligar e a bandeja ao ver um jogo); `--encerrar` fecha a sessão (modo jogo desligado). Quando ela acaba, a janela
+    aparece com o relatório. Fechar o XRay com um jogo aberto só o esconde. Teste em `testes/relatorio_auto.py`.
+  - **Perfil por jogo** (`modo_jogo_jogos`) e **limite de FPS** (linhas marcadas no `MangoHud.conf`, que saem ao desligar): em
+    Personalizar. Com o modo jogo já ligado, o perfil entra quando o jogo abre, se não precisar pedir a senha.
   - **Relatórios** (`sessao.py`, `xray_relatorio.py`): com o XRay aberto e um jogo rodando, uma linha por segundo vai para
     `~/.local/share/otimizador-mint/sessoes/` (ficam as 60 últimas, só neste PC; menos de 1 minuto é descartado). No fim do
     jogo o resumo abre sozinho: FPS médio e 1 % piores, temperaturas, energia, o que segurou o FPS, os programas abertos
@@ -363,6 +368,10 @@ Tudo foi conferido para funcionar ligado ao mesmo tempo, sem um ajuste desfazer 
   do programa com `mlock`, cerca de 280 MB. Diferente de "Apps na RAM", o sistema não pode liberar essa memória.
   Precisa do Harpy instalado em `~/.local/opt/navegador-leve` e de mais de 6 GB de RAM. O perfil (histórico, senhas,
   logins) fica no disco. Para conferir: `~/.local/share/otimizador-mint/app/harpy-ram.py conferir`
+- **Parar a carga em 80 %** (`bateria80`): serviço que grava `charge_control_end_threshold` no boot e na volta da suspensão.
+- **Velocidade da internet** (`internet.py`): histórico em `velocidade.json` e o palpite de onde está o gargalo.
+- **Arquivos duplicados** (`duplicados.py`, página Espaço em disco) e **exportar/importar** (`ajustes_arquivo.py`, página
+  Configurações): telas em `extras_gui.py`, teste em `testes/extras.py`.
 - **Rede**: placas (sinal, banda e taxa do Wi-Fi; velocidade, duplex e negociação do cabo), análise de
   latência/variação/perda até o roteador e a internet, MTU do caminho, teste de 5 DNS + o do roteador
   (com botão "Usar"), teste de velocidade (speed.cloudflare.com, ~30 MB), BBR, ajustes de pacotes TCP

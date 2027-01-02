@@ -1033,33 +1033,112 @@ MODO_PARTES = [
      "segundos.", False),
     ("tarefas", "Segurar as tarefas de fundo", "Atualizações automáticas, índice de arquivos, TRIM e manutenção esperam o "
      "jogo fechar. O que já começou termina.", False),
+    ("fps", "Limitar o FPS", "Jogo mais constante, com menos calor e barulho. Só vale em jogo aberto com o MangoHud "
+     "(mangohud %command% na Steam).", False),
     ("xray", "Abrir o XRay", "No segundo monitor, sem tirar o foco do jogo.", False),
 ]
 CONFIG_APP = os.path.join(os.path.expanduser("~"), ".config", "otimizador-mint.json")
 
 
-def modo_jogo_config():
-    """O que a pessoa escolheu: {parte: ligada?, "perfil": perfil das ventoinhas}."""
+def _config_app():
     try:
         with open(CONFIG_APP) as f:
-            salvo = json.load(f).get("modo_jogo") or {}
-    except (OSError, ValueError, AttributeError):
-        salvo = {}
+            c = json.load(f)
+        return c if isinstance(c, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def relatorio_auto():
+    """A opção "mostrar o relatório quando o jogo fechar" (página Jogos), ligada de fábrica."""
+    return bool(_config_app().get("relatorio_auto", True))
+
+
+def perfis_jogos():
+    """{nome do jogo: escolha do modo jogo só para ele}."""
+    p = _config_app().get("modo_jogo_jogos")
+    return {k: v for k, v in p.items() if isinstance(v, dict)} if isinstance(p, dict) else {}
+
+
+def tem_perfil(jogo):
+    return bool(jogo) and jogo in perfis_jogos()
+
+
+def jogos_conhecidos():
+    """Os jogos que podem ter perfil: os que o XRay já viu, os instalados na Steam e o aberto agora."""
+    import sessao
+    nomes = {j for j, _s in sessao.tempo_jogado()["jogos"]} | set(perfis_jogos()) | {jogo_aberto()}
+    casa = os.path.expanduser("~")
+    for base in (".steam/steam", ".local/share/Steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam"):
+        vdf = _ler(os.path.join(casa, base, "steamapps", "libraryfolders.vdf"))
+        for pasta in {os.path.join(casa, base)} | set(re.findall(r'"path"\s+"([^"]+)"', vdf)):
+            nomes |= {os.path.basename(d) for d in glob.glob(os.path.join(glob.escape(pasta), "steamapps", "common", "*"))
+                      if os.path.isdir(d)}
+    return sorted((n for n in nomes if n and not _NAO_E_JOGO.match(n)), key=str.lower)
+
+
+def modo_jogo_config(jogo=""):
+    """O que a pessoa escolheu: {parte: ligada?, "perfil": das ventoinhas, "fps_max"}. Com um jogo que tem perfil
+    próprio, a escolha é a dele."""
+    salvo = perfis_jogos().get(jogo) if jogo else None
+    if salvo is None:
+        salvo = _config_app().get("modo_jogo")
+    salvo = salvo if isinstance(salvo, dict) else {}
     c = {k: bool(salvo.get(k, padrao)) for k, _n, _d, padrao in MODO_PARTES}
     c["perfil"] = salvo.get("perfil") if salvo.get("perfil") in ("silencioso", "equilibrado", "desempenho", "maximo") \
         else "desempenho"
+    try:
+        c["fps_max"] = max(20, min(500, int(salvo.get("fps_max", 60))))
+    except (TypeError, ValueError):
+        c["fps_max"] = 60
     return c
 
 
-def modo_jogo_salvar(c):
-    try:
-        with open(CONFIG_APP) as f:
-            cfg = json.load(f)
-    except (OSError, ValueError):
-        cfg = {}
+def modo_jogo_salvar(c, jogos=None):
+    """Grava a escolha geral e, se vier, a de cada jogo."""
+    cfg = _config_app()
     cfg["modo_jogo"] = c
+    if jogos is not None:
+        cfg["modo_jogo_jogos"] = jogos
     with open(CONFIG_APP, "w") as f:
         json.dump(cfg, f)
+
+
+MANGOHUD_CONF = os.path.join(os.path.expanduser("~"), ".config", "MangoHud", "MangoHud.conf")
+MARCA_FPS = "# limite de FPS do modo jogo do Control Center: sai sozinho quando ele desliga"
+
+
+def limite_fps(valor):
+    """Põe (ou, com None, tira) o limite no MangoHud, que relê o arquivo com o jogo aberto. Só mexe nas linhas que são
+    daqui; sem configuração nenhuma, cria uma que limita sem mostrar nada na tela. Devolve False sem o MangoHud."""
+    try:
+        with open(MANGOHUD_CONF) as f:
+            texto = f.read()
+    except OSError:
+        texto = ""
+    linhas = texto.splitlines()
+    if MARCA_FPS in linhas:
+        i = linhas.index(MARCA_FPS)
+        fim = i + 1
+        while fim < len(linhas) and re.match(r"(no_display|fps_limit=\d+)$", linhas[fim]):
+            fim += 1
+        del linhas[i:fim]
+    if valor is not None:
+        if not shutil.which("mangohud"):
+            return False
+        linhas += [MARCA_FPS] + ([] if any(x.strip() for x in linhas) else ["no_display"]) + [f"fps_limit={int(valor)}"]
+    novo = "\n".join(linhas) + ("\n" if linhas else "")
+    try:
+        if novo.strip():
+            if novo != texto:
+                os.makedirs(os.path.dirname(MANGOHUD_CONF), exist_ok=True)
+                with open(MANGOHUD_CONF, "w") as f:       # no mesmo arquivo: é ele que o MangoHud vigia
+                    f.write(novo)
+        elif os.path.exists(MANGOHUD_CONF):
+            os.remove(MANGOHUD_CONF)
+    except OSError:
+        return False
+    return True
 
 
 def servico_ventoinhas():
@@ -1073,6 +1152,7 @@ def modo_jogo_resumo(c=None):
               "maximo": "Máximo"}[c["perfil"]]
     textos = {"cpu": "processador no máximo", "ventoinhas": f"ventoinhas em {perfil}",
               "gpu": "placa sem limite de energia", "notificacoes": "sem notificações", "brilho": "brilho de jogo", "tarefas": "tarefas de fundo esperando",
+              "fps": f"FPS em até {c['fps_max']}",
               "xray": "XRay aberto"}
     partes = [textos[k] for k, *_ in MODO_PARTES if c[k]]
     if not partes:
@@ -1095,6 +1175,8 @@ def modo_jogo_situacao(chave):
         return "Hoje não muda nada: o processador já está em Desempenho máximo."
     if chave == "brilho" and not shutil.which("ddcutil"):
         return "Precisa do ddcutil: abra o Brilho e contraste uma vez, no cartão dos monitores."
+    if chave == "fps" and not shutil.which("mangohud"):
+        return "Precisa do MangoHud: ligue em Ajustes para jogos, na página Jogos."
     if chave == "notificacoes" and not shutil.which("xfconf-query"):
         return "Só funciona no XFCE."
     return ""

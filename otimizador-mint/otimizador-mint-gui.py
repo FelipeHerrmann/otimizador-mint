@@ -61,6 +61,15 @@ except ImportError:
 
     class AtalhosMixin:
         pass
+try:
+    import extras_gui  # noqa: E402
+    extras_gui.g = ferramentas_gui.g
+    ExtrasMixin = extras_gui.ExtrasMixin
+except ImportError:
+    extras_gui = None
+
+    class ExtrasMixin:
+        pass
 
 
 # ================================================================ utilidades
@@ -812,6 +821,10 @@ ITENS = [
     ("cpubat", "desempenho", "battery-full-charging-symbolic", "Desempenho máximo também na bateria",
      "Processador, HD e som sem economia na bateria. A bateria dura menos e o notebook esquenta mais",
      lambda p, s: False, lambda s: s["bateria"] and not s["vm"]),
+    ("bateria80", "desempenho", "battery-good-symbolic", "Parar a carga da bateria em 80%",
+     "A bateria se desgasta menos parada em 80% do que em 100%: vale para quem deixa o notebook quase sempre na tomada. "
+     "Dura menos fora dela; antes de uma viagem, desligue para carregar tudo",
+     lambda p, s: False, lambda s: bool(limites_bateria()) and not s["vm"]),
     ("guardiao", "desempenho", "security-high-symbolic", "Manter os ajustes sempre aplicados",
      "Um guardião confere no boot e a cada 20 minutos e reaplica sozinho, sem pedir senha, o que parou de valer "
      "(depois de uma atualização do sistema, por exemplo). Os ajustes do seu usuário são reaplicados no login",
@@ -897,6 +910,7 @@ NOMES.update({"reverter": "Desfazendo as otimizações", "desinstalar": "Desinst
               "firefox": "Firefox: menos gravações no disco", "firefoxoff": "Firefox: voltando ao padrão",
               "wifioff": "Wi-Fi: economia de energia de volta", "dnsoff": "DNS de volta ao do roteador",
               "cpuoff": "Processador: modo padrão", "cpubatoff": "Bateria: economia de energia de volta",
+              "bateria80off": "Bateria: carga até 100% de novo",
               "cache": "Cache velho", "navegadores": "Compactar bancos dos navegadores"})
 # o que só vale depois de reiniciar (todo o resto já vale na hora)
 REINICIO = {"grub": "vale no próximo boot", "preempt": "vale no próximo boot", "bootlimpo": "vale no próximo boot",
@@ -906,6 +920,11 @@ SEM_SENHA = {"cache", "lixeira", "navegadores", "compositor", "psdoff", "firefox
              "harpyram", "harpyramoff", "videogpu", "videogpuoff", "compositoroff", "animacoes", "animacoesoff",
              "jogosgpu", "jogosgpuoff", "temphist", "temphistoff", "mangohudoff", "bandeja", "bandejaoff",
              "atalhojogo", "atalhojogooff", "atalhoxray", "atalhoxrayoff"}
+
+
+def limites_bateria():
+    """Os arquivos do limite de carga das baterias que têm esse controle."""
+    return sorted(glob.glob("/sys/class/power_supply/BAT*/charge_control_end_threshold"))
 
 
 def cache_na_ram():
@@ -1586,6 +1605,7 @@ ZSWAP_GRUB = "/etc/default/grub.d/99-otimizador-zswap.cfg"
 CPU_TLP = "/etc/tlp.d/99-otimizador-cpu.conf"
 CPU_SERV = "/etc/systemd/system/otimizador-cpu.service"
 CPU_BAT = "/etc/tlp.d/99-otimizador-bateria-desempenho.conf"
+BATERIA_UNIT = "/etc/systemd/system/otimizador-mint-bateria.service"
 CPU_FIXO_TLP = "/etc/tlp.d/99-zz-otimizador-governor.conf"
 CPU_FIXO_SERV = "/etc/systemd/system/otimizador-governor.service"
 TMP_UNIT = "/etc/systemd/system/tmp.mount"
@@ -1815,6 +1835,9 @@ def estado_ajustes(perfil, sis):
     e["cpu"] = (cpu_ok, tem_cpu, f"agora: {cpu['gov']}" + (f", {cpu['epp']}" if cpu["epp"] else "")
                 + ("" if na_tomada() else " (na bateria fica econômico)"))
     e["cpubat"] = (os.path.exists(CPU_BAT),) * 2 + ("",)
+    lims = [ler_arq(f) for f in limites_bateria()]
+    e["bateria80"] = (os.path.exists(BATERIA_UNIT) and all(x == "80" for x in lims), os.path.exists(BATERIA_UNIT),
+                      "limite agora: " + ", ".join(f"{x}%" for x in lims) if lims else "")
     fixo = os.path.exists(CPU_FIXO_TLP) or os.path.exists(CPU_FIXO_SERV)
     modo = modo_do_arquivo_cpu() if fixo else ""
     valendo = fixo
@@ -1937,7 +1960,7 @@ def estado_jogos(sis):
 # quando não há registro (ajuste feito antes da versão 1.3), a data vem do arquivo que ele criou
 ARQ_DO_AJUSTE = {
     "memoria": [SYSCTL_FILE], "rede": [REDE_FILE], "redeplus": [PACOTES_FILE], "aptrapido": [APT_FILE],
-    "cpu": [CPU_TLP, CPU_SERV], "cpubat": [CPU_BAT], "cpufixo": [CPU_FIXO_TLP, CPU_FIXO_SERV],
+    "cpu": [CPU_TLP, CPU_SERV], "cpubat": [CPU_BAT], "bateria80": [BATERIA_UNIT], "cpufixo": [CPU_FIXO_TLP, CPU_FIXO_SERV],
     "zram": ["/etc/default/zramswap"], "zswap": [ZSWAP_GRUB],
     "animacoes": [os.path.join(CASA, ".local/share/otimizador-mint/animacoes-antes.txt")],
     "earlyoom": ["/etc/default/earlyoom"], "disco": [UDEV_FILE], "tmpram": [TMP_UNIT], "appsram": [APPS_RAM_AUTO],
@@ -2203,25 +2226,6 @@ def mtu_caminho(host="1.1.1.1"):
     return None
 
 
-def teste_velocidade():
-    """(download Mb/s, upload Mb/s) usando o speed.cloudflare.com."""
-    def mbps(bps):
-        try:
-            return float(bps) * 8 / 1_000_000
-        except ValueError:
-            return None
-    try:
-        down = subprocess.run(["curl", "-s", "-o", "/dev/null", "-w", "%{speed_download}", "--max-time", "20",
-                               "https://speed.cloudflare.com/__down?bytes=25000000"],
-                              capture_output=True, text=True, timeout=30).stdout
-        up = subprocess.run(["curl", "-s", "-o", "/dev/null", "-w", "%{speed_upload}", "--max-time", "20",
-                             "--data-binary", "@-", "https://speed.cloudflare.com/__up"],
-                            input=os.urandom(5_000_000), capture_output=True, timeout=30).stdout.decode()
-    except Exception:
-        return None, None
-    return mbps(down), mbps(up)
-
-
 def sinal_texto(dbm):
     try:
         v = int(dbm)
@@ -2404,6 +2408,7 @@ PAGINA_DO_AJUSTE = {
     "zram": "memoria", "zswap": "memoria", "memoria": "memoria", "earlyoom": "memoria", "preload": "memoria",
     "tmpram": "memoria", "cacheram": "memoria", "appsram": "memoria",
     "cpufixo": "processador", "tlp": "processador", "cpu": "processador", "cpubat": "processador",
+    "bateria80": "processador",
     "compositor": "placavideo", "animacoes": "placavideo",
     "disco": "disco", "lazytime": "disco", "nvmeapst": "disco", "desfragauto": "disco", "trimauto": "disco",
     "rede": "rede", "redeplus": "rede", "wifi": "rede", "dns": "rede",
@@ -2615,7 +2620,7 @@ def pango_md(texto):
 
 
 # ================================================================ janela
-class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.ApplicationWindow):
+class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, ExtrasMixin, Gtk.ApplicationWindow):
     # ================================================ ABA OTIMIZAR
     def _cartao(self, titulo, icone, barra=True):
         c = classe(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6), "cartao")
@@ -3451,7 +3456,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
                            "suporte): os modos não se aplicam aqui.", "intro", wrap=True)
             conteudo.pack_start(aviso, False, False, 0)
 
-        self._secao_ajustes(conteudo, "Energia", ["tlp", "cpubat"])      # o "cpu" é o modo Automático acima
+        self._secao_ajustes(conteudo, "Energia", ["tlp", "bateria80", "cpubat"])      # o "cpu" é o modo Automático acima
         self._secao_ajustes(conteudo, "Ajustes finos do processador", ["hwpboost", "preempt"])
         return pagina_rolavel(conteudo)
 
@@ -6668,6 +6673,10 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
             b2 = classe(Gtk.Button(label="Mapa visual (baobab)"), "botao-secundario")
             b2.connect("clicked", lambda *_: lancar(["baobab", CASA]))
             topo.pack_end(b2, False, False, 0)
+        if extras_gui:
+            b3 = classe(Gtk.Button(label="Arquivos duplicados"), "botao-secundario")
+            b3.connect("clicked", self._janela_duplicados)
+            topo.pack_end(b3, False, False, 0)
         raiz.pack_start(topo, False, False, 0)
 
         conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -6839,6 +6848,8 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
         conteudo = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=22, margin_top=14)
         self._secao_atualizacao(conteudo)
         self._secao_aparencia(conteudo)
+        if extras_gui:
+            self._secao_arquivo(conteudo)
         self._secao_ajustes(conteudo, "Controle rápido", ["bandeja", "atalhojogo"])
         if hasattr(self, "_secao_servicos_fundo"):
             self._secao_servicos_fundo(conteudo)
@@ -7223,6 +7234,13 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
         lista.add(linha_lista("applications-games-symbolic", "Abrir o XRay sozinho",
                               "Quando um jogo abre (Steam, Proton ou Wine), o XRay aparece no segundo monitor sem tirar o "
                               "foco do jogo. Precisa do ícone na bandeja ligado: é ele que percebe o jogo.", sw_painel)[0])
+        sw_rel = Gtk.Switch(active=_ct.relatorio_auto(), valign=Gtk.Align.CENTER)
+        sw_rel.connect("notify::active", lambda sw, _p: gravar_config(relatorio_auto=sw.get_active()))
+        lista.add(linha_lista("x-office-document-symbolic", "Relatório quando o jogo fechar",
+                              "O XRay aparece sozinho com o relatório quando você fecha o jogo ou desliga o modo jogo, mesmo "
+                              "que estivesse fechado: ele grava escondido. Começa a gravar quando você liga o modo jogo ou "
+                              "abre o XRay; com o ícone na bandeja ligado, começa em qualquer jogo. Sessões com menos de 1 "
+                              "minuto não têm relatório.", sw_rel)[0])
         lista.insert(self._linha_ajuste("priojogo"), 1)
         lista.add(self._linha_ajuste("atalhoxray")) if self.sis["xfce"] else None
         conteudo.pack_start(lista, False, False, 0)
@@ -7810,18 +7828,8 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
         self.rede_dns.add(linha_lista(None, "Clique em “Analisar agora” para testar", "")[0])
         conteudo.pack_start(self.rede_dns, False, False, 0)
 
-        topo = Gtk.Box(spacing=10)
-        topo.pack_start(rotulo("Velocidade", "secao"), False, False, 0)
-        self.vel_spin = Gtk.Spinner()
-        topo.pack_start(self.vel_spin, False, False, 0)
-        b = classe(Gtk.Button(label="Testar velocidade"), "botao-secundario")
-        b.connect("clicked", self._testar_velocidade)
-        self.rede_b_vel = b
-        topo.pack_end(b, False, False, 0)
-        conteudo.pack_start(topo, False, False, 0)
-        self.rede_vel = rotulo("Baixa 25 MB e envia 5 MB para o speed.cloudflare.com. Gasta cerca de 30 MB do "
-                               "seu plano de dados.", "intro", wrap=True)
-        conteudo.pack_start(self.rede_vel, False, False, 0)
+        if extras_gui:
+            self._secao_velocidade(conteudo)
 
         conteudo.pack_start(rotulo("Pacotes e fila", "secao"), False, False, 0)
         ajustes = nova_lista()
@@ -8032,27 +8040,6 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Gtk.
         self.rede_dns.show_all()
         return False
 
-    def _testar_velocidade(self, *_):
-        self.rede_b_vel.set_sensitive(False)
-        self.vel_spin.start()
-        self.rede_vel.set_text("Testando… (até 40 segundos)")
-
-        def trabalho():
-            d, u = teste_velocidade()
-            GLib.idle_add(self._mostrar_velocidade, d, u)
-        threading.Thread(target=trabalho, daemon=True).start()
-
-    def _mostrar_velocidade(self, d, u):
-        self.vel_spin.stop()
-        self.rede_b_vel.set_sensitive(True)
-        if d is None:
-            self.rede_vel.set_text("Não deu para testar: sem internet ou o servidor não respondeu.")
-        else:
-            self.rede_vel.set_text(f"Download: {d:.0f} Mb/s   ·   Upload: {u or 0:.0f} Mb/s\n"
-                                   "Medido agora, a partir deste computador, até o servidor da Cloudflare mais "
-                                   "próximo. No Wi-Fi o resultado depende muito do sinal.")
-        return False
-
     # ================================================ ABA MONITOR
     def _pagina_monitor(self):
         raiz = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=22)
@@ -8236,7 +8223,7 @@ def comando_corrigir(chave, estados, ativados):
 
 
 # o guardião (root) só reaplica o que é do sistema; o que é do usuário o login reaplica sem senha
-GUARDIAO_REAPLICA = {"zram", "zswap", "memoria", "earlyoom", "preload", "disco", "tlp", "cpu", "cpubat", "cpufixo",
+GUARDIAO_REAPLICA = {"zram", "zswap", "memoria", "earlyoom", "preload", "disco", "tlp", "cpu", "cpubat", "bateria80", "cpufixo",
                      "wifi", "rede", "redeplus", "dns", "bootlimpo", "manutencao", "hwpboost", "mglru", "memfluida",
                      "trimauto", "desfragauto", "aptrapido", "nvmeapst", "gamemode", "ntsync"}
 USUARIO_REAPLICA = {"animacoes", "videogpu", "firefox", "compositor", "harpyram", "jogosgpu"}

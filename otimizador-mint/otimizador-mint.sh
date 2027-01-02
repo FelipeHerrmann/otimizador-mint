@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.66"
+VERSAO="1.67"
 APP="Control Center"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -1657,6 +1657,52 @@ otim_cpubatoff() {
     titulo "Bateria: economia de energia de volta"
     root rm -f "$CPU_BAT"
     command -v tlp >/dev/null && root tlp start
+}
+
+# limite de carga: vale na hora, no boot e na volta da suspensão (o firmware de alguns notebooks esquece)
+BATERIA_UNIT="/etc/systemd/system/otimizador-mint-bateria.service"
+otim_bateria80() {
+    titulo "Bateria: a carga para em 80%"
+    local f achou=0 lido antes
+    for f in /sys/class/power_supply/BAT*/charge_control_end_threshold; do [ -e "$f" ] && achou=1; done
+    if [ $achou -eq 0 ]; then falhou "este notebook não tem controle do limite de carga"; return 0; fi
+    antes=$(sed -n 's/^# antes: //p' "$BATERIA_UNIT" 2>/dev/null)          # ligar de novo não perde o valor de antes
+    [ -n "$antes" ] || antes=$(cat /sys/class/power_supply/BAT*/charge_control_end_threshold 2>/dev/null | head -1)
+    grava_root "$BATERIA_UNIT" <<EOF
+# Gerado pelo $APP: a carga da bateria para em 80%
+# antes: ${antes:-100}
+[Unit]
+Description=Control Center: limite de carga da bateria
+After=multi-user.target tlp.service suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'echo 80 | tee /sys/class/power_supply/BAT*/charge_control_end_threshold'
+
+[Install]
+WantedBy=multi-user.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+EOF
+    root systemctl daemon-reload
+    root systemctl enable otimizador-mint-bateria.service
+    root systemctl restart otimizador-mint-bateria.service
+    if [ "$SIMULAR" -eq 0 ]; then
+        for f in /sys/class/power_supply/BAT*/charge_control_end_threshold; do
+            lido=$(cat "$f" 2>/dev/null)
+            [ "$lido" = 80 ] && log "  $(basename "$(dirname "$f")"): para em 80%" || aviso "o notebook não aceitou o limite (está em ${lido:-?}%)"
+        done
+    fi
+    registrar_item bateria80
+}
+otim_bateria80off() {
+    [ -f "$BATERIA_UNIT" ] || return 0
+    local antes; antes=$(sed -n 's/^# antes: //p' "$BATERIA_UNIT")
+    [[ "$antes" =~ ^[0-9]+$ ]] && [ "$antes" -ne 80 ] || antes=100
+    titulo "Bateria: carga até $antes% de novo"
+    root systemctl disable --now otimizador-mint-bateria.service
+    root rm -f "$BATERIA_UNIT"
+    root systemctl daemon-reload
+    root sh -c 'echo '"$antes"' | tee /sys/class/power_supply/BAT*/charge_control_end_threshold >/dev/null'
+    registrar_item bateria80off
 }
 
 # ======================= REGISTRO DE ATIVAÇÃO =======================
@@ -3605,6 +3651,7 @@ reverter() {
     otim_lazytimeoff
     otim_cpuoff
     otim_cpubatoff
+    otim_bateria80off
     otim_wifioff
     otim_dnsoff
     if systemctl --user is-enabled psd.service >/dev/null 2>&1; then
@@ -3805,6 +3852,8 @@ executar() {
             cpu) otim_cpu ;;
             cpubat) otim_cpubat ;;
             cpubatoff) otim_cpubatoff ;;
+            bateria80) otim_bateria80 ;;
+            bateria80off) otim_bateria80off ;;
             cpuoff) otim_cpuoff ;;
             wifi) otim_wifi ;;
             wifioff) otim_wifioff ;;

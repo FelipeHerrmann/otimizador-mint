@@ -109,17 +109,22 @@ def _guardar(antes):
     os.replace(ct.MODO_JOGO + ".tmp", ct.MODO_JOGO)
 
 
-def modo_jogo(ligar=None, quieto=False):
+def modo_jogo(ligar=None, quieto=False, encerrar=True):
     """Liga ou desliga o modo jogo, com as partes que a pessoa escolheu. Guarda o estado de antes de cada parte que
-    mudou, e ao desligar devolve só essas. Devolve o estado novo."""
+    mudou, e ao desligar devolve só essas. Um jogo com perfil próprio usa o dele. Desligar encerra também a sessão do
+    XRay, que mostra o relatório (encerrar=False: quem chamou é o próprio XRay). Devolve o estado novo."""
     if ligar is None:
         ligar = not ct.modo_jogo_ativo()
     if not ligar:
+        estava = ct.modo_jogo_ativo()
         _desligar_jogo(quieto)
+        if estava and encerrar and ct.relatorio_auto():
+            abrir_painel("--encerrar")
         return False
     if ct.modo_jogo_ativo():
         return True
-    c = ct.modo_jogo_config()
+    jogo, pid = ct.jogo_processo()
+    c = ct.modo_jogo_config(jogo)
     if not any(c[k] for k, *_ in ct.MODO_PARTES):
         notificar("Modo jogo", "Nenhuma parte escolhida: clique em Personalizar, na página Jogos.", "dialog-warning")
         return False
@@ -142,6 +147,10 @@ def modo_jogo(ligar=None, quieto=False):
         antes["dnd"] = _dnd()
     if c["tarefas"]:
         antes["tarefas"] = True       # o serviço que segura as tarefas olha esta marca: sem ela, ele solta tudo sozinho
+    if ct.tem_perfil(jogo):
+        antes["perfil_de"] = jogo     # de quem é o perfil que está valendo
+    if c["fps"]:
+        antes["fps"] = True
     _guardar(antes)
     if muda_cpu and not script(ct.itens_modo_cpu("desempenho")):
         falhou.append("o processador")
@@ -151,14 +160,25 @@ def modo_jogo(ligar=None, quieto=False):
         falhou.append("a placa de vídeo")
     if c["tarefas"] and not script(["tarefasjogo"]):
         falhou.append("as tarefas de fundo")
+    sem_hud = False
+    if c["fps"]:
+        if not ct.limite_fps(c["fps_max"]):
+            falhou.append("o limite de FPS (falta o MangoHud)")
+        elif pid:
+            import sessao
+            sem_hud = not sessao.ferramentas_do_jogo(pid)[1]
     if not quieto:
-        notificar("Modo jogo ligado", ct.modo_jogo_resumo(c) + ". Ctrl+Alt+J desliga."
+        notificar("Modo jogo ligado" + (f": perfil de {jogo}" if "perfil_de" in antes else ""),
+                  ct.modo_jogo_resumo(c) + ". Ctrl+Alt+J desliga."
+                  + (" O jogo aberto não usa o MangoHud, então o limite de FPS não vale nele." if sem_hud else "")
                   + (f" Não deu para mudar: {', '.join(falhou)}." if falhou else ""), "applications-games")
     if c["notificacoes"]:
         time.sleep(0 if quieto else 0.4)          # o aviso acima ainda precisa aparecer
         _dnd(True)
     if c["xray"]:
         abrir_painel("--sozinho")
+    elif ct.relatorio_auto() and encerrar:
+        abrir_painel("--gravar")
     if c["brilho"]:
         _brilho_jogo(antes)
     return True
@@ -191,6 +211,8 @@ def _desligar_jogo(quieto=False):
     elif isinstance(a.get("ventoinhas"), str):       # ligado por uma versão anterior à 1.59
         perfil_ventoinhas(a["ventoinhas"])
     gpu_watts({k: v for k, v in (a.get("gpu") or {}).items() if v})
+    if a.get("fps"):
+        ct.limite_fps(None)
     if "dnd" in a:
         _dnd(a["dnd"])
     if not quieto:
@@ -203,8 +225,19 @@ def modo_jogo_refazer():
     """A escolha mudou com o modo jogo ligado: devolve tudo e liga de novo só com o que ficou."""
     if ct.modo_jogo_ativo():
         _desligar_jogo(quieto=True)
-        if any(ct.modo_jogo_config()[k] for k, *_ in ct.MODO_PARTES):
-            modo_jogo(True, quieto=True)
+        if any(ct.modo_jogo_config(ct.jogo_aberto())[k] for k, *_ in ct.MODO_PARTES):
+            modo_jogo(True, quieto=True, encerrar=False)
+
+
+def modo_jogo_conferir(jogo):
+    """Um jogo abriu com o modo jogo já ligado: se o perfil dele é outro, troca. Nunca pede a senha por cima do jogo."""
+    if not ct.modo_jogo_ativo() or ct.modo_jogo_antes().get("perfil_de", "") == (jogo if ct.tem_perfil(jogo) else ""):
+        return
+    if subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode != 0:
+        notificar("Perfil do jogo", f"O perfil de {jogo} precisa da senha: desligue e ligue o modo jogo (Ctrl+Alt+J).",
+                  "dialog-warning")
+        return
+    modo_jogo_refazer()
 
 
 def icone_png(temp, nivel):
@@ -317,14 +350,23 @@ class Bandeja:
     def _ler(self):
         # durante um jogo a bandeja fica parada: só confere (a cada 15 s) se o jogo fechou
         jogo = fe.pausa_ativa()
-        if not jogo and fe.pausar_nos_jogos() and not fe.gravando():
+        xray = painel_auto() or ct.relatorio_auto()
+        pausar = fe.pausar_nos_jogos()
+        if not jogo and (xray or pausar) and not (pausar and fe.gravando()):
             self.ciclo = getattr(self, "ciclo", 0) + 1
-            if self.ciclo % 3 == 0 or getattr(self, "pausada", False):
+            if self.ciclo % 3 == 0 or getattr(self, "pausada", False) or getattr(self, "com_jogo", False):
                 jogo = ct.jogo_aberto()       # sem o histórico ligado, a própria bandeja procura o jogo
         if jogo:
+            if not getattr(self, "com_jogo", False):
+                self.com_jogo = True
+                if xray:
+                    abrir_painel("--sozinho" if painel_auto() else "--gravar")
+                elif ct.modo_jogo_ativo():
+                    threading.Thread(target=modo_jogo_conferir, args=(jogo,), daemon=True).start()
+        else:
+            self.com_jogo = False
+        if jogo and pausar:
             if not getattr(self, "pausada", False):
-                if painel_auto():
-                    abrir_painel("--sozinho")
                 self.pausada = True
                 self.ind.set_icon_full(icone_png("pausa", "ok"), "Pausado durante o jogo")
                 self.info.set_label(f"Pausado durante o jogo: {jogo}")
