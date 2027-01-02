@@ -769,6 +769,8 @@ SERVICOS_FUNDO = [
      "ferramentas.py --gravar", "otimizador-mint-temperaturas.service", "temphistoff", True),
     ("bandeja", "Ícone na bandeja", "Lê as temperaturas a cada 5 segundos para o ícone perto do relógio.",
      "bandeja.py", "", "bandejaoff", True),
+    ("headset", "Som no headset sem fio", "Pergunta ao receptor a cada 2 segundos se o headset ligou e troca a saída de som.",
+     "headset.py --vigiar", "otimizador-mint-headset.service", "headsetoff", False),
     ("guardiao", "Guardião dos ajustes", "Confere os ajustes a cada 20 minutos e reaplica o que parou de valer. Roda "
      "uns segundos e para.", "", "otimizador-mint-guardiao.timer", "guardiaooff", True),
     ("regras", "Prioridades durante os jogos", "Sobe a prioridade do jogo e baixa a dos programas das suas regras "
@@ -784,7 +786,7 @@ SERVICOS_FUNDO = [
 def _ativo(unidade):
     if not unidade:
         return None
-    usuario = unidade.startswith("psd") or "temperaturas" in unidade
+    usuario = unidade.startswith("psd") or "temperaturas" in unidade or "headset" in unidade
     cmd = ["systemctl"] + (["--user"] if usuario else []) + ["is-active", unidade]
     return subprocess.run(cmd, capture_output=True, text=True).stdout.strip() == "active"
 

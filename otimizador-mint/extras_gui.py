@@ -16,7 +16,7 @@ import tema  # noqa: E402
 g = None                # o módulo da janela principal, preenchido por ela
 MOSTRAR = 200           # grupos de duplicados na tela: mais que isso deixa a janela lenta
 # ajustes que dependem da máquina ou de uma escolha feita na hora: não vão para o arquivo
-FORA_DO_ARQUIVO = {"apps", "dns", "appsram", "grub", "desfragauto", "lazytime", "atualizar"}
+FORA_DO_ARQUIVO = {"apps", "headset", "dns", "appsram", "grub", "desfragauto", "lazytime", "atualizar"}
 
 
 def _limpar(caixa):

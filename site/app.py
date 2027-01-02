@@ -44,6 +44,7 @@ PERMITIDOS = {
     "navegador_mini.py": "XRay: navegador numa telinha",
     "modo_jogo_gui.py": "Personalizar o modo jogo",
     "inicio_gui.py": "Atalhos rápidos do Início",
+    "headset.py": "Som no headset sem fio quando ele liga",
     "fps_nativo.py": "XRay: FPS e frametime medidos de fora do jogo",
     "teclado_mouse.py": "Desenho do teclado e do mouse ao vivo",
     "extras_gui.py": "Telas de velocidade, duplicados e ajustes em arquivo",

@@ -16,7 +16,7 @@
 # =====================================================================
 set -u
 
-VERSAO="1.68"
+VERSAO="1.69"
 APP="Control Center"
 APP_ANTIGO="Otimizador Mint XFCE"     # arquivos gerados antes da troca de nome
 SIMULAR=0
@@ -3155,6 +3155,54 @@ otim_temphistoff() {
     registrar_item temphistoff
 }
 
+# O som segue o headset sem fio: a regra deixa o seu usuário ler o receptor, e um serviço seu faz a troca
+HEADSET_UDEV="/etc/udev/rules.d/60-otimizador-headset.rules"
+HEADSET_UNIT="$HOME/.config/systemd/user/otimizador-mint-headset.service"
+otim_headset() {
+    titulo "Headset sem fio: o som vai para ele quando liga e volta quando desliga"
+    local aqui; aqui=$(dirname "$(readlink -f "$0")")
+    [ -f "$aqui/headset.py" ] || { falhou "não achei o headset.py ao lado do script"; return 1; }
+    grava_root "$HEADSET_UDEV" <<'REGRA'
+# Gerado pelo Control Center: quem está usando o PC pode perguntar ao receptor se o headset está ligado
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0e6a", ATTRS{idProduct}=="0110", TAG+="uaccess"
+REGRA
+    root udevadm control --reload
+    root udevadm trigger --action=change --subsystem-match=hidraw
+    root udevadm settle --timeout=5
+    [ "$SIMULAR" -eq 1 ] && { log "  [simulação] criaria $HEADSET_UNIT e ligaria o serviço"; return 0; }
+    mkdir -p "$(dirname "$HEADSET_UNIT")"
+    cat > "$HEADSET_UNIT" <<UNIT
+# Gerado pelo $APP
+[Unit]
+Description=$APP: o som segue o headset sem fio
+After=pipewire-pulse.service
+
+[Service]
+ExecStart=/usr/bin/python3 -I $aqui/headset.py --vigiar
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
+UNIT
+    systemctl --user daemon-reload
+    systemctl --user enable otimizador-mint-headset.service >/dev/null 2>&1
+    systemctl --user restart otimizador-mint-headset.service
+    log "  $(/usr/bin/python3 -I "$aqui/headset.py" 2>&1)"
+    registrar_item headset
+}
+otim_headsetoff() {
+    [ -f "$HEADSET_UNIT" ] || [ -f "$HEADSET_UDEV" ] || return 0
+    titulo "Headset sem fio: troca automática do som desligada"
+    root rm -f "$HEADSET_UDEV"
+    root udevadm control --reload
+    [ "$SIMULAR" -eq 1 ] && { log "  [simulação] desligaria e apagaria $HEADSET_UNIT"; return 0; }
+    systemctl --user disable --now otimizador-mint-headset.service >/dev/null 2>&1
+    rm -f "$HEADSET_UNIT"
+    systemctl --user daemon-reload
+    registrar_item headsetoff
+}
+
 # Brilho pelo DDC/CI: o ddcutil e o acesso aos barramentos I2C dos monitores
 otim_ddc() {
     titulo "Brilho e contraste do monitor pelo PC (DDC/CI)"
@@ -3685,6 +3733,7 @@ reverter() {
     otim_jogosgpuoff
     otim_mangohudoff
     otim_temphistoff
+    otim_headsetoff
     otim_ddcnvidiaoff
     [ -f "$DDC_I2C" ] && root rm -f "$DDC_I2C"
     otim_gpuoff
@@ -3923,6 +3972,8 @@ executar() {
             mangohudoff) otim_mangohudoff ;;
             temphist) otim_temphist ;;
             temphistoff) otim_temphistoff ;;
+            headset) otim_headset ;;
+            headsetoff) otim_headsetoff ;;
             ddc) otim_ddc ;;
             ddcnvidia) otim_ddcnvidia ;;
             ddcnvidiaoff) otim_ddcnvidiaoff ;;

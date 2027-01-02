@@ -1,5 +1,9 @@
 # Novidades do Control Center FH
 
+## 1.69
+- **Som no headset quando ele ligar** (Configurações > Controle rápido): o som vai para o headset sem fio assim que você liga ele, e volta para a saída de antes quando desliga. Se você trocar na mão, fica a sua escolha.
+  - Não usa o microfone: pergunta ao receptor USB. Por enquanto só conhece o HG9076W, e a opção só aparece com ele conectado.
+
 ## 1.68
 - **O relatório do XRay vem logo que o processo do jogo fecha**, em poucos segundos (antes levava até 17).
 - Corrigido: se o launcher ou outro programa do jogo continuasse aberto, o XRay achava que o jogo não tinha fechado, e o relatório não aparecia.

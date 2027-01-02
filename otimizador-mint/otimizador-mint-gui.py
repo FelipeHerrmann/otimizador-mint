@@ -62,6 +62,10 @@ except ImportError:
     class AtalhosMixin:
         pass
 try:
+    import headset as _headset  # noqa: E402
+except ImportError:
+    _headset = None
+try:
     import extras_gui  # noqa: E402
     extras_gui.g = ferramentas_gui.g
     ExtrasMixin = extras_gui.ExtrasMixin
@@ -854,6 +858,10 @@ ITENS = [
      "Perto do relógio: a temperatura do processador no próprio ícone e, no menu, a da placa de vídeo, o modo do "
      "processador, o perfil das ventoinhas, o RGB, o brilho do monitor e o modo jogo, cada um com um clique",
      lambda p, s: False, SEMPRE),
+    ("headset", "desempenho", "audio-headphones-symbolic", "Som no headset quando ele ligar",
+     "O som vai para o headset sem fio assim que você liga ele, e volta para a saída de antes quando desliga. Se você "
+     "trocar a saída na mão, fica a sua escolha. Não usa o microfone",
+     lambda p, s: False, lambda s: os.path.exists(HEADSET_UNIT) or bool(_headset and _headset.receptor())),
     ("atalhojogo", "desempenho", "input-keyboard-symbolic", "Ctrl+Alt+J: modo jogo",
      "Liga e desliga o modo jogo de qualquer lugar, com as partes que você escolheu na página Jogos. Desligando, tudo "
      "volta como estava",
@@ -876,7 +884,7 @@ NOMES.update({"gpu": "Placa de vídeo: manter em todo boot", "gpuoff": "Placa de
               "firewall": "Ligando o firewall", "firewalloff": "Desligando o firewall",
               "nethogs": "Instalando o nethogs", "pontorestauracao": "Criando o ponto de restauração (Timeshift)",
               "atualizarapt": "Atualizando o sistema", "atualizarflatpak": "Atualizando os Flatpaks",
-              "atualizarfirmware": "Atualizando o firmware", "bandejaoff": "Tirando o ícone da bandeja",
+              "atualizarfirmware": "Atualizando o firmware", "bandejaoff": "Tirando o ícone da bandeja", "headsetoff": "Parando de trocar o som",
               "atalhojogooff": "Removendo o atalho Ctrl+Alt+J",
               "atalhoxrayoff": "Removendo os atalhos do XRay",
               "clipes": "Instalando o gravador de clipes", "clipesoff": "Removendo o gravador de clipes"})
@@ -1897,6 +1905,9 @@ def jogosgpu_onde():
     return onde
 
 
+HEADSET_UNIT = os.path.join(CASA, ".config/systemd/user/otimizador-mint-headset.service")
+
+
 def estado_jogos(sis):
     e = {}
     ini = ler_arq(GAMEMODE_INI)
@@ -1910,6 +1921,8 @@ def estado_jogos(sis):
     elif conf and placa and placa["fab"] == "NVIDIA" and not shutil.which("nvidia-settings"):
         ok, det = False, "falta o nvidia-settings para o modo desempenho da placa: aplique de novo"
     e["gamemode"] = (ok, conf, det)
+    vivo = os.path.exists(HEADSET_UNIT) and sh("systemctl", "--user", "is-active", "otimizador-mint-headset.service").strip() == "active"
+    e["headset"] = (vivo, os.path.exists(HEADSET_UNIT), "")
     auto = os.path.join(CASA, ".config/autostart/control-center-fh-bandeja.desktop")
     rodando = bool(sh("pgrep", "-f", "bandeja.py").strip())
     e["bandeja"] = (os.path.exists(auto) and rodando, os.path.exists(auto),
@@ -2414,7 +2427,7 @@ PAGINA_DO_AJUSTE = {
     "rede": "rede", "redeplus": "rede", "wifi": "rede", "dns": "rede",
     "psd": "navegador", "firefox": "navegador", "harpyram": "navegador",
     "grub": "inicializacao", "aptrapido": "atualizacoes", "guardiao": "sistema", "apps": "sistema",
-    "bandeja": "sistema", "atalhojogo": "sistema", "atalhoxray": "jogos", "priojogo": "jogos",
+    "bandeja": "sistema", "headset": "sistema", "atalhojogo": "sistema", "atalhoxray": "jogos", "priojogo": "jogos",
     "bootlimpo": "inicializacao", "manutencao": "inicializacao", "initramfs": "inicializacao",
     "hwpboost": "processador", "preempt": "processador", "videogpu": "placavideo",
     "mglru": "memoria", "memfluida": "memoria",
@@ -6850,7 +6863,7 @@ class Janela(ferramentas_gui.FerramentasMixin, ControleMixin, AtalhosMixin, Extr
         self._secao_aparencia(conteudo)
         if extras_gui:
             self._secao_arquivo(conteudo)
-        self._secao_ajustes(conteudo, "Controle rápido", ["bandeja", "atalhojogo"])
+        self._secao_ajustes(conteudo, "Controle rápido", ["bandeja", "headset", "atalhojogo"])
         if hasattr(self, "_secao_servicos_fundo"):
             self._secao_servicos_fundo(conteudo)
         self._secao_ajustes(conteudo, "Conferência automática", ["guardiao"])

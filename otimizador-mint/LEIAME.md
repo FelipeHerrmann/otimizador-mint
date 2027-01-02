@@ -75,6 +75,10 @@ principais atualizando a cada 2 segundos enquanto a página está aberta:
   **Desenho ao vivo** (`teclado_mouse.py`, versão 1.63): o teclado e o mouse ou touchpad, com o que está apertado aceso. Usa
   só os eventos da janela (nada de `/dev/input`), e a única coisa gravada é `formato_teclado`, no `otimizador-mint.json`.
 
+### Headset sem fio (`headset.py`, versão 1.69)
+O receptor responde, pelo hidraw, se o headset está ligado (`CONHECIDOS`: relatório, byte e valores de cada modelo). Um serviço do
+usuário pergunta a cada 2 s e só mexe no som quando o estado muda. Uma regra do udev dá a permissão. Teste: `testes/headset.py`.
+
 ### Ferramentas (versão 1.37)
 - **Histórico de temperaturas** (processador e placa de vídeo): gráfico de 1, 6, 24 ou 48 horas com a máxima e a média.
   Um serviço do seu usuário grava a cada 30 s (uns 300 KB em 48 h) e manda uma notificação se o processador passar de
